@@ -67,6 +67,8 @@ what changed in the tables, columns, records, CLI and Python API they depend on.
   `` Oracle Cloud Infrastructure (`oci`) ``.
 - Be specific: name the tables, columns, enum values, server types and commands in
   backticks, and give an example record when it helps (`` e.g. `p5.48xlarge` ``).
+- Write in plain English, not in the order of column or field names: e.g. `the amount
+  of free RAM`, not `the amount of RAM free`.
 - End each entry with the PR number(s) when there is a PR, e.g. `(#123)` or
   `(#12, #15)`; no trailing period.
 
