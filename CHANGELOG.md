@@ -16,10 +16,10 @@ Fixes:
 
 New features:
 
-- `Server.retirement_date` and `Database.retirement_date`: the retirement date
-  announced by the vendor for `PLANNED_FOR_RETIREMENT` and `RETIRED` records,
-  i.e. the end of support (shutdown) if published, otherwise the end of sale.
-  Empty when no date was announced or it is not known (#195)
+- `Server.retirement_date` and `Database.retirement_date` columns: the
+  retirement date announced by the vendor for `PLANNED_FOR_RETIREMENT` and
+  `RETIRED` records, i.e. the end of support (shutdown) if published, otherwise
+  the end of sale. Empty when no date was announced or it is not known (#195)
 
 Fixes:
 
@@ -61,7 +61,7 @@ New vendors:
 New features:
 
 - `Server.storage_read_iops_max`, `storage_write_iops_max`,
-  `storage_read_throughput_max` and `storage_write_throughput_max`: the
+  `storage_read_throughput_max` and `storage_write_throughput_max` columns: the
   vendor-published maximum performance of the bundled (local) disk(s),
   summed over the disks with a known speed, also of different types (a
   theoretical total; partial if only some disks have a known speed). Empty
@@ -70,19 +70,19 @@ New features:
   the NVMe disks of L-series and HPC sizes), and for `ovh` from the catalog
   (read IOPS only). Existing rows are not backfilled by the migration, only by
   the next inventory refresh (#182)
-- `Disk` items of `Server.storages`: `read_iops_max`, `write_iops_max`,
-  `read_throughput_max` and `write_throughput_max`, the same speeds per
-  entry. Where the vendor only publishes server totals over identical disks
-  (`aws`, most `alicloud` types), the totals are split evenly; `alicloud`
-  i2/i2g use their documented per-disk figures. `storages` now lists one
-  entry per drive also for the GCP Local SSD partitions and the Azure NVMe
+- `Disk` items of the `Server.storages` column: `read_iops_max`,
+  `write_iops_max`, `read_throughput_max` and `write_throughput_max` fields, the
+  same speeds per entry. Where the vendor only publishes server totals over
+  identical disks (`aws`, most `alicloud` types), the totals are split evenly;
+  `alicloud` i2/i2g use their documented per-disk figures. `storages` now lists
+  one entry per drive also for the GCP Local SSD partitions and the Azure NVMe
   disks (e.g. 10 x 1,920 GB on `Standard_L80as_v3`, was one entry of the total
-  size), and is now also filled for `alicloud` (one entry per local disk)
-  and `upcloud` (the plan disk). Azure temp disk speed is the API's combined
-  temp disk and host cache limit, left empty when above the NVMe speed of the
-  same size (HBv3). `alicloud` i2/i2g server totals stay the instance
-  limits (or empty where not published), so they do not equal the sum of the
-  per-disk figures (#182)
+  size), and is now also filled for `alicloud` (one entry per local disk) and
+  `upcloud` (the plan disk). Azure temp disk speed is the API's combined temp
+  disk and host cache limit, left empty when above the NVMe speed of the same
+  size (HBv3). `alicloud` i2/i2g server totals stay the instance limits (or
+  empty where not published), so they do not equal the sum of the per-disk
+  figures (#182)
 
 Fixes:
 
@@ -121,9 +121,10 @@ Breaking changes:
 
 New features:
 
-- `pull` and `sync` apply the archive rules, also to child records (e.g.
-  prices of a region, scores of a benchmark) (#157)
-- `copy --exclude-status` to leave out rows by status, e.g. `archived` (#157)
+- `pull` and `sync` commands apply the archive rules, also to child records
+  (e.g. prices of a region, scores of a benchmark) (#157)
+- `copy --exclude-status` option to leave out rows by status, e.g. `archived`
+  (#157)
 - `archived-by` command to list the rules archiving a record (#157)
 
 Fixes:
@@ -132,8 +133,8 @@ Fixes:
   (#157)
 - Dict-type primary keys (e.g. `BenchmarkScore.config`) compared as `JSONB` in
   PostgreSQL (#157)
-- `sync --log-changes-path` no longer fails on rows with a dict-type primary
-  key (#157)
+- `sync --log-changes-path` option no longer fails on rows with a dict-type
+  primary key (#157)
 
 Database migrations:
 
@@ -178,12 +179,12 @@ New benchmarks:
 Improvements:
 
 - `Server.family`, `Server.series`, `Database.family` and `Database.series`
-  for `gcp`, `hcloud`, `alicloud`, `upcloud`, `ovh`, `vultr`, `aws` and
+  columns for `gcp`, `hcloud`, `alicloud`, `upcloud`, `ovh`, `vultr`, `aws` and
   `azure`. `family` is the broad workload class in the vendor's own naming,
   `series` the hardware line and generation (#159)
-- `Server.compatible_storage_ids` and `Database.compatible_storage_ids` for
-  the same vendors (`None` if unknown, `[]` if no extra storage can be
-  attached) (#159)
+- `Server.compatible_storage_ids` and `Database.compatible_storage_ids`
+  columns for the same vendors (`None` if unknown, `[]` if no extra storage
+  can be attached) (#159)
 - `family` and `series` column comments of the server and database tables
   updated by an Alembic migration (#159)
 - `aws`: the instance family comes from the Pricing API
@@ -327,8 +328,8 @@ Fixes:
   the location name as region id (former datacenter region ids kept in
   `aliases`) (#145)
 - `hcloud`: deprecated CCX Gen1 plans (`CCX11`–`CCX51`) are Intel (#145)
-- `Server.api_reference_object` filled with Pulumi/Terraform provisioning args
-  for `aws`, `azure`, `gcp`, `alicloud`, `upcloud`, `vultr` and `hcloud`
+- `Server.api_reference_object` column filled with Pulumi/Terraform provisioning
+  args for `aws`, `azure`, `gcp`, `alicloud`, `upcloud`, `vultr` and `hcloud`
   (`ovh` left `NULL`, as `flavor_id` is region-specific) (#154)
 - Standard `RTX PRO 6000` naming and family (`Blackwell`), and `RTX 6000`
   family by memory (`Ada Lovelace` or `Turing`) (#154)
@@ -346,8 +347,8 @@ Breaking changes:
 
 New features:
 
-- `Server.accelerator_type` (`AcceleratorType` enum: `GPU` or `TPU`) for the
-  type of the primary accelerator. `gcp` TPU machine types are marked as
+- `Server.accelerator_type` column (`AcceleratorType` enum: `GPU` or `TPU`) for
+  the type of the primary accelerator. `gcp` TPU machine types are marked as
   `TPU`, all other vendors' accelerators (and the ones found by `nvidia-smi`)
   as `GPU` (#146)
 - Optional `compatible_storage_ids` JSON column in `Server` and `Database`,
@@ -364,8 +365,9 @@ New features:
 
 Fixes:
 
-- `BenchmarkScore.observed_at` is the crawl timestamp (like in other tables).
-  The end of the benchmark run is recorded in `environment.measured_at` (#146)
+- `BenchmarkScore.observed_at` column is the crawl timestamp (like in other
+  tables). The end of the benchmark run is recorded in
+  `environment.measured_at` (#146)
 - Benchmark category changes: `redis:*` moved to `Database`, and `openssl` to
   `Cryptography` (#146)
 - Missing values of optional JSON columns stored as `NULL` instead of the JSON
@@ -542,8 +544,8 @@ Maintenance:
   dropped, and capability fields added (`wire_protocol`, storage bounds,
   monitoring, `autotuning_advice` / `autotuning_apply`, and
   `security_features`) (#111)
-- Optional `Database.api_reference_object` (JSON): named API args identifying
-  the database instance when known (#114, #111)
+- Optional `Database.api_reference_object` JSON column: named API args
+  identifying the database instance when known (#114, #111)
 - `ha` and `ha_strategy` (scalar enums) in the `database_price` primary keys,
   so HA deployments can carry distinct prices (e.g. AWS Multi-AZ, Azure 2x HA
   compute, GCP Regional meters). The catalog `database.ha` / `ha_strategy`
@@ -671,7 +673,7 @@ New features:
 
 Fixes:
 
-- `Server.average_time_to_start` data harvesting (#88)
+- Data for the `Server.average_time_to_start` column (#88)
 - Correct NULL/0 handling for `gpu_memory_min` and `gpu_memory_total` in vendor
   scripts (#88)
 
@@ -683,7 +685,7 @@ Database migrations:
 
 Breaking changes:
 
-- `Server.network_speed` renamed to `network_speed_baseline` (#83)
+- `Server.network_speed` column renamed to `network_speed_baseline` (#83)
 
 New features:
 
@@ -723,7 +725,7 @@ New features:
   combine multiple raw benchmark results into a single normalized score per
   server for five predefined workload profiles (`web`, `compute`, `cache`,
   `ml`, `cicd`), each using a weighted mix of benchmark components (#71)
-- `Benchmark.category`, filled for the existing benchmarks (#73)
+- `Benchmark.category` column, filled for the existing benchmarks (#73)
 
 Fixes:
 
@@ -775,10 +777,10 @@ Database migrations:
 
 Breaking changes:
 
-- `cpu_l1_cache` removed; replaced by `cpu_l1d_cache` and `cpu_l1i_cache`
-  (per-core KiB) (#60)
-- `cpu_l2_cache` and `cpu_l3_cache` unit changed from total bytes to per-core
-  KiB (#60)
+- `cpu_l1_cache` column removed; replaced by the `cpu_l1d_cache` and
+  `cpu_l1i_cache` columns (per-core KiB) (#60)
+- `cpu_l2_cache` and `cpu_l3_cache` columns: unit changed from total bytes to
+  per-core KiB (#60)
 
 New benchmarks:
 
@@ -998,10 +1000,10 @@ Database migrations:
 
 New features:
 
-- `api_reference` and `display_name` in `Datacenter`, `Zone`, and `Server`
-  (#20)
+- `api_reference` and `display_name` columns in `Datacenter`, `Zone`, and
+  `Server` (#20)
 - Latitude and longitude coordinates in `Datacenter` (#20)
-- `Server.family` (#20)
+- `Server.family` column (#20)
 
 Database migrations:
 
@@ -1055,7 +1057,7 @@ Maintenance:
 Database migrations:
 
 - Add the `description` field to `Server` (#18)
-- Make `Server.cpu_cores` optional (#18)
+- Make the `Server.cpu_cores` column optional (#18)
 
 ## v0.1.0 (April 5, 2024)
 

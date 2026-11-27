@@ -57,8 +57,8 @@ what changed in the tables, columns, records, CLI and Python API they depend on.
   phrase or in the present tense; do not start it with a verb in any tense (`Add`,
   `Added`, `Fix`, `Fixed`, `Rename`, `Support`, `Update`). `Database migrations:` entries
   are the exception: they start with the DDL verb (`Add the ... column to the ... table`).
-  - New feature: `` `Server.retirement_date` and `Database.retirement_date`: the
-    retirement date announced by the vendor (#195) ``
+  - New feature: `` `Server.retirement_date` and `Database.retirement_date` columns:
+    the retirement date announced by the vendor (#195) ``
   - Fix: `` `upcloud`: plans on the `hdd` (Archive) storage tier have the `HDD` storage
     type (was `SSD`) (#182) ``, not `Fix the storage type of …`
 - Start a vendor-specific entry with the backticked vendor ID and a colon, e.g.
@@ -67,6 +67,9 @@ what changed in the tables, columns, records, CLI and Python API they depend on.
   `` Oracle Cloud Infrastructure (`oci`) ``.
 - Be specific: name the tables, columns, enum values, server types and commands in
   backticks, and give an example record when it helps (`` e.g. `p5.48xlarge` ``).
+- Name the kind of each identifier an entry introduces (table, column, enum value,
+  command), e.g. `` `Server.retirement_date` column ``, not a bare
+  `` `Server.retirement_date` ``.
 - Write in plain English, not in the order of column or field names: e.g. `the amount
   of free RAM`, not `the amount of RAM free`.
 - End each entry with the PR number(s) when there is a PR, e.g. `(#123)` or
