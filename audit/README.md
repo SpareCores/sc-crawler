@@ -214,8 +214,10 @@ entries:
   column; untriaged findings are listed first.
 - Pin `ours`/`theirs` when a verdict only holds for specific values: when either value changes,
   the entry stops matching and the finding is reported again.
-- Entries not matching any finding are listed as **stale** in the report: usually a fix landed
-  or a page changed. Review and remove them.
+- Entries not matching any finding are listed as **stale** in the report: a fix landed, or a
+  page, an extraction or the scope of the run changed. Delete an entry only when the issue it
+  records is fixed (e.g. a fix in our code has reached the audited data); keep stale entries
+  otherwise.
 - Put specific entries before general ones; the first match wins.
 
 ## Design decisions

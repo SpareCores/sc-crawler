@@ -235,8 +235,10 @@ Add one entry per pattern (not per SKU when a regex covers them), with
 `by: claude (...)` and today's `date`. Pin `ours`/`theirs` for false positives
 tied to specific values, so they expire when the data changes. Put specific
 entries before general ones (first match wins). Re-run `compare`, then review the
-"Stale triage entries" section of `report.md`: stale entries usually mean a fix
-landed or a page changed; propose removing them.
+"Stale triage entries" section of `report.md`: stale entries mean a fix landed,
+or a page, an extraction or the scope of the run changed. Propose deleting an
+entry only when the issue it records is fixed (e.g. a fix in our code has reached
+the audited data); keep all other stale entries.
 
 Free-form notes for a single run can go to `$OUT/notes.md` (included in
 `report.md`). Finally, summarize the new confirmed issues for the user, most severe
