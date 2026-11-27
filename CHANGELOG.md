@@ -2,7 +2,7 @@
 
 Improvements:
 
-- PassMark Memory Mark depends on the amount of free RAM when the test started,
+- PassMark Memory Mark depends on the amount of free RAM when the test starts,
   so its score can differ by up to 43% between runs, while the memory speed
   subtests stay within about 5%. The benchmark's description and note flag
   this. The `cache` and `data_analysis` workload profiles (now version 2.1) use
