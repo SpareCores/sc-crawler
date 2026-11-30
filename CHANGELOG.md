@@ -382,8 +382,8 @@ Fixes:
 
 Maintenance:
 
-- Storages inventoried before servers, and database storages before
-  databases (#146)
+- Inventoried storages before servers, and database storages before databases
+  (#146)
 
 Database migrations:
 
@@ -445,15 +445,16 @@ Fixes:
 
 Maintenance:
 
-- Database inventories for `ovh`, `upcloud` and `vultr` (#122)
-- `StorageType.NETWORK` removed: the former network-attached block storage is
+- Added database inventories for `ovh`, `upcloud` and `vultr` (#122)
+- Removed `StorageType.NETWORK`: the former network-attached block storage is
   mapped to media/performance classes (`HDD` / `SSD` / `NVME_SSD`) instead
   (#139, #142)
-- `gcp`: Hyperdisk types warehoused into `storage` (capacity prices), and max
-  IOPS/throughput for Persistent Disk and Hyperdisk from the docs (#141)
-- Example API responses commented next to vendor requests, and those calls
-  moved into helper functions (#135)
-- Benchmark unit tests merged into `tests/test_benchmarks.py` (#137)
+- `gcp`: Warehoused the Hyperdisk types into `storage` (capacity prices), and
+  added max IOPS/throughput for Persistent Disk and Hyperdisk from the docs
+  (#141)
+- Commented example API responses next to vendor requests, and moved those calls
+  into helper functions (#135)
+- Merged the benchmark unit tests into `tests/test_benchmarks.py` (#137)
 
 ## v0.9.2 (August 17, 2026)
 
@@ -506,11 +507,11 @@ Fixes:
 
 Maintenance:
 
-- The empty `database_benchmark_score` table dropped; database scores use
+- Dropped the empty `database_benchmark_score` table; database scores use
   `benchmark_score` with `resource_type=DATABASE` (#119)
-- `server_id` / `database_id` query and insert keys kept via hybrid
+- Kept the `server_id` / `database_id` query and insert keys via hybrid
   properties and input-dict translation (#119)
-- `pgbench` scores ingested for database instances too (#119)
+- Ingested `pgbench` scores for database instances too (#119)
 
 Database migrations:
 
@@ -546,17 +547,17 @@ Fixes:
 
 Maintenance:
 
-- `Database` table refactored: `ha_supported` replaced with the ordered JSON
+- Refactored the `Database` table: replaced `ha_supported` with the ordered JSON
   lists `ha` (`DatabaseHaLevel`) and `ha_strategy` (`DatabaseHaStrategy`),
-  `storage_autoscaling` renamed to `storage_extra_autosize`, `support_level`
-  dropped, and capability fields added (`wire_protocol`, storage bounds,
-  monitoring, `autotuning_advice` / `autotuning_apply`, and
-  `security_features`) (#111)
-- Optional `Database.api_reference_object` JSON column: named API args
+  renamed `storage_autoscaling` to `storage_extra_autosize`, dropped
+  `support_level`, and added capability fields (`wire_protocol`, storage bounds,
+  monitoring, `autotuning_advice` / `autotuning_apply`, and `security_features`)
+  (#111)
+- Added the optional `Database.api_reference_object` JSON column: named API args
   identifying the database instance when known (#114, #111)
-- `ha` and `ha_strategy` (scalar enums) in the `database_price` primary keys,
-  so HA deployments can carry distinct prices (e.g. AWS Multi-AZ, Azure 2x HA
-  compute, GCP Regional meters). The catalog `database.ha` / `ha_strategy`
+- Added `ha` and `ha_strategy` (scalar enums) to the `database_price` primary
+  keys, so HA deployments can carry distinct prices (e.g. AWS Multi-AZ, Azure 2x
+  HA compute, GCP Regional meters). The catalog `database.ha` / `ha_strategy`
   remain ordered JSON lists (#111)
 
 Database migrations:
@@ -618,16 +619,17 @@ Database migrations:
 
 Maintenance:
 
-- `impact_formula` field in the `CompoundSource` of the `Benchmark.source`
-  model: a human-friendly explanation of the formula used to calculate the
-  impact of the benchmark components on the overall workload score (#98)
-- `impact` field in the `ScoreComponent` of the `BenchmarkScore.score_breakdown`
-  model: how much a benchmark component raised or lowered the overall workload
-  score (#98)
-- Redundant `benchmark_id` and `config_filter` fields dropped from the
+- Added the `impact_formula` field to the `CompoundSource` of the
+  `Benchmark.source` model: a human-friendly explanation of the formula used to
+  calculate the impact of the benchmark components on the overall workload score
+  (#98)
+- Added the `impact` field to the `ScoreComponent` of the
+  `BenchmarkScore.score_breakdown` model: how much a benchmark component raised
+  or lowered the overall workload score (#98)
+- Dropped the redundant `benchmark_id` and `config_filter` fields from the
   `ScoreComponent` of the `BenchmarkScore.score_breakdown` model, as they can be
   derived from the `Benchmark.source` model (#98)
-- Raw, normalized, and impact scores rounded (#98)
+- Rounded raw, normalized, and impact scores (#98)
 
 ## v0.8.1 (June 29, 2026)
 
@@ -881,12 +883,12 @@ Fixes:
 Maintenance:
 
 - Delayed method validation, to avoid a slow CLI startup (#44)
-- No name conflicts in vendor modules, via private modules (#44)
-- All prices converted to float and rounded to 4 digits (#47)
-- `gpu_count` field type changed from integer to float for fractional GPU
+- Made vendor modules private, to avoid name conflicts (#44)
+- Converted all prices to float and rounded them to 4 digits (#47)
+- Changed the `gpu_count` field type from integer to float for fractional GPU
   support (#48)
-- Foreign key constraints removed from the SCD table definitions (#48)
-- Alembic revision history reset, and the initial migration script rewritten
+- Removed foreign key constraints from the SCD table definitions (#48)
+- Reset the Alembic revision history, and rewrote the initial migration script
   (#48)
 
 Database migrations:
@@ -1082,7 +1084,7 @@ New features:
 
 Maintenance:
 
-- Alembic for database migrations (#18)
+- Added Alembic for database migrations (#18)
 
 Database migrations:
 
@@ -1112,9 +1114,9 @@ New features:
 
 Maintenance:
 
-- Package documentation via MkDocs, Material for MkDocs, `mkdocstrings`, and
-  other MkDocs plugins
-- Database documentation on table schemas, relations and column comments via
-  DBML and dbdocs
-- Unit tests via `pytest`
-- Linting via `ruff`
+- Added package documentation via MkDocs, Material for MkDocs, `mkdocstrings`,
+  and other MkDocs plugins
+- Added database documentation on table schemas, relations and column comments
+  via DBML and dbdocs
+- Added unit tests via `pytest`
+- Added linting via `ruff`

@@ -61,6 +61,8 @@ what changed in the tables, columns, records, CLI and Python API they depend on.
   (`Renamed the ... column of the ... table to ...`), except for added columns, which
   are listed as
   `` New columns in the `server` and `server_scd` tables: `a`, `b` and `c` ``.
+  `Maintenance:` entries also start with a verb in the past tense
+  (`` Refactored the `Database` table: … ``).
   - New feature: `` `Server.retirement_date` and `Database.retirement_date` columns:
     the retirement date announced by the vendor (#195) ``
   - Fix: `` `upcloud`: plans on the `hdd` (Archive) storage tier have the `HDD` storage
