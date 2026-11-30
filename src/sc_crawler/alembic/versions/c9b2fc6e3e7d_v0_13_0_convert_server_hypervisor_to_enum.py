@@ -1,4 +1,4 @@
-"""v0.12.1 convert server hypervisor to enum
+"""v0.13.0 convert server hypervisor to enum
 
 Revision ID: c9b2fc6e3e7d
 Revises: 67f053fde65f
@@ -26,7 +26,7 @@ _NEW_COMMENT = (
     "or Bare metal for servers without a hypervisor. Empty when not known."
 )
 
-# free-text values stored before v0.12.1 -> enum names, other values are dropped;
+# free-text values stored before v0.13.0 -> enum names, other values are dropped;
 # bare metal servers are set by the next inventory refresh
 _UPGRADE_VALUES = {
     "KVM": "KVM",
@@ -35,7 +35,7 @@ _UPGRADE_VALUES = {
     "nitro": "NITRO",
     "Microsoft Hyper-V": "HYPER_V",
 }
-# BARE_METAL was stored as NULL before v0.12.1
+# BARE_METAL was stored as NULL before v0.13.0
 _DOWNGRADE_VALUES = {
     "KVM": "KVM",
     "XEN": "xen",
@@ -493,7 +493,7 @@ def _server_columns(json_type, hypervisor_type, hypervisor_comment: str) -> tupl
 
 
 def get_table(is_scd: bool, upgraded: bool) -> sa.Table:
-    """SQLite ``server`` (or SCD) schema before (or with ``upgraded``, after) v0.12.1."""
+    """SQLite ``server`` (or SCD) schema before (or with ``upgraded``, after) v0.13.0."""
     table_name = scdize_suffix("server")
     columns = _server_columns(
         sa.JSON,
