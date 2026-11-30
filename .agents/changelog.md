@@ -58,7 +58,9 @@ what changed in the tables, columns, records, CLI and Python API they depend on.
   phrase or in the present tense; do not start it with a verb in any tense (`Add`,
   `Added`, `Fix`, `Fixed`, `Rename`, `Support`, `Update`). `Database migrations:` entries
   are the exception: they start with the DDL verb in the past tense
-  (`Added the ... column to the ... table`).
+  (`Renamed the ... column of the ... table to ...`), except for added columns, which
+  are listed as
+  `` New columns in the `server` and `server_scd` tables: `a`, `b` and `c` ``.
   - New feature: `` `Server.retirement_date` and `Database.retirement_date` columns:
     the retirement date announced by the vendor (#195) ``
   - Fix: `` `upcloud`: plans on the `hdd` (Archive) storage tier have the `HDD` storage

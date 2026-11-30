@@ -43,8 +43,8 @@ Fixes:
 
 Database migrations:
 
-- Added the `retirement_date` column to the `server`, `server_scd`, `database`
-  and `database_scd` tables (#195)
+- New column in the `server`, `server_scd`, `database` and `database_scd`
+  tables: `retirement_date` (#195)
 
 ## v0.11.1 (November 20, 2026)
 
@@ -108,9 +108,9 @@ Fixes:
 
 Database migrations:
 
-- Added the `storage_read_iops_max`, `storage_write_iops_max`,
-  `storage_read_throughput_max` and `storage_write_throughput_max` columns to
-  the `server` and `server_scd` tables (#182)
+- New columns in the `server` and `server_scd` tables: `storage_read_iops_max`,
+  `storage_write_iops_max`, `storage_read_throughput_max` and
+  `storage_write_throughput_max` (#182)
 
 ## v0.11.0 (November 16, 2026)
 
@@ -390,13 +390,13 @@ Database migrations:
 - Renamed the `gpu_count`, `gpu_memory_min`, `gpu_memory_total`,
   `gpu_manufacturer`, `gpu_family`, `gpu_model` and `gpus` columns of the
   `server` table to `accelerator_*` and `accelerators` (#146)
-- Added the `accelerator_type` (with the new `acceleratortype` enum),
-  `api_reference_object`, `series` and `compatible_storage_ids` columns to the
-  `server` table (#146)
-- Added the `series` and `compatible_storage_ids` columns to the `database`
-  table (#146)
-- Added the `environment_fields` and `subcategory` columns to the `benchmark`
-  table (#146)
+- New columns in the `server` table: `accelerator_type` (with the new
+  `acceleratortype` enum), `api_reference_object`, `series` and
+  `compatible_storage_ids` (#146)
+- New columns in the `database` table: `series` and `compatible_storage_ids`
+  (#146)
+- New columns in the `benchmark` table: `environment_fields` and `subcategory`
+  (#146)
 - Converted the `cpu_flags`, `cpus`, `accelerators` and `storages` columns of
   the `server` table from `JSON` to `JSONB` (PostgreSQL)
 
@@ -514,9 +514,11 @@ Maintenance:
 
 Database migrations:
 
-- Added the `resource_type` column to the `benchmark_score` table, renamed its
-  `server_id` column to `resource_id`, and replaced `kernel_version` with the
-  `environment` JSON column. Existing rows are server scores (#119)
+- New column in the `benchmark_score` table: `resource_type`. Existing rows are
+  server scores (#119)
+- Renamed the `server_id` column of the `benchmark_score` table to
+  `resource_id`, and replaced `kernel_version` with the `environment` JSON
+  column (#119)
 - Dropped the `database_benchmark_score` table (#119)
 
 ## v0.8.5 (July 31, 2026)
@@ -566,11 +568,11 @@ Database migrations:
   `auto_upgrade_versions` and `autotuning` to `autotuning_advice` (#111)
 - Dropped the `support_level` column of the `database` and `database_scd`
   tables, and the `databasesupportlevel` enum (PostgreSQL) (#111)
-- Added the `api_reference_object`, `wire_protocol` (with the new
-  `databasewireprotocol` enum), `max_read_replicas`, `storage_extra_min`,
-  `storage_extra_max`, `disk_encryption`, `connection_pool`,
-  `system_monitoring`, `database_monitoring`, `autotuning_apply` and
-  `security_features` columns to the `database` and `database_scd` tables (#111)
+- New columns in the `database` and `database_scd` tables:
+  `api_reference_object`, `wire_protocol` (with the new `databasewireprotocol`
+  enum), `max_read_replicas`, `storage_extra_min`, `storage_extra_max`,
+  `disk_encryption`, `connection_pool`, `system_monitoring`,
+  `database_monitoring`, `autotuning_apply` and `security_features` (#111)
 - Made the `engine` column of the `database` and `database_scd` tables optional
   (#111)
 - Added `ha` and `ha_strategy` to the primary key of the `database_price`
@@ -673,8 +675,8 @@ Fixes:
 
 Database migrations:
 
-- Added the `source` and `note` columns to the `benchmark` table, and the
-  `score_breakdown` column to the `benchmark_score` table (#92)
+- New columns in the `benchmark` table: `source` and `note` (#92)
+- New column in the `benchmark_score` table: `score_breakdown` (#92)
 
 ## v0.7.0 (June 22, 2026)
 
@@ -724,13 +726,13 @@ Fixes:
 
 Database migrations:
 
-- Added the `stopped_server_charged`, `billing_increment_seconds`,
-  `minimum_billing_seconds` and `billing_comment` columns to the `vendor` table
+- New columns in the `vendor` table: `stopped_server_charged`,
+  `billing_increment_seconds`, `minimum_billing_seconds` and `billing_comment`
   (#81)
-- Added the `ecpus`, `scalability`, `hw_virt`, `memory_amount_actual`,
-  `network_speed_max`, `network_storage_speed_max`,
-  `network_storage_speed_baseline` and `average_time_to_start` columns to the
-  `server` table, and renamed its `network_speed` column to
+- New columns in the `server` table: `ecpus`, `scalability`, `hw_virt`,
+  `memory_amount_actual`, `network_speed_max`, `network_storage_speed_max`,
+  `network_storage_speed_baseline` and `average_time_to_start` (#81)
+- Renamed the `network_speed` column of the `server` table to
   `network_speed_baseline` (#81)
 
 ## v0.5.1 (April 22, 2026)
@@ -759,7 +761,7 @@ Fixes:
 
 Database migrations:
 
-- Added the `category` column to the `benchmark` table (#73)
+- New column in the `benchmark` table: `category` (#73)
 
 ## v0.5.0 (March 23, 2026)
 
@@ -785,9 +787,9 @@ Fixes:
 
 Database migrations:
 
-- Added the `framework_version` and `kernel_version` columns to the
-  `benchmark_score` table, and moved `framework_version` from `config` to
-  the new column (#65)
+- New columns in the `benchmark_score` table: `framework_version` and
+  `kernel_version`, with `framework_version` moved from `config` to the new
+  column (#65)
 
 ## v0.4.0 (March 14, 2026)
 
@@ -815,10 +817,10 @@ Fixes:
 
 Database migrations:
 
-- Replaced the `cpu_l1_cache` column of the `server` table with
-  `cpu_l1d_cache` and `cpu_l1i_cache`, added the `cpu_l1d_cache_total`,
-  `cpu_l1i_cache_total`, `cpu_l2_cache_total` and `cpu_l3_cache_total` columns,
-  and converted the existing values to KiB (#60)
+- New columns in the `server` table: `cpu_l1d_cache_total`,
+  `cpu_l1i_cache_total`, `cpu_l2_cache_total` and `cpu_l3_cache_total` (#60)
+- Replaced the `cpu_l1_cache` column of the `server` table with `cpu_l1d_cache`
+  and `cpu_l1i_cache`, and converted the existing values to KiB (#60)
 
 ## v0.3.6 (February 26, 2026)
 
@@ -1015,10 +1017,9 @@ New features:
 Database migrations:
 
 - Added the `benchmark` and `benchmark_score` tables (#21)
-- Added the `cpu_l1_cache`, `cpu_l2_cache`, `cpu_l3_cache`, `cpu_flags`,
-  `memory_generation` (with the new `ddrgeneration` enum), `memory_speed`,
-  `memory_ecc` and `gpu_family` columns to the `server` and `server_scd` tables
-  (#21)
+- New columns in the `server` and `server_scd` tables: `cpu_l1_cache`,
+  `cpu_l2_cache`, `cpu_l3_cache`, `cpu_flags`, `memory_generation` (with the new
+  `ddrgeneration` enum), `memory_speed`, `memory_ecc` and `gpu_family` (#21)
 - Renamed the `memory` column of the `server` and `server_scd` tables to
   `memory_amount` (#21)
 
@@ -1033,11 +1034,11 @@ New features:
 
 Database migrations:
 
-- Added the `api_reference` and `display_name` columns to the `datacenter`,
-  `zone` and `server` tables, filled from `name` for the existing rows (from
+- New columns in the `datacenter`, `zone` and `server` tables: `api_reference`
+  and `display_name`, filled from `name` for the existing rows (from
   `datacenter_id` for the `aws` datacenters) (#20)
-- Added the `lon` and `lat` columns to the `datacenter` table (#20)
-- Added the `family` column to the `server` table (#20)
+- New columns in the `datacenter` table: `lon` and `lat` (#20)
+- New column in the `server` table: `family` (#20)
 
 ## v0.1.2 (April 24, 2024)
 
@@ -1083,7 +1084,7 @@ Maintenance:
 
 Database migrations:
 
-- Added the `description` field to `Server` (#18)
+- New column in the `server` table: `description` (#18)
 - Made the `Server.cpu_cores` column optional (#18)
 
 ## v0.1.0 (April 5, 2024)
