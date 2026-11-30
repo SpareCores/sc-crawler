@@ -56,7 +56,8 @@ what changed in the tables, columns, records, CLI and Python API they depend on.
 - Describe what users get now, not how it was implemented. Write each entry as a noun
   phrase or in the present tense; do not start it with a verb in any tense (`Add`,
   `Added`, `Fix`, `Fixed`, `Rename`, `Support`, `Update`). `Database migrations:` entries
-  are the exception: they start with the DDL verb (`Add the ... column to the ... table`).
+  are the exception: they start with the DDL verb in the past tense
+  (`Added the ... column to the ... table`).
   - New feature: `` `Server.retirement_date` and `Database.retirement_date` columns:
     the retirement date announced by the vendor (#195) ``
   - Fix: `` `upcloud`: plans on the `hdd` (Archive) storage tier have the `HDD` storage
@@ -72,6 +73,9 @@ what changed in the tables, columns, records, CLI and Python API they depend on.
   `` `Server.retirement_date` ``.
 - Write in plain English, not in the order of column or field names: e.g. `the amount
   of free RAM`, not `the amount of RAM free`.
+- Say briefly what a `Fixes:` entry fixed: what was wrong or what works now, not only
+  the area (e.g. `` the `hash` and `sync` commands no longer fail on date values ``,
+  not `Hashing of date columns`).
 - End each entry with the PR number(s) when there is a PR, e.g. `(#123)` or
   `(#12, #15)`; no trailing period.
 

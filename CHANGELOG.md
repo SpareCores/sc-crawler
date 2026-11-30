@@ -10,7 +10,8 @@ Improvements:
 
 Fixes:
 
-- Hashing of date columns (e.g. `retirement_date`) (#197)
+- The `hash` and `sync` commands no longer fail on date values, e.g. in the
+  `Server.retirement_date` column (#197)
 
 ## v0.12.0 (November 21, 2026)
 
@@ -42,7 +43,7 @@ Fixes:
 
 Database migrations:
 
-- Add the `retirement_date` column to the `server`, `server_scd`, `database`
+- Added the `retirement_date` column to the `server`, `server_scd`, `database`
   and `database_scd` tables (#195)
 
 ## v0.11.1 (November 20, 2026)
@@ -107,7 +108,7 @@ Fixes:
 
 Database migrations:
 
-- Add the above 4 columns to the `server` and `server_scd` tables (#182)
+- Added the above 4 columns to the `server` and `server_scd` tables (#182)
 
 ## v0.11.0 (November 16, 2026)
 
@@ -138,8 +139,8 @@ Fixes:
 
 Database migrations:
 
-- Add the `archive_rule` table (#157)
-- Add `ARCHIVED` to the `status` enum (PostgreSQL) (#157)
+- Added the `archive_rule` table (#157)
+- Added `ARCHIVED` to the `status` enum (PostgreSQL) (#157)
 
 ## v0.10.4 (November 9, 2026)
 
@@ -167,7 +168,8 @@ Improvements:
 
 Database migrations:
 
-- Add `NPU`, `FPGA` and `VPU` to the `acceleratortype` enum (PostgreSQL) (#174)
+- Added `NPU`, `FPGA` and `VPU` to the `acceleratortype` enum (PostgreSQL)
+  (#174)
 
 ## v0.10.3 (November 6, 2026)
 
@@ -333,7 +335,8 @@ Fixes:
   (`ovh` left `NULL`, as `flavor_id` is region-specific) (#154)
 - Standard `RTX PRO 6000` naming and family (`Blackwell`), and `RTX 6000`
   family by memory (`Ada Lovelace` or `Turing`) (#154)
-- `aws`: `accelerator_type` of spot-only `ACTIVE` GPU servers (#149)
+- `aws`: spot-only `ACTIVE` GPU servers have `GPU` in the
+  `Server.accelerator_type` column instead of nothing (#149)
 
 ## v0.10.0 (October 8, 2026)
 
@@ -382,18 +385,18 @@ Maintenance:
 
 Database migrations:
 
-- Rename the `gpu_count`, `gpu_memory_min`, `gpu_memory_total`,
+- Renamed the `gpu_count`, `gpu_memory_min`, `gpu_memory_total`,
   `gpu_manufacturer`, `gpu_family`, `gpu_model` and `gpus` columns of the
   `server` table to `accelerator_*` and `accelerators` (#146)
-- Add the `accelerator_type` (with the new `acceleratortype` enum),
+- Added the `accelerator_type` (with the new `acceleratortype` enum),
   `api_reference_object`, `series` and `compatible_storage_ids` columns to the
   `server` table (#146)
-- Add the `series` and `compatible_storage_ids` columns to the `database` table
-  (#146)
-- Add the `environment_fields` and `subcategory` columns to the `benchmark`
+- Added the `series` and `compatible_storage_ids` columns to the `database`
   table (#146)
-- Convert the `cpu_flags`, `cpus`, `accelerators` and `storages` columns of the
-  `server` table from `JSON` to `JSONB` (PostgreSQL)
+- Added the `environment_fields` and `subcategory` columns to the `benchmark`
+  table (#146)
+- Converted the `cpu_flags`, `cpus`, `accelerators` and `storages` columns of
+  the `server` table from `JSON` to `JSONB` (PostgreSQL)
 
 ## v0.9.5 (October 8, 2026)
 
@@ -461,7 +464,7 @@ New features:
 
 Database migrations:
 
-- Add `PLANNED_FOR_RETIREMENT` and `RETIRED` to the `status` enum (PostgreSQL)
+- Added `PLANNED_FOR_RETIREMENT` and `RETIRED` to the `status` enum (PostgreSQL)
   (#121)
 
 ## v0.9.1 (August 14, 2026)
@@ -509,10 +512,10 @@ Maintenance:
 
 Database migrations:
 
-- Add the `resource_type` column to the `benchmark_score` table, rename its
-  `server_id` column to `resource_id`, and replace `kernel_version` with the
+- Added the `resource_type` column to the `benchmark_score` table, renamed its
+  `server_id` column to `resource_id`, and replaced `kernel_version` with the
   `environment` JSON column. Existing rows are server scores (#119)
-- Drop the `database_benchmark_score` table (#119)
+- Dropped the `database_benchmark_score` table (#119)
 
 ## v0.8.5 (July 31, 2026)
 
@@ -527,7 +530,8 @@ Fixes:
   and related capabilities) (#111)
 - `aws`: non-orderable RDS instance classes kept in the catalog as `INACTIVE`
   (prices still crawled) (#111)
-- `alicloud`: API timeout and region mapping updates (#111)
+- `alicloud`: API requests have connect and read timeouts, and the `sa-east-1`
+  region (São Paulo) is mapped (#111)
 - `gcp`: no hardcoded `SERVER_FAMILIES` allowlist gating newer (missed) server
   pricing lookups. Families with no pricing SKUs yet in the Billing Catalog
   (e.g. `A4X`, `M4N`, `X4`, TPU VM series as of 2026-08) are skipped (logged
@@ -553,12 +557,12 @@ Maintenance:
 
 Database migrations:
 
-- Refactor the `database` table as described above: replace `ha_supported`
-  with `ha` and `ha_strategy`, rename `storage_autoscaling` to
-  `storage_extra_autosize`, drop `support_level`, and add the new capability
-  columns and `api_reference_object` (#111)
-- Add `ha` and `ha_strategy` to the primary key of the `database_price` table
-  (#111)
+- Refactored the `database` table as described above: replaced `ha_supported`
+  with `ha` and `ha_strategy`, renamed `storage_autoscaling` to
+  `storage_extra_autosize`, dropped `support_level`, and added the new
+  capability columns and `api_reference_object` (#111)
+- Added `ha` and `ha_strategy` to the primary key of the `database_price`
+  table (#111)
 
 ## v0.8.4 (July 28, 2026)
 
@@ -570,7 +574,7 @@ New features:
 
 Database migrations:
 
-- Add the `database_benchmark_score` table (#106)
+- Added the `database_benchmark_score` table (#106)
 
 ## v0.8.3 (July 15, 2026)
 
@@ -593,7 +597,7 @@ Fixes:
 
 Database migrations:
 
-- Add the `database`, `database_price`, `database_storage` and
+- Added the `database`, `database_price`, `database_storage` and
   `database_storage_price` tables (#104)
 
 ## v0.8.2 (June 30, 2026)
@@ -619,7 +623,7 @@ Fixes:
 
 Database migrations:
 
-- Make the `description` column of the `server` table non-nullable (#96)
+- Made the `description` column of the `server` table non-nullable (#96)
 
 ## v0.8.0 (June 29, 2026)
 
@@ -657,7 +661,7 @@ Fixes:
 
 Database migrations:
 
-- Add the `source` and `note` columns to the `benchmark` table, and the
+- Added the `source` and `note` columns to the `benchmark` table, and the
   `score_breakdown` column to the `benchmark_score` table (#92)
 
 ## v0.7.0 (June 22, 2026)
@@ -679,7 +683,7 @@ Fixes:
 
 Database migrations:
 
-- Add the `server_description` table (#91)
+- Added the `server_description` table (#91)
 
 ## v0.6.0 (June 3, 2026)
 
@@ -708,13 +712,13 @@ Fixes:
 
 Database migrations:
 
-- Add the `stopped_server_charged`, `billing_increment_seconds`,
+- Added the `stopped_server_charged`, `billing_increment_seconds`,
   `minimum_billing_seconds` and `billing_comment` columns to the `vendor` table
   (#81)
-- Add the `ecpus`, `scalability`, `hw_virt`, `memory_amount_actual`,
+- Added the `ecpus`, `scalability`, `hw_virt`, `memory_amount_actual`,
   `network_speed_max`, `network_storage_speed_max`,
   `network_storage_speed_baseline` and `average_time_to_start` columns to the
-  `server` table, and rename its `network_speed` column to
+  `server` table, and renamed its `network_speed` column to
   `network_speed_baseline` (#81)
 
 ## v0.5.1 (April 22, 2026)
@@ -743,7 +747,7 @@ Fixes:
 
 Database migrations:
 
-- Add the `category` column to the `benchmark` table (#73)
+- Added the `category` column to the `benchmark` table (#73)
 
 ## v0.5.0 (March 23, 2026)
 
@@ -769,9 +773,9 @@ Fixes:
 
 Database migrations:
 
-- Add the `framework_version` and `kernel_version` columns to the
-  `benchmark_score` table, and move `framework_version` from `config` to the new
-  column (#65)
+- Added the `framework_version` and `kernel_version` columns to the
+  `benchmark_score` table, and moved `framework_version` from `config` to
+  the new column (#65)
 
 ## v0.4.0 (March 14, 2026)
 
@@ -799,10 +803,10 @@ Fixes:
 
 Database migrations:
 
-- Replace the `cpu_l1_cache` column of the `server` table with
-  `cpu_l1d_cache` and `cpu_l1i_cache`, add the `cpu_l1d_cache_total`,
+- Replaced the `cpu_l1_cache` column of the `server` table with
+  `cpu_l1d_cache` and `cpu_l1i_cache`, added the `cpu_l1d_cache_total`,
   `cpu_l1i_cache_total`, `cpu_l2_cache_total` and `cpu_l3_cache_total` columns,
-  and convert the existing values to KiB (#60)
+  and converted the existing values to KiB (#60)
 
 ## v0.3.6 (February 26, 2026)
 
@@ -850,7 +854,9 @@ Fixes:
 
 - `gcp`: storage info from the lshw outputs (#39)
 - `alicloud`: region availability checked before adding server prices (#41)
-- `alicloud`: CPU allocation type of servers (#42)
+- `alicloud`: the `cpu_allocation` field is `BURSTABLE` for instance types with
+  a baseline credit and `SHARED` for the Shared category, instead of always
+  `DEDICATED` (#42)
 - Vendor API data preserved by default, only overridden when necessary for
   known API data issues (#45)
 - `alicloud`: instance type retirement status verified (#47)
@@ -871,7 +877,7 @@ Database migrations:
 
 - Reset the migration history: the new initial migration (`dad8a1f0f455`)
   creates all tables (#48)
-- Change the `gpu_count` column of the `server` table from integer to float
+- Changed the `gpu_count` column of the `server` table from integer to float
   (#48)
 
 ## v0.3.3 (January 2, 2026)
@@ -883,7 +889,7 @@ New vendors:
 Fixes:
 
 - L1 cache size without the instruction cache (#38)
-- Manufacturer of Ampere Altra (#37)
+- Ampere Altra CPUs have `Ampere` as manufacturer instead of `AMD` (#37)
 
 ## v0.3.2 (December 4, 2025)
 
@@ -917,13 +923,16 @@ New features:
 
 Fixes:
 
-- Better support for long-running DB syncs
+- `sync` command no longer fails when a database connection goes stale during a
+  long run
 - `gcp`: the dummy "2 Ghz" CPU speed is excluded
-- Better physical CPU cores lookup
+- `Server.cpu_cores` column from `lscpu` (cores per socket times sockets)
+  instead of the less reliable `dmidecode`
 - Faster interactive bulk inserts
 - Storage sizes reviewed for vendors that report them in base 2 or base 10
 - `azure`: the deprecated API endpoint replaced, and NVMe drives ingested
-- `azure`: better support for API rate limits
+- `azure`: Retail Prices API rate limits (HTTP 429) handled by waiting 60
+  seconds and retrying, with an error after 5 limits
 
 ## v0.3.0 (August 20, 2024)
 
@@ -974,8 +983,8 @@ Breaking changes:
 
 Database migrations:
 
-- Name all constraints for easier management in the future (#22)
-- Rename the `datacenter` table to `region`, and the `datacenter_id`
+- Named all constraints for easier management in the future (#22)
+- Renamed the `datacenter` table to `region`, and the `datacenter_id`
   column to `region_id` in the `zone`, `server_price`,
   `storage_price`, `traffic_price` and `ipv4_price` tables (#22)
 
@@ -993,8 +1002,8 @@ New features:
 
 Database migrations:
 
-- Add the `benchmark` and `benchmark_score` tables (#21)
-- Add 8 new columns to the `server` table (#21)
+- Added the `benchmark` and `benchmark_score` tables (#21)
+- Added 8 new columns to the `server` table (#21)
 
 ## v0.1.3 (May 7, 2024)
 
@@ -1007,11 +1016,11 @@ New features:
 
 Database migrations:
 
-- Add the `api_reference` and `display_name` columns to the `datacenter`,
+- Added the `api_reference` and `display_name` columns to the `datacenter`,
   `zone` and `server` tables, filled from `name` for the existing rows (from
   `datacenter_id` for the `aws` datacenters) (#20)
-- Add the `lon` and `lat` columns to the `datacenter` table (#20)
-- Add the `family` column to the `server` table (#20)
+- Added the `lon` and `lat` columns to the `datacenter` table (#20)
+- Added the `family` column to the `server` table (#20)
 
 ## v0.1.2 (April 24, 2024)
 
@@ -1027,7 +1036,8 @@ Fixes:
 
 - `aws`: missing outbound traffic prices (#19)
 - `hcloud`: outbound traffic price per GB instead of TB (#19)
-- `hcloud`: `datacenter_id` reference in the server prices table (#19)
+- `hcloud`: `datacenter_id` in the server prices table holds the datacenter ID
+  instead of its name (#19)
 
 ## v0.1.1 (April 12, 2024)
 
@@ -1056,8 +1066,8 @@ Maintenance:
 
 Database migrations:
 
-- Add the `description` field to `Server` (#18)
-- Make the `Server.cpu_cores` column optional (#18)
+- Added the `description` field to `Server` (#18)
+- Made the `Server.cpu_cores` column optional (#18)
 
 ## v0.1.0 (April 5, 2024)
 
