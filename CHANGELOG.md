@@ -691,7 +691,9 @@ New features:
 
 Fixes:
 
-- Data for the `Server.average_time_to_start` column (#88)
+- The `Server.average_time_to_start` column was never filled before, now it
+  holds the average seconds from the API start request to the machine start over
+  the inspector runs (#88)
 - Correct NULL/0 handling for `gpu_memory_min` and `gpu_memory_total` in vendor
   scripts (#88)
 
