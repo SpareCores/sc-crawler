@@ -108,7 +108,9 @@ Fixes:
 
 Database migrations:
 
-- Added the above 4 columns to the `server` and `server_scd` tables (#182)
+- Added the `storage_read_iops_max`, `storage_write_iops_max`,
+  `storage_read_throughput_max` and `storage_write_throughput_max` columns to
+  the `server` and `server_scd` tables (#182)
 
 ## v0.11.0 (November 16, 2026)
 
@@ -557,10 +559,20 @@ Maintenance:
 
 Database migrations:
 
-- Refactored the `database` table as described above: replaced `ha_supported`
-  with `ha` and `ha_strategy`, renamed `storage_autoscaling` to
-  `storage_extra_autosize`, dropped `support_level`, and added the new
-  capability columns and `api_reference_object` (#111)
+- Replaced the `ha_supported` column of the `database` and `database_scd` tables
+  with the `ha` and `ha_strategy` columns (#111)
+- Renamed the `storage_autoscaling` column of the `database` and `database_scd`
+  tables to `storage_extra_autosize`, `engine_auto_upgrade` to
+  `auto_upgrade_versions` and `autotuning` to `autotuning_advice` (#111)
+- Dropped the `support_level` column of the `database` and `database_scd`
+  tables, and the `databasesupportlevel` enum (PostgreSQL) (#111)
+- Added the `api_reference_object`, `wire_protocol` (with the new
+  `databasewireprotocol` enum), `max_read_replicas`, `storage_extra_min`,
+  `storage_extra_max`, `disk_encryption`, `connection_pool`,
+  `system_monitoring`, `database_monitoring`, `autotuning_apply` and
+  `security_features` columns to the `database` and `database_scd` tables (#111)
+- Made the `engine` column of the `database` and `database_scd` tables optional
+  (#111)
 - Added `ha` and `ha_strategy` to the primary key of the `database_price`
   table (#111)
 
@@ -1003,7 +1015,12 @@ New features:
 Database migrations:
 
 - Added the `benchmark` and `benchmark_score` tables (#21)
-- Added 8 new columns to the `server` table (#21)
+- Added the `cpu_l1_cache`, `cpu_l2_cache`, `cpu_l3_cache`, `cpu_flags`,
+  `memory_generation` (with the new `ddrgeneration` enum), `memory_speed`,
+  `memory_ecc` and `gpu_family` columns to the `server` and `server_scd` tables
+  (#21)
+- Renamed the `memory` column of the `server` and `server_scd` tables to
+  `memory_amount` (#21)
 
 ## v0.1.3 (May 7, 2024)
 

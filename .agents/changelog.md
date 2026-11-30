@@ -48,8 +48,9 @@ what changed in the tables, columns, records, CLI and Python API they depend on.
   vendors filled, more accurate values) is `Improvements:`; wrong data or crashes put
   right are `Fixes:`.
 - `Database migrations:` lists the DDL changes of each release with a migration: tables
-  and columns, including the `_scd` tables, and enum changes. The feature entry notes
-  whether the migration backfills existing rows or only the next inventory refresh does.
+  and columns, including the `_scd` tables, and enum changes. Name each table and
+  column, not `the above columns` or `8 new columns`. The feature entry notes whether
+  the migration backfills existing rows or only the next inventory refresh does.
 
 ## Entries
 
