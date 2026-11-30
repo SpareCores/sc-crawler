@@ -380,7 +380,7 @@ class Hypervisor(str, Enum):
     """
 
     KVM = "KVM"
-    """Linux Kernel-based Virtual Machine, also with QEMU or vendor-specific (e.g. hardened) builds."""
+    """Linux Kernel-based Virtual Machine, usually with QEMU or a vendor's own (e.g. hardened) virtual machine monitor. AWS Nitro is listed separately."""
     XEN = "Xen"
     """Xen hypervisor."""
     NITRO = "Nitro"
