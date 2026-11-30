@@ -681,7 +681,13 @@ def _get_instance_price(
         spot_strategy: The spot strategy.
         resource_type: The resource type, defaults to "instance".
     Returns:
-        The price response body.
+        The price response body, or `None` when the instance type cannot be
+        priced in the zone (e.g. not sold there, or with none of the tried
+        system and data disk categories).
+
+    Raises:
+        TeaException: other API errors (e.g. throttling or network errors),
+            logged once per error code, see `_log_api_error`.
     """
 
     # example DescribePrice response:
@@ -767,13 +773,16 @@ def _get_instance_price(
                 tried_data_disk = True
                 continue
             elif "InvalidInstanceType.ValueNotSupported" in str(e):
+                logger.debug(
+                    f"No price for {instance_type} in {region_id}/{zone_id}: {e}"
+                )
                 return None
             else:
                 _log_api_error(
                     f"Failed to get price for {instance_type} in {region_id}/{zone_id}",
                     e,
                 )
-                return None
+                raise
 
 
 def _get_regions() -> list[dict]:
@@ -2214,23 +2223,31 @@ def inventory_server_prices_spot(vendor):
     As a run only samples some of the instances, the previous active spot prices
     not sampled now are returned as well, while the instance type is sold
     on-demand in the zone, so the spot prices are refreshed over the runs. The
-    ones sampled without a spot price are dropped.
+    ones sampled without a spot price, or that cannot be priced (see
+    `_get_instance_price`), are dropped, while the ones failing with other API
+    errors (e.g. throttling) are kept until sampled again.
 
     In the active regions without active on-demand prices, the instances of the
     previous active spot prices are sampled instead: e.g. when the on-demand
     prices of a region were not found in the last full run, the spot-only runs
-    until the next full run would drop all the spot prices of the region.
+    until the next full run would drop all the spot prices of the region. Only
+    the active regions are sampled, so the spot prices of the inactive (e.g.
+    closed down) regions are dropped.
     """
     sample_time = 120  # seconds
     _logged_error_codes.clear()
 
     ecs_clients: dict[str, EcsClient] = _ecs_clients(vendor)
 
+    active_regions = {
+        region.region_id for region in vendor.regions if region.status == Status.ACTIVE
+    }
     instances = defaultdict(list)
     for server_price in vendor.server_prices:
         if (
             server_price.allocation == Allocation.ONDEMAND
             and server_price.status == Status.ACTIVE
+            and server_price.region_id in active_regions
         ):
             instances[server_price.region_id].append(
                 (server_price.zone_id, server_price.server_id)
@@ -2244,7 +2261,7 @@ def inventory_server_prices_spot(vendor):
     ondemand_regions = set(instances)
     for item in previous:
         if (
-            item["region_id"] in ecs_clients
+            item["region_id"] in active_regions
             and item["region_id"] not in ondemand_regions
         ):
             instances[item["region_id"]].append((item["zone_id"], item["server_id"]))
@@ -2262,6 +2279,8 @@ def inventory_server_prices_spot(vendor):
         spot_instances = []
         # (zone_id, instance_type) pairs sampled without a spot price
         no_spot = set()
+        # outcome of the samples, logged to see why spot prices are dropped
+        outcomes = Counter()
         start_time = time()
 
         for zone_id, instance_type in zone_instance_list:
@@ -2280,6 +2299,8 @@ def inventory_server_prices_spot(vendor):
                 )
 
                 if not price_response_body:
+                    outcomes["cannot be priced"] += 1
+                    no_spot.add((zone_id, instance_type))
                     continue
 
                 if not next(
@@ -2290,6 +2311,7 @@ def inventory_server_prices_spot(vendor):
                     ),
                     None,
                 ):
+                    outcomes["no spot discount"] += 1
                     no_spot.add((zone_id, instance_type))
                     continue
 
@@ -2303,6 +2325,7 @@ def inventory_server_prices_spot(vendor):
                 )
 
                 if not trade_price:
+                    outcomes["no instance type price"] += 1
                     no_spot.add((zone_id, instance_type))
                     continue
 
@@ -2322,9 +2345,16 @@ def inventory_server_prices_spot(vendor):
                         "status": Status.ACTIVE,
                     }
                 )
+                outcomes["priced"] += 1
             except AttributeError:
+                outcomes["incomplete response"] += 1
+                continue
+            except TeaException as e:
+                # logged by `_get_instance_price`, unknown until sampled again
+                outcomes[f"error {e.code or type(e).__name__}"] += 1
                 continue
             except Exception as e:
+                outcomes[f"error {type(e).__name__}"] += 1
                 logger.error(
                     f"Failed to get spot price for {instance_type} in {region_id}/{zone_id}: {e}"
                 )
@@ -2335,7 +2365,7 @@ def inventory_server_prices_spot(vendor):
         if not spot_instances:
             logger.info(f"No spot prices found in region {region_id}")
 
-        return spot_instances, {(region_id, *pair) for pair in no_spot}
+        return spot_instances, {(region_id, *pair) for pair in no_spot}, outcomes
 
     vendor.progress_tracker.start_task(
         name=f"Fetching spot instance prices for {sample_time} second(s)",
@@ -2354,6 +2384,11 @@ def inventory_server_prices_spot(vendor):
         )
     items = list(chain.from_iterable(result[0] for result in results))
     no_spot = set().union(*(result[1] for result in results))
+    outcomes = sum((result[2] for result in results), Counter())
+    vendor.log(
+        "Spot price samples: "
+        + ", ".join(f"{count} {outcome}" for outcome, count in outcomes.most_common())
+    )
 
     vendor.progress_tracker.hide_task()
 
@@ -2369,19 +2404,20 @@ def inventory_server_prices_spot(vendor):
     kept = [
         item for item in previous if key(item) in offered and key(item) not in sampled
     ]
-    dropped = sum(key(item) not in offered or key(item) in no_spot for item in previous)
+    not_offered = sum(key(item) not in offered for item in previous)
+    no_spot_now = sum(
+        key(item) in offered and key(item) in no_spot for item in previous
+    )
     vendor.log(
         f"Sampled {len(items)} spot prices, kept {len(kept)} previous ones not "
-        f"sampled now, and dropped {dropped} not sold anymore."
+        f"sampled now, and dropped {not_offered} not sold on-demand in an active "
+        f"region and {no_spot_now} sampled without a spot price."
     )
-    sampled_regions = {region_id for region_id, _, _ in sampled}
-    if previous and not items and not kept and sampled_regions:
-        # no records to return, so the previous ones are not marked inactive by
-        # the caller
+    if previous and not items and not kept:
+        # all the previous ones were dropped, but with no records to return,
+        # these are not marked inactive by the caller
         vendor.set_table_rows_inactive(
-            ServerPrice,
-            ServerPrice.allocation == Allocation.SPOT,
-            ServerPrice.region_id.in_(sorted(sampled_regions)),
+            ServerPrice, ServerPrice.allocation == Allocation.SPOT
         )
     return items + kept
 

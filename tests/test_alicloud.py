@@ -30,6 +30,7 @@ from sc_crawler.vendors._alicloud import (
     _compatible_storage_ids,
     _fetch_rds_offers,
     _fetch_rds_price,
+    _get_instance_price,
     _get_zones,
     _gpu_manufacturer_of_family,
     _gpu_memory_by_spec,
@@ -1914,10 +1915,16 @@ def test_alicloud_inventory_server_prices_spot_keeps_the_ones_not_sampled():
 
     vendor = Mock(
         vendor_id="alicloud",
+        regions=[Mock(region_id="r1", status=Status.ACTIVE)],
         server_prices=[
             *(
                 server_price(server_id, Allocation.ONDEMAND)
-                for server_id in ("ecs.spot", "ecs.nospot", "ecs.unknown")
+                for server_id in (
+                    "ecs.spot",
+                    "ecs.nospot",
+                    "ecs.unknown",
+                    "ecs.unsupported",
+                )
             ),
             # resampled
             server_price("ecs.spot", Allocation.SPOT, 0.5),
@@ -1925,6 +1932,8 @@ def test_alicloud_inventory_server_prices_spot_keeps_the_ones_not_sampled():
             server_price("ecs.nospot", Allocation.SPOT, 0.5),
             # not sampled (failed lookup)
             server_price("ecs.unknown", Allocation.SPOT, 0.5),
+            # cannot be priced in the zone
+            server_price("ecs.unsupported", Allocation.SPOT, 0.5),
             # not sold on-demand anymore
             server_price("ecs.gone", Allocation.SPOT, 0.5),
         ],
@@ -1932,6 +1941,8 @@ def test_alicloud_inventory_server_prices_spot_keeps_the_ones_not_sampled():
 
     def instance_price(instance_type, **kwargs):
         if instance_type == "ecs.unknown":
+            raise _tea_error("Throttling.User", 400)
+        if instance_type == "ecs.unsupported":
             return None
         discount = (
             "Preemptible Instance discount" if instance_type == "ecs.spot" else ""
@@ -1957,9 +1968,19 @@ def test_alicloud_inventory_server_prices_spot_keeps_the_ones_not_sampled():
         ("ecs.unknown", 0.5),
     }
     vendor.set_table_rows_inactive.assert_not_called()
+    logs = [call.args[0] for call in vendor.log.call_args_list]
+    assert logs[0].startswith("Spot price samples: ")
+    assert set(logs[0].removeprefix("Spot price samples: ").split(", ")) == {
+        "1 priced",
+        "1 error Throttling.User",
+        "1 cannot be priced",
+        "1 no spot discount",
+    }
+    assert "dropped 1 not sold on-demand" in logs[1]
+    assert "2 sampled without a spot price" in logs[1]
 
 
-def _spot_vendor(*rows):
+def _spot_vendor(*rows, inactive_regions=()):
     def server_price(region_id, server_id, allocation, price=None):
         row = {
             "region_id": region_id,
@@ -1971,14 +1992,27 @@ def _spot_vendor(*rows):
         }
         return Mock(**row, model_dump=Mock(return_value=row))
 
-    return Mock(vendor_id="alicloud", server_prices=[server_price(*r) for r in rows])
+    regions = [
+        Mock(
+            region_id=region_id,
+            status=Status.INACTIVE if region_id in inactive_regions else Status.ACTIVE,
+        )
+        for region_id in sorted({row[0] for row in rows})
+    ]
+    return Mock(
+        vendor_id="alicloud",
+        regions=regions,
+        server_prices=[server_price(*row) for row in rows],
+    )
 
 
 def _spot_instance_price(spot_prices):
     def instance_price(instance_type, region_id, **kwargs):
         if (region_id, instance_type) not in spot_prices:
-            return None
+            raise _tea_error("Throttling.User", 400)
         price = spot_prices[(region_id, instance_type)]
+        if price is None:
+            return None
         body = Mock()
         body.price_info.rules.rule = [
             Mock(description="Preemptible Instance discount" if price else "")
@@ -2004,14 +2038,18 @@ def test_alicloud_inventory_server_prices_spot_without_ondemand_prices():
         ("r2", "ecs.a", Allocation.SPOT, 0.5),
         ("r2", "ecs.b", Allocation.SPOT, 0.5),
         ("r2", "ecs.c", Allocation.SPOT, 0.5),
-        # inactive region
+        # inactive (closed down) region, failing all lookups: not sampled, dropped
+        ("r3", "ecs.a", Allocation.ONDEMAND),
         ("r3", "ecs.a", Allocation.SPOT, 0.5),
+        ("r4", "ecs.a", Allocation.SPOT, 0.5),
+        inactive_regions={"r3", "r4"},
     )
     spot_prices = {("r1", "ecs.a"): 0.1, ("r2", "ecs.a"): 0.2, ("r2", "ecs.c"): 0}
     with (
         patch(
             "sc_crawler.vendors._alicloud._ecs_clients",
-            return_value={"r1": Mock(), "r2": Mock()},
+            # clients are created for all regions, also the inactive ones
+            return_value={region_id: Mock() for region_id in ("r1", "r2", "r3", "r4")},
         ),
         patch(
             "sc_crawler.vendors._alicloud._get_instance_price",
@@ -2025,26 +2063,36 @@ def test_alicloud_inventory_server_prices_spot_without_ondemand_prices():
     vendor.set_table_rows_inactive.assert_not_called()
 
 
-def test_alicloud_inventory_server_prices_spot_none_found_in_the_sampled_regions():
-    """Only the spot prices of the sampled regions are marked inactive."""
+def test_alicloud_inventory_server_prices_spot_none_found():
+    """All the previous spot prices are dropped, so these are marked inactive."""
     from sc_crawler.table_fields import Allocation
 
     vendor = _spot_vendor(
         ("r1", "ecs.a", Allocation.ONDEMAND),
         ("r1", "ecs.a", Allocation.SPOT, 0.5),
-        # inactive region
+        ("r1", "ecs.b", Allocation.ONDEMAND),
+        ("r1", "ecs.b", Allocation.SPOT, 0.5),
+        # inactive region, not sampled
         ("r3", "ecs.a", Allocation.SPOT, 0.5),
+        inactive_regions={"r3"},
     )
     with (
-        patch("sc_crawler.vendors._alicloud._ecs_clients", return_value={"r1": Mock()}),
+        patch(
+            "sc_crawler.vendors._alicloud._ecs_clients",
+            return_value={"r1": Mock(), "r3": Mock()},
+        ),
         patch(
             "sc_crawler.vendors._alicloud._get_instance_price",
-            side_effect=_spot_instance_price({("r1", "ecs.a"): 0}),
+            # no spot price, and cannot be priced
+            side_effect=_spot_instance_price(
+                {("r1", "ecs.a"): 0, ("r1", "ecs.b"): None}
+            ),
         ),
     ):
         assert inventory_server_prices_spot(vendor) == []
     vendor.set_table_rows_inactive.assert_called_once()
-    assert vendor.set_table_rows_inactive.call_args.args[2].right.value == ["r1"]
+    # all spot prices, also the ones of the regions not sampled
+    assert len(vendor.set_table_rows_inactive.call_args.args) == 2
 
 
 def test_alicloud_inventory_database_storage_prices_keep_the_failed_quotes():
@@ -2087,3 +2135,19 @@ def test_alicloud_inventory_database_storage_prices_keep_the_failed_quotes():
     assert {
         price["database_storage_id"]: price["price"] for price in prices
     } == pytest.approx({"cloud_essd-basic": 0.0006 * 730, "cloud_essd-ha": 1.0})
+
+
+def test_alicloud_get_instance_price_not_sold_or_failed():
+    client = Mock()
+    # cannot be priced in the zone
+    client.describe_price_with_options.side_effect = _tea_error(
+        "InvalidInstanceType.ValueNotSupported", 400
+    )
+    assert _get_instance_price(client, "r", "z", "ecs.x", "SpotAsPriceGo") is None
+    # other errors are raised, so the price is unknown, not missing
+    client.describe_price_with_options.side_effect = _tea_error("Throttling.User", 400)
+    with (
+        patch("sc_crawler.vendors._alicloud._logged_error_codes", set()),
+        pytest.raises(ThrottlingException),
+    ):
+        _get_instance_price(client, "r", "z", "ecs.x", "SpotAsPriceGo")

@@ -14,8 +14,9 @@ Fix(es):
 - Retry the transient network errors (connection resets and timeouts) of the
   `AliCloud` availability zone lookups, instead of marking the region inactive.
 - Keep the `AliCloud` spot prices sampled in earlier runs active until a new
-  sample shows no spot price, or the instance type is no longer sold
-  on-demand in the zone. Active regions without on-demand prices (e.g. after a
+  sample shows no spot price (or the instance type cannot be priced in the
+  zone), the instance type is no longer sold on-demand in the zone, or the
+  region is inactive. Active regions without on-demand prices (e.g. after a
   failed lookup) resample their earlier spot prices. Before, only the spot
   prices of the latest run stayed active.
 - Mark the `AliCloud` regions returned with "Closed Down" in their name (e.g.
