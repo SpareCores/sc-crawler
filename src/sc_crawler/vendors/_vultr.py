@@ -972,9 +972,11 @@ def inventory_servers(vendor):
             "family": family,
             "series": _server_series(server),
             "vcpus": vcpus,
-            # bare metal plans have no hypervisor, the others run on KVM (lscpu reports
-            # Microsoft on most of them due to the Hyper-V enlightenments of QEMU):
+            # bare metal plans have no hypervisor, the others run on KVM:
             # https://www.vultr.com/trust-center/
+            # lscpu reports Microsoft on most of them because QEMU's Hyper-V
+            # enlightenments replace the KVM signature in CPUID 0x40000000:
+            # https://www.qemu.org/docs/master/system/i386/hyperv.html
             "hypervisor": (
                 Hypervisor.BARE_METAL if server["id"] in metal_ids else Hypervisor.KVM
             ),
