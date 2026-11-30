@@ -1557,6 +1557,16 @@ def test_aws_get_products_uses_the_pricing_client():
     client.get_paginator.assert_called_once_with("get_products")
 
 
+def _raw_instance_type(instance_type):
+    return {
+        "InstanceType": instance_type,
+        "VCpuInfo": {"DefaultVCpus": 2, "DefaultCores": 1},
+        "ProcessorInfo": {"SupportedArchitectures": ["x86_64"]},
+        "MemoryInfo": {"SizeInMiB": 8192},
+        "NetworkInfo": {"NetworkPerformance": "Up to 10 Gigabit", "NetworkCards": []},
+    }
+
+
 @pytest.mark.parametrize(
     ("instance_type", "bare_metal", "api_hypervisor", "hypervisor"),
     [
@@ -1570,13 +1580,7 @@ def test_aws_get_products_uses_the_pricing_client():
     ],
 )
 def test_aws_hypervisor(instance_type, bare_metal, api_hypervisor, hypervisor):
-    raw = {
-        "InstanceType": instance_type,
-        "VCpuInfo": {"DefaultVCpus": 2, "DefaultCores": 1},
-        "ProcessorInfo": {"SupportedArchitectures": ["x86_64"]},
-        "MemoryInfo": {"SizeInMiB": 8192},
-        "NetworkInfo": {"NetworkPerformance": "Up to 10 Gigabit", "NetworkCards": []},
-    }
+    raw = _raw_instance_type(instance_type)
     if bare_metal is not None:
         raw["BareMetal"] = bare_metal
     if api_hypervisor:
@@ -1584,3 +1588,24 @@ def test_aws_hypervisor(instance_type, bare_metal, api_hypervisor, hypervisor):
     with patch.object(_aws, "_instance_family", return_value="General Purpose"):
         server = _make_server_from_instance_type(raw, Mock(vendor_id="aws"))
     assert server["hypervisor"] == hypervisor
+
+
+def test_aws_hypervisor_unknown_raises_without_sentry(monkeypatch):
+    monkeypatch.delenv("SENTRY_DSN", raising=False)
+    raw = _raw_instance_type("m9.large") | {"Hypervisor": "foo"}
+    with patch.object(_aws, "_instance_family", return_value="General Purpose"):
+        with pytest.raises(ValueError, match="Unknown hypervisor 'foo' for m9.large"):
+            _make_server_from_instance_type(raw, Mock(vendor_id="aws"))
+
+
+def test_aws_hypervisor_unknown_captured_with_sentry(monkeypatch):
+    monkeypatch.setenv("SENTRY_DSN", "https://key@example.invalid/1")
+    raw = _raw_instance_type("m9.large") | {"Hypervisor": "foo"}
+    sentry_sdk = MagicMock()
+    with (
+        patch.object(_aws, "_instance_family", return_value="General Purpose"),
+        patch.dict("sys.modules", {"sentry_sdk": sentry_sdk}),
+    ):
+        server = _make_server_from_instance_type(raw, Mock(vendor_id="aws"))
+    assert server["hypervisor"] is None
+    sentry_sdk.capture_exception.assert_called_once()
