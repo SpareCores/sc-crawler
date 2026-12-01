@@ -12,6 +12,7 @@ from sc_crawler.table_fields import (
     DatabaseHaStrategy,
     DatabaseSecurityFeature,
     DatabaseWireProtocol,
+    Hypervisor,
     PriceUnit,
     Status,
     StorageType,
@@ -27,6 +28,7 @@ from sc_crawler.vendors._aws import (
     _extract_rds_bundled_storage_size,
     _get_gpu_of_instance_type,
     _get_gpus_of_instance_type,
+    _get_instance_store_iops,
     _get_network_speed_gbps,
     _get_rds_instance_products_by_region,
     _get_server_products,
@@ -35,8 +37,10 @@ from sc_crawler.vendors._aws import (
     _get_storages_of_instance_type,
     _instance_family,
     _instance_series,
+    _make_server_from_instance_type,
     _server_series_categories,
     _warn_unknown_family,
+    _warn_unknown_instance_store_iops,
 )
 from sc_crawler.vendors._aws import (
     _reconcile_server_status as aws_reconcile_server_status,
@@ -1240,6 +1244,61 @@ def test_aws_storage_type_nvme_support():
     ] == [StorageType.SSD, StorageType.SSD]
 
 
+def test_aws_storages_split_instance_store_iops():
+    # docs total over the 2 identical volumes, split evenly
+    disks = _get_storages_of_instance_type(_storage("required"), (30_000, 15_001))
+    assert [(d.read_iops_max, d.write_iops_max) for d in disks] == [
+        (15_000, 7_500),
+        (15_000, 7_500),
+    ]
+    assert all(
+        d.read_throughput_max is None and d.write_throughput_max is None for d in disks
+    )
+    # unknown IOPS: disks without speed
+    for disk in _get_storages_of_instance_type(_storage("required"), (None, None)):
+        assert (disk.read_iops_max, disk.write_iops_max) == (None, None)
+    # no instance store
+    assert _get_storages_of_instance_type({}, (30_000, 15_000)) == []
+
+
+@pytest.mark.parametrize(
+    "instance_type,expected",
+    [
+        # docs rows
+        ("m5d.large", (30_000, 15_000)),
+        ("i3.metal", (3_300_000, 1_440_000)),
+        # no instance store
+        ("m5.large", (None, None)),
+        # HDD and previous generation rows without IOPS in the docs
+        ("d3.xlarge", (None, None)),
+        ("x1e.xlarge", (None, None)),
+        ("i2.xlarge", (None, None)),
+        # previous generation page
+        ("p3dn.24xlarge", (700_000, 340_000)),
+    ],
+)
+def test_aws_instance_store_iops(instance_type, expected):
+    _warn_unknown_instance_store_iops.cache_clear()
+    it = {"InstanceType": instance_type}
+    if instance_type != "m5.large":
+        it |= _storage("required")
+    with patch("sc_crawler.vendors._aws.logger") as logger:
+        assert _get_instance_store_iops(it) == expected
+    logger.warning.assert_not_called()
+
+
+def test_aws_instance_store_iops_unknown_is_empty_and_warned_once():
+    _warn_unknown_instance_store_iops.cache_clear()
+    # new instance type not in the docs tables yet
+    it = {"InstanceType": "brandnew1.xlarge"} | _storage("required")
+    with patch("sc_crawler.vendors._aws.logger") as logger:
+        assert _get_instance_store_iops(it) == (None, None)
+        assert _get_instance_store_iops(it) == (None, None)
+    warnings = [call.args[0] for call in logger.warning.call_args_list]
+    assert len(warnings) == 1
+    assert "brandnew1.xlarge" in warnings[0]
+
+
 def test_aws_reconcile_server_status(monkeypatch):
     def _product(instance_type, reserved):
         terms = {"OnDemand": {"x": {}}}
@@ -1496,3 +1555,57 @@ def test_aws_get_products_uses_the_pricing_client():
         products = _aws._boto_get_products.__wrapped__("AmazonEC2", {"x": "y"})
     assert products == [{"a": 1}]
     client.get_paginator.assert_called_once_with("get_products")
+
+
+def _raw_instance_type(instance_type):
+    return {
+        "InstanceType": instance_type,
+        "VCpuInfo": {"DefaultVCpus": 2, "DefaultCores": 1},
+        "ProcessorInfo": {"SupportedArchitectures": ["x86_64"]},
+        "MemoryInfo": {"SizeInMiB": 8192},
+        "NetworkInfo": {"NetworkPerformance": "Up to 10 Gigabit", "NetworkCards": []},
+    }
+
+
+@pytest.mark.parametrize(
+    ("instance_type", "bare_metal", "api_hypervisor", "hypervisor"),
+    [
+        ("m5.metal", True, None, Hypervisor.BARE_METAL),
+        ("m5.large", False, "nitro", Hypervisor.NITRO),
+        ("m4.large", False, "xen", Hypervisor.XEN),
+        # not reported by the API: unknown
+        ("m9.large", False, None, None),
+        # BareMetal not reported by the API: the reported hypervisor
+        ("m5.xlarge", None, "nitro", Hypervisor.NITRO),
+    ],
+)
+def test_aws_hypervisor(instance_type, bare_metal, api_hypervisor, hypervisor):
+    raw = _raw_instance_type(instance_type)
+    if bare_metal is not None:
+        raw["BareMetal"] = bare_metal
+    if api_hypervisor:
+        raw["Hypervisor"] = api_hypervisor
+    with patch.object(_aws, "_instance_family", return_value="General Purpose"):
+        server = _make_server_from_instance_type(raw, Mock(vendor_id="aws"))
+    assert server["hypervisor"] == hypervisor
+
+
+def test_aws_hypervisor_unknown_raises_without_sentry(monkeypatch):
+    monkeypatch.delenv("SENTRY_DSN", raising=False)
+    raw = _raw_instance_type("m9.large") | {"Hypervisor": "foo"}
+    with patch.object(_aws, "_instance_family", return_value="General Purpose"):
+        with pytest.raises(ValueError, match="Unknown hypervisor 'foo' for m9.large"):
+            _make_server_from_instance_type(raw, Mock(vendor_id="aws"))
+
+
+def test_aws_hypervisor_unknown_captured_with_sentry(monkeypatch):
+    monkeypatch.setenv("SENTRY_DSN", "https://key@example.invalid/1")
+    raw = _raw_instance_type("m9.large") | {"Hypervisor": "foo"}
+    sentry_sdk = MagicMock()
+    with (
+        patch.object(_aws, "_instance_family", return_value="General Purpose"),
+        patch.dict("sys.modules", {"sentry_sdk": sentry_sdk}),
+    ):
+        server = _make_server_from_instance_type(raw, Mock(vendor_id="aws"))
+    assert server["hypervisor"] is None
+    sentry_sdk.capture_exception.assert_called_once()

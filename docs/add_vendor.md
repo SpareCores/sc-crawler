@@ -43,6 +43,10 @@ The functions should return an array of dict representing the related objects. T
 
 Other functions and variables must be prefixed with an underscore to suggest those are internal tools.
 
+## Hypervisor
+
+Set `hypervisor` on every `Server` row to a [Hypervisor][sc_crawler.table_fields.Hypervisor] value, and use `BARE_METAL` for servers without a hypervisor. Prefer an API field (e.g. AWS's `BareMetal` and `Hypervisor`), otherwise a documented naming rule (e.g. the `-metal` suffix at GCP or the `BM.` prefix at OCI), with the source URL in a comment. Leave it empty only when the hypervisor is not known, as an empty value does not mean bare metal. The `Hypervisor vendor` reported by `lscpu` can confirm the vendor's information, but it is not reliable on its own: e.g. KVM with Hyper-V enlightenments reports Microsoft, and ARM servers report no hypervisor.
+
 ## Status and retirement checks
 
 Set `status` on every `Server` and `Database` row. Possible values: `ACTIVE`, `INACTIVE`, `PLANNED_FOR_RETIREMENT`, `RETIRED`. See [Status][sc_crawler.table_fields.Status] for the definition of each.
@@ -50,6 +54,7 @@ Set `status` on every `Server` and `Database` row. Possible values: `ACTIVE`, `I
 - Map the vendor's lifecycle API fields to these four states. Document the mapping in the `inventory_servers` / `inventory_databases` docstring.
 - Use only explicit API or documentation signals for `PLANNED_FOR_RETIREMENT` and `RETIRED`. Do not infer retirement from naming patterns like "previous generation" unless there is a confirmed mapping.
 - If multiple signals exist (e.g. per-region availability), pick the best: `ACTIVE` > `PLANNED_FOR_RETIREMENT` > `INACTIVE` > `RETIRED`.
+- Set `retirement_date` on the `PLANNED_FOR_RETIREMENT` and `RETIRED` rows when the vendor publishes a retirement date: the end of support (shutdown) if published, otherwise the end of sale or orderability (take the latest one when dates are published per region), and leave it empty otherwise. Prefer an API field (e.g. Hetzner's `deprecation.unavailable_after`). When the date is only in the docs, list it in a `_<VENDOR>_RETIREMENT_RULES` tuple of `(compiled regex on the SKU name, date)` pairs with the source URL of each, matched by [retirement_date_from_rules][sc_crawler.vendor_helpers.retirement_date_from_rules]. If the date is the only lifecycle signal (e.g. Azure), derive `status` from it with [status_from_retirement_date][sc_crawler.vendor_helpers.status_from_retirement_date]. SKUs no longer returned by the vendor keep their stored status and date, as these are not set to `INACTIVE` by `pull`.
 - The `status` of the other records is optional (defaults to `ACTIVE`), and can be set when needed: e.g. `INACTIVE` for a region that is listed by the vendor but cannot be queried with the credentials (like the regions an Oracle Cloud Infrastructure tenancy is not subscribed to), or for the price of a server that is sold out in a region.
 - Never set `ARCHIVED` in a vendor module. It is not a vendor signal: it marks records that we replaced by another record (e.g. after changing how the ids of a vendor's regions are generated) or dropped on purpose, and it is set only from the rules in [sc_crawler.archive_rules][]. When changing the id of existing records, add a rule there for each old → new pair instead of leaving the old records behind as `INACTIVE`.
 
@@ -153,7 +158,7 @@ def inventory_servers(vendor):
     #             "family": None,
     #             "series": None,
     #             "vcpus": ,
-    #             "hypervisor": None,
+    #             "hypervisor": Hypervisor....,
     #             "cpu_allocation": CpuAllocation....,
     #             "cpu_cores": None,
     #             "cpu_speed": None,
@@ -186,6 +191,10 @@ def inventory_servers(vendor):
     #             "storage_size": 0,
     #             "storage_type": None,
     #             "storages": [],
+    #             "storage_read_iops_max": None,
+    #             "storage_write_iops_max": None,
+    #             "storage_read_throughput_max": None,  # MB/s
+    #             "storage_write_throughput_max": None,  # MB/s
     #             "compatible_storage_ids": None,  # [] if none can be attached
     #             "network_speed_baseline": None,  # Gbps
     #             "network_speed_max": None,  # Gbps
