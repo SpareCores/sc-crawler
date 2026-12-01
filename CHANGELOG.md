@@ -1,4 +1,4 @@
-## v0.13.0 (DEVELOPMENT)
+## v0.13.0 (December 1, 2026)
 
 ‼ Breaking changes:
 
