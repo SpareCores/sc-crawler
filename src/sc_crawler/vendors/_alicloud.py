@@ -938,6 +938,24 @@ _DOCS_DISK_CATEGORIES = {
 _IN_STOCK = {"WithStock", "ClosedWithStock"}
 
 
+def _supported_resources(zones: list[dict], resource_type: str) -> list[dict]:
+    """List the supported resources of one type in `DescribeAvailableResource` zones.
+
+    Flattens zone -> AvailableResources.AvailableResource (filtered by `Type`) ->
+    SupportedResources.SupportedResource, e.g. resource_type="DataDisk" returns
+    items like `{"Value": "cloud_essd", "StatusCategory": "WithStock", ...}`.
+    """
+    supported = []
+    for zone in zones:
+        for resource in zone.get("AvailableResources", {}).get("AvailableResource", []):
+            if resource.get("Type") != resource_type:
+                continue
+            supported.extend(
+                resource.get("SupportedResources", {}).get("SupportedResource", [])
+            )
+    return supported
+
+
 def _call_with_retry(call):
     """Run an API call, retrying it on throttling with exponential backoff.
 
@@ -976,14 +994,7 @@ def _get_instance_type_disk_categories(
             (region_id, supported.get("Value"))
             for region_id, zones in region_availability_info.items()
             if region_id in ecs_clients
-            for zone in zones
-            for resource in zone.get("AvailableResources", {}).get(
-                "AvailableResource", []
-            )
-            if resource.get("Type") == "InstanceType"
-            for supported in resource.get("SupportedResources", {}).get(
-                "SupportedResource", []
-            )
+            for supported in _supported_resources(zones, "InstanceType")
             if supported.get("StatusCategory") in _IN_STOCK
         }
     )
@@ -1011,19 +1022,13 @@ def _get_instance_type_disk_categories(
             )
             return None
         # union over the zones of the region
+        zones = (
+            response.body.to_map().get("AvailableZones", {}).get("AvailableZone", [])
+        )
         return sorted(
             {
-                supported.get("Value")
-                for zone in response.body.to_map()
-                .get("AvailableZones", {})
-                .get("AvailableZone", [])
-                for resource in zone.get("AvailableResources", {}).get(
-                    "AvailableResource", []
-                )
-                if resource.get("Type") == "DataDisk"
-                for supported in resource.get("SupportedResources", {}).get(
-                    "SupportedResource", []
-                )
+                supported["Value"]
+                for supported in _supported_resources(zones, "DataDisk")
                 if supported.get("Value")
             }
         )

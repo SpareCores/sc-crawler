@@ -27,6 +27,7 @@ from sc_crawler.vendors._alicloud import (
     _instance_category,
     _local_disk_speed,
     _local_disks,
+    _supported_resources,
     _warn_unknown_category,
     _warn_unknown_disk_category,
     _warn_unknown_local_disk_speed,
@@ -422,6 +423,42 @@ def _availability_zone(zone_id, resource_type, values):
             ]
         },
     }
+
+
+def test_alicloud_supported_resources():
+    essd = {"Value": "cloud_essd", "StatusCategory": "WithStock"}
+    ssd = {"Value": "cloud_ssd", "StatusCategory": "WithStock"}
+    g6 = {"Value": "ecs.g6.large", "StatusCategory": "WithStock"}
+
+    def zone(type_, *supported):
+        return {
+            "AvailableResources": {
+                "AvailableResource": [
+                    {
+                        "Type": type_,
+                        "SupportedResources": {"SupportedResource": list(supported)},
+                    }
+                ]
+            }
+        }
+
+    zones = [zone("DataDisk", essd), zone("InstanceType", g6), zone("DataDisk", ssd)]
+    # other types are skipped, zones are concatenated in order
+    assert _supported_resources(zones, "DataDisk") == [essd, ssd]
+    assert _supported_resources(zones, "InstanceType") == [g6]
+    assert _supported_resources(zones, "SystemDisk") == []
+    # empty input and missing levels
+    assert _supported_resources([], "DataDisk") == []
+    assert _supported_resources([{}], "DataDisk") == []
+    assert _supported_resources([{"AvailableResources": {}}], "DataDisk") == []
+    assert _supported_resources([zone("DataDisk")], "DataDisk") == []
+    assert (
+        _supported_resources(
+            [{"AvailableResources": {"AvailableResource": [{"Type": "DataDisk"}]}}],
+            "DataDisk",
+        )
+        == []
+    )
 
 
 def test_alicloud_instance_type_disk_categories_parses_responses():
