@@ -32,6 +32,7 @@ from ..table_fields import (
     DatabaseStorageScope,
     DatabaseWireProtocol,
     Disk,
+    Hypervisor,
     PriceTier,
     PriceUnit,
     Status,
@@ -1617,6 +1618,17 @@ def _make_server_from_instance_type(instance_type, vendor) -> dict:
     network_baseline_gbps, network_max_gbps = _get_network_speed_gbps(instance_type)
     ebs_baseline_gbps, ebs_max_gbps = _get_ebs_network_speed_gbps(instance_type)
     instance_store_iops = _get_instance_store_iops(instance_type)
+    # Hypervisor is "nitro" or "xen", and missing for bare metal types:
+    # https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_InstanceTypeInfo.html
+    hypervisor = None
+    if instance_type.get("BareMetal"):
+        hypervisor = Hypervisor.BARE_METAL
+    elif aws_hypervisor := instance_type.get("Hypervisor"):
+        with sentry_capture_or_raise(vendor=vendor):
+            try:
+                hypervisor = Hypervisor[aws_hypervisor.upper()]
+            except KeyError:
+                raise ValueError(f"Unknown hypervisor {aws_hypervisor!r} for {it}")
     return {
         "server_id": it,
         "vendor_id": vendor.vendor_id,
@@ -1626,7 +1638,7 @@ def _make_server_from_instance_type(instance_type, vendor) -> dict:
         "api_reference_object": {"instance_type": it},
         "display_name": it,
         "description": _annotate_instance_type(it),
-        "hypervisor": instance_type.get("Hypervisor", None),
+        "hypervisor": hypervisor,
         "family": _instance_family(it),
         "series": series,
         "compatible_storage_ids": _compatible_storage_ids(instance_type),
