@@ -18,6 +18,11 @@ Database migrations:
 - Convert the `hypervisor` column of the `server` and `server_scd` tables
   from text to the new `hypervisor` enum (a new enum type in PostgreSQL).
 
+Maintenance update:
+
+- `sc-crawler copy` streams the rows of each table and bulk inserts them in a
+  single transaction to reduce its run time and memory usage.
+
 Fix(es):
 
 - Support hashing of date columns (e.g. `retirement_date`).
