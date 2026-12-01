@@ -1,5 +1,10 @@
 ## v0.12.x (DEVELOPMENT)
 
+Maintenance update:
+
+- `sc-crawler copy` streams the rows of each table and bulk inserts them in a
+  single transaction to reduce its run time and memory usage.
+
 Fix(es):
 
 - Support hashing of date columns (e.g. `retirement_date`).
