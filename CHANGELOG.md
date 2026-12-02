@@ -9,7 +9,10 @@ New feature(s):
 - `AliCloud`: database inventories for ApsaraDB RDS for PostgreSQL: the
   instance types of the Basic, High-availability and Cluster Editions with
   their pay-as-you-go prices, and the ESSD storage options priced per edition
-  (e.g. `cloud_essd-ha`). Cluster Edition prices are stored for 2 nodes.
+  (e.g. `cloud_essd-ha`). Cluster Edition prices are stored for 2 nodes. To
+  limit the throttled API calls, not all PostgreSQL versions are checked in
+  all zones, so `engine_versions` may miss a version offered only in some
+  zones.
 
 Fix(es):
 

@@ -3470,6 +3470,12 @@ def inventory_databases(vendor):
     The regions failing to be looked up (even after a retry) are left out, so
     an instance type orderable only there is not listed (INACTIVE, see
     `Vendor.inventory_databases`) until the next run looking up the region.
+
+    To limit the heavily throttled lookups, not all the engine versions are
+    probed in all zones (see `_fetch_rds_offers`). So an instance type
+    orderable with an engine version only in the zones not probed with it may
+    be listed without that version (`engine_versions`), or not at all if it is
+    orderable only with such versions.
     """
     offers = _get_rds_offers(vendor)
     specs = _get_rds_class_specs(vendor)
