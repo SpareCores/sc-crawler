@@ -1001,7 +1001,6 @@ def pull(
             for vendor in vendors:
 
                 def on_error():
-                    session.rollback()
                     failed_vendors.append(vendor.vendor_id)
                     vendor.log(
                         f"Skipping vendor {vendor.vendor_id} due to vendor API error.",
@@ -1009,6 +1008,8 @@ def pull(
                     )
                     # remove the stale progress bars and stop the vendor's timer
                     vendor.progress_tracker.fail_vendor()
+                    # last, as the rollback deletes a newly merged vendor
+                    session.rollback()
 
                 with sentry_capture_or_raise(
                     vendor=vendor,

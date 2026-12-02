@@ -1,5 +1,6 @@
 from unittest.mock import patch
 
+import pytest
 from typer.testing import CliRunner
 
 from sc_crawler.cli import cli, supported_records, supported_vendors
@@ -51,9 +52,10 @@ def test_pull_spot_run_does_not_check_in(tmp_path, monkeypatch):
     assert checkins == []
 
 
-def test_pull_failed_vendor_does_not_check_in(tmp_path, monkeypatch):
-    # store the vendor first, as in production
-    _pull(tmp_path, monkeypatch, "--include-records", "server_prices_spot")
+@pytest.mark.parametrize("stored_vendor", [False, True])
+def test_pull_failed_vendor_does_not_check_in(tmp_path, monkeypatch, stored_vendor):
+    if stored_vendor:
+        _pull(tmp_path, monkeypatch, "--include-records", "server_prices_spot")
     result, checkins = _pull(
         tmp_path, monkeypatch, failing_inventory="inventory_servers"
     )

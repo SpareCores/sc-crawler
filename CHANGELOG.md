@@ -21,6 +21,10 @@ New feature(s):
 
 Fix(es):
 
+- `pull`: a vendor failing on an empty database is counted as failed, so the
+  pull exits with an error when all vendors fail. Before, the failed vendor
+  could not be logged after the rollback, and the pull exited successfully.
+
 - `Azure`: the VM series are named as in the Microsoft docs, also for the sizes
   that did not follow the naming convention and had the SKU family of the API
   as series: the memory class of the M series (`Msv2 Medium Memory`,
