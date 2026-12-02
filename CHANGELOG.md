@@ -6,11 +6,29 @@ New feature(s):
   storage prices are tiered, with a cheaper tier above 500 GiB per volume
   (`StoragePrice.price_tiered`), and both are added to the
   `compatible_storage_ids` of servers that can attach EBS volumes.
+- `AliCloud`: database inventories for ApsaraDB RDS for PostgreSQL: the
+  instance types of the Basic, High-availability and Cluster Editions with
+  their pay-as-you-go prices, and the ESSD storage options priced per edition
+  (e.g. `cloud_essd-ha`). Cluster Edition prices are stored for 2 nodes. To
+  limit the throttled API calls, not all PostgreSQL versions are checked in
+  all zones, so `engine_versions` may miss a version offered only in some
+  zones.
 
 Fix(es):
 
 - `AWS`: skip the Multi-AZ prices of `gp3` and `io2` volumes, which have the
   same volume type and could overwrite the single-AZ storage prices.
+- `AliCloud`: add the new Amsterdam region (`eu-west-3`) to the known
+  locations, as the region inventory failed on it.
+- `AliCloud`: mark the regions with "Closed Down" in their name (e.g.
+  `cn-nanjing`) inactive.
+- `AliCloud`: retry throttling, network errors and HTTP 5xx responses (e.g. in
+  the availability zone lookups, instead of marking the region inactive), and
+  log failed price lookups as a warning once per error code.
+- `AliCloud`: keep the spot prices sampled in earlier runs active until a new
+  sample finds no spot price, the instance type is no longer sold on-demand in
+  the zone, or the region is inactive. Before, only the spot prices of the
+  latest run stayed active.
 
 ## v0.13.0 (December 1, 2026)
 
