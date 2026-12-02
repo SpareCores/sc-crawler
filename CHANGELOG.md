@@ -14,6 +14,17 @@ New feature(s):
   included storage (e.g. Standard for Starter), any tier otherwise; Hetzner Cloud:
   none; Vultr: High Performance Block Storage on VX1 plans, none on the others;
   OVHcloud: all compatible volumes; OCI: all but Lower Cost.
+- `AWS`: support the new adaptive EBS volume types (`gp3a`, `io2a`). Their
+  storage prices are tiered, with a cheaper tier above 500 GiB per volume
+  (`StoragePrice.price_tiered`), and both are added to the
+  `compatible_storage_ids` of servers that can attach EBS volumes.
+- `AliCloud`: database inventories for ApsaraDB RDS for PostgreSQL: the
+  instance types of the Basic, High-availability and Cluster Editions with
+  their pay-as-you-go prices, and the ESSD storage options priced per edition
+  (e.g. `cloud_essd-ha`). Cluster Edition prices are stored for 2 nodes. To
+  limit the throttled API calls, not all PostgreSQL versions are checked in
+  all zones, so `engine_versions` may miss a version offered only in some
+  zones.
 
 Database migrations:
 
@@ -50,24 +61,6 @@ Fix(es):
 - `alicloud`: new `cloud_auto` (ESSD AutoPL, baseline performance only, the
   price covers the capacity) and `cloud_essd_entry` (ESSD Entry) storages, with
   prices from `DescribePrice`, as `QuerySkuPriceList` does not list them.
-## v0.13.x (DEVELOPMENT)
-
-New feature(s):
-
-- `AWS`: support the new adaptive EBS volume types (`gp3a`, `io2a`). Their
-  storage prices are tiered, with a cheaper tier above 500 GiB per volume
-  (`StoragePrice.price_tiered`), and both are added to the
-  `compatible_storage_ids` of servers that can attach EBS volumes.
-- `AliCloud`: database inventories for ApsaraDB RDS for PostgreSQL: the
-  instance types of the Basic, High-availability and Cluster Editions with
-  their pay-as-you-go prices, and the ESSD storage options priced per edition
-  (e.g. `cloud_essd-ha`). Cluster Edition prices are stored for 2 nodes. To
-  limit the throttled API calls, not all PostgreSQL versions are checked in
-  all zones, so `engine_versions` may miss a version offered only in some
-  zones.
-
-Fix(es):
-
 - `Azure`: the VM series are named as in the Microsoft docs, also for the sizes
   that did not follow the naming convention and had the SKU family of the API
   as series: the memory class of the M series (`Msv2 Medium Memory`,
