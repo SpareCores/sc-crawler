@@ -1243,10 +1243,30 @@ def test_aws_inventory_storage_prices_tiered_and_single_az():
     gp3a = by_key[("us-east-1", "gp3a")]
     assert gp3a["price"] == 0.08
     assert gp3a["price_tiered"] == [
-        {"lower": 0, "upper": 500, "price": 0.08},
-        {"lower": 500, "upper": float("inf"), "price": 0.06},
+        {"lower": 0, "upper": 537, "price": 0.08},
+        {"lower": 537, "upper": float("inf"), "price": 0.06},
     ]
     assert by_key[("eu-central-1", "gp3a")]["price_tiered"][1]["price"] == 0.0714
+
+
+def test_aws_inventory_storage_prices_skips_incomplete_tiers():
+    vendor = _aws_vendor(
+        regions=[
+            SimpleNamespace(
+                region_id="us-east-1", name="US East (N. Virginia)", aliases=[]
+            ),
+        ]
+    )
+    # only the tier2 product of gp3a
+    products = [_AWS_EBS_PRODUCTS[0], _AWS_EBS_PRODUCTS[2]]
+    with patch(
+        "sc_crawler.vendors._aws._boto_get_products",
+        side_effect=lambda service_code, filters: (
+            products if filters["volumeType"] == "General Purpose" else []
+        ),
+    ):
+        prices = aws_storage_prices(vendor)
+    assert [p["storage_id"] for p in prices] == ["gp3"]
 
 
 def test_aws_compatible_storage_ids_are_all_ebs_types_if_ebs_can_be_attached():

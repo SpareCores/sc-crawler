@@ -3,7 +3,7 @@
 New feature(s):
 
 - `AWS`: support the new adaptive EBS volume types (`gp3a`, `io2a`). Their
-  storage prices are tiered, with a cheaper tier above 500 GB per volume
+  storage prices are tiered, with a cheaper tier above 500 GiB per volume
   (`StoragePrice.price_tiered`), and both are added to the
   `compatible_storage_ids` of servers that can attach EBS volumes.
 
