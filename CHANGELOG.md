@@ -13,6 +13,11 @@ New feature(s):
   limit the throttled API calls, not all PostgreSQL versions are checked in
   all zones, so `engine_versions` may miss a version offered only in some
   zones.
+- `pull`: when `SENTRY_DSN` is set, each vendor pulled successfully in a full
+  run (all records) checks in to a `crawler-pull-<vendor_id>` Sentry Crons
+  monitor, created on its first check-in with a 12-hour interval. Sentry then
+  reports vendors that had no successful full pull for 12 hours, which the
+  crawl job does not show unless all vendors fail.
 
 Fix(es):
 

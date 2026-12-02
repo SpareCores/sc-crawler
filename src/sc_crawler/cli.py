@@ -947,6 +947,8 @@ def pull(
 
     # filter reocrds
     records = [r for r in include_records if r not in exclude_records]
+    # spot runs pull each vendor too, so only full runs report to Sentry Crons
+    full_run = len(set(records)) == len(supported_records)
 
     pbars = ProgressPanel()
     with Live(pbars.panels):
@@ -1055,6 +1057,22 @@ def pull(
                     vendor.progress_tracker.update_vendor(step="✔")
                     session.merge(vendor)
                     session.commit()
+                    # Sentry alerts if a vendor had no successful full pull for 12 hours
+                    if full_run and environ.get("SENTRY_DSN"):
+                        from sentry_sdk.crons import MonitorStatus, capture_checkin
+
+                        capture_checkin(
+                            monitor_slug=f"crawler-pull-{vendor.vendor_id}",
+                            status=MonitorStatus.OK,
+                            monitor_config={
+                                "schedule": {
+                                    "type": "interval",
+                                    "value": 12,
+                                    "unit": "hour",
+                                },
+                                "checkin_margin": 60,
+                            },
+                        )
 
             if vendors and len(failed_vendors) == len(vendors):
                 raise RuntimeError(
