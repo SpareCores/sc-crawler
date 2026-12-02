@@ -999,17 +999,19 @@ def pull(
             # TODO each vendor should open its own session and run in parallel
             failed_vendors = []
             for vendor in vendors:
+                # the merged vendor's columns cannot be read after a failed flush,
+                # nor after the rollback when it was new, so on_error uses this one
+                unmerged_vendor = vendor
 
                 def on_error():
-                    failed_vendors.append(vendor.vendor_id)
-                    vendor.log(
-                        f"Skipping vendor {vendor.vendor_id} due to vendor API error.",
+                    session.rollback()
+                    failed_vendors.append(unmerged_vendor.vendor_id)
+                    unmerged_vendor.log(
+                        f"Skipping vendor {unmerged_vendor.vendor_id} due to vendor API error.",
                         logging.ERROR,
                     )
                     # remove the stale progress bars and stop the vendor's timer
                     vendor.progress_tracker.fail_vendor()
-                    # last, as the rollback deletes a newly merged vendor
-                    session.rollback()
 
                 with sentry_capture_or_raise(
                     vendor=vendor,
