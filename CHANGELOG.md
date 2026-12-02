@@ -15,10 +15,10 @@ New feature(s):
   zones.
 - `pull`: when `SENTRY_DSN` is set, each vendor pulled successfully in a full
   run (all records) checks in to a `crawler-pull-<vendor_id>` Sentry Crons
-  monitor, created on its first check-in with a 12-hour interval and a
-  60-minute margin. Sentry then reports vendors that had no successful full
-  pull for 13 hours, which the crawl job does not show unless all vendors
-  fail. A vendor that never had a successful full pull has no monitor.
+  monitor, created on its first check-in with a 3-hour interval and a 6-hour
+  margin. Sentry then reports vendors that had no successful full pull for 9
+  hours, which the crawl job does not show unless all vendors fail. A vendor
+  that never had a successful full pull has no monitor.
 
 Fix(es):
 

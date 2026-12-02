@@ -1060,7 +1060,7 @@ def pull(
                     vendor.progress_tracker.update_vendor(step="✔")
                     session.merge(vendor)
                     session.commit()
-                    # Sentry alerts if a vendor had no successful full pull for 12 hours
+                    # Sentry alerts if a vendor had no successful full pull for 3+6 hours
                     if full_run and environ.get("SENTRY_DSN"):
                         from sentry_sdk.crons import MonitorStatus, capture_checkin
 
@@ -1070,10 +1070,11 @@ def pull(
                             monitor_config={
                                 "schedule": {
                                     "type": "interval",
-                                    "value": 12,
+                                    "value": 3,
                                     "unit": "hour",
                                 },
-                                "checkin_margin": 60,
+                                # minutes
+                                "checkin_margin": 6 * 60,
                             },
                         )
 
