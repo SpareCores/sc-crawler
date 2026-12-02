@@ -93,7 +93,7 @@ def _instance_type(type_id, family, category):
     }
 
 
-def test_alicloud_instance_category_is_family_and_warned_once():
+def test_alicloud_instance_category_is_family_and_logged_once():
     _warn_unknown_category.cache_clear()
     with patch("sc_crawler.vendors._alicloud.logger") as logger:
         assert (
@@ -122,9 +122,10 @@ def test_alicloud_instance_category_is_family_and_warned_once():
         missing = _instance_type("ecs.new.large", "ecs.new", "")
         assert _instance_category(missing) is None
         assert _instance_category(missing) is None
-    warnings = [call.args[0] for call in logger.warning.call_args_list]
-    assert len(warnings) == 1
-    assert "ecs.new.large" in warnings[0]
+    logger.warning.assert_not_called()
+    messages = [call.args[0] for call in logger.debug.call_args_list]
+    assert len(messages) == 1
+    assert "ecs.new.large" in messages[0]
 
 
 def test_alicloud_inventory_servers_sets_family_and_series():
@@ -254,14 +255,15 @@ def test_alicloud_local_disk_speed(instance_type, expected):
         _instance_type_with_disks("ecs.i1.xlarge", "ecs.i1", 2, 0),
     ],
 )
-def test_alicloud_local_disk_speed_unknown_is_empty_and_warned_once(instance_type):
+def test_alicloud_local_disk_speed_unknown_is_empty_and_logged_once(instance_type):
     _warn_unknown_local_disk_speed.cache_clear()
     with patch("sc_crawler.vendors._alicloud.logger") as logger:
         assert _local_disk_speed(instance_type) == (None, None, None, None)
         assert _local_disk_speed(instance_type) == (None, None, None, None)
-    warnings = [call.args[0] for call in logger.warning.call_args_list]
-    assert len(warnings) == 1
-    assert instance_type["InstanceTypeId"] in warnings[0]
+    logger.warning.assert_not_called()
+    messages = [call.args[0] for call in logger.debug.call_args_list]
+    assert len(messages) == 1
+    assert instance_type["InstanceTypeId"] in messages[0]
 
 
 def test_alicloud_inventory_servers_hypervisor():

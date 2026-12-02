@@ -1209,7 +1209,7 @@ def _get_instance_types() -> list[dict]:
 
 @cache
 def _warn_unknown_category(instance_type_id: str) -> None:
-    """Warn about an instance type without category, once per type and run."""
+    """Log an instance type without category on DEBUG, once per type and run."""
     logger.debug(
         f"Missing Alibaba Cloud InstanceCategory of {instance_type_id}, "
         "leaving family empty."
@@ -1318,7 +1318,7 @@ _LOCAL_HDD_READ_MBPS_PER_DISK = {
 
 @cache
 def _warn_unknown_local_disk_speed(instance_type_id: str) -> None:
-    """Warn about an instance type without documented local disk speed, once per run."""
+    """Log an instance type without documented local disk speed on DEBUG, once per type and run."""
     logger.debug(
         f"Unknown Alibaba Cloud local disk speed of {instance_type_id}, "
         "leaving storage speed empty."
