@@ -1043,23 +1043,24 @@ def test_alicloud_inventory_database_storages_and_prices():
     [
         (
             {
-                "eu-central-1": {"complete": False, "zones": {}, "classes": {}},
-                "cn-nanjing": _RDS_OFFERS["cn-nanjing"],
+                **_RDS_OFFERS,
+                "eu-west-1": {"complete": False, "zones": {}, "classes": {}},
             },
-            _RDS_SPECS,
+            {**_RDS_SPECS, "eu-west-1": _RDS_SPECS["eu-central-1"]},
         ),
-        (_RDS_OFFERS, {"eu-central-1": None, "cn-nanjing": _RDS_SPECS["cn-nanjing"]}),
+        (_RDS_OFFERS, {**_RDS_SPECS, "eu-west-1": None}),
     ],
 )
-def test_alicloud_inventory_databases_nothing_on_incomplete_lookups(
-    rds_offers, rds_specs
-):
-    """Not found in a partial lookup is not a signal to retire or drop, so the
-    previous records are left unchanged."""
+def test_alicloud_inventory_databases_skip_the_failed_regions(rds_offers, rds_specs):
+    """A region failing to be looked up does not drop the instance types
+    found in the other regions."""
+    _, complete_rows = _inventory_rds_databases()
     vendor, rows = _inventory_rds_databases(rds_offers, rds_specs)
-    assert rows == {}
-    warning = vendor.log.call_args_list[-1].args[0]
-    assert "not known in all regions (eu-central-1)" in warning
+    assert rows == complete_rows
+    assert any(
+        "not known in the regions eu-west-1," in call.args[0]
+        for call in vendor.log.call_args_list
+    )
 
 
 def test_alicloud_inventory_databases_features_by_edition_and_family():
@@ -1205,7 +1206,8 @@ def test_alicloud_inventory_databases_storage_range_of_the_api():
     assert rows["pg.n2.2c.1m"]["storage_extra_max"] == round(128000 * _GIB_TO_GB)
 
 
-def test_alicloud_inventory_database_prices_nothing_on_failed_regions():
+def test_alicloud_inventory_database_prices_none_in_failed_regions():
+    """A region failing to be looked up gets no prices, the others are priced."""
     vendor, rows = _inventory_rds_databases()
     vendor.databases = [
         Mock(
@@ -1227,9 +1229,13 @@ def test_alicloud_inventory_database_prices_nothing_on_failed_regions():
             "sc_crawler.vendors._alicloud._rds_clients",
             return_value={region_id: Mock() for region_id in rds_offers},
         ),
-        patch("sc_crawler.vendors._alicloud._fetch_rds_price", return_value=None),
+        patch(
+            "sc_crawler.vendors._alicloud._fetch_rds_price",
+            return_value={"currency": "USD", "modules": {"rds_class": 0.0827}},
+        ),
     ):
-        assert inventory_database_prices(vendor) == []
+        prices = inventory_database_prices(vendor)
+    assert {price["region_id"] for price in prices} == {"eu-central-1"}
     assert "eu-west-1" in vendor.log.call_args.args[0]
 
 
@@ -1831,8 +1837,8 @@ def test_alicloud_inventory_databases_retries_the_failed_lookups():
     assert "pg.n4.2c.1m" in {row["database_id"] for row in rows}
 
 
-def test_alicloud_inventory_database_prices_keep_the_failed_quotes():
-    """The instance types failing to be priced keep their previous prices."""
+def test_alicloud_inventory_database_prices_none_for_failed_quotes():
+    """The instance types failing to be priced get no prices, the others do."""
     vendor, rows = _inventory_rds_databases()
     vendor.databases = [
         Mock(
@@ -1841,22 +1847,6 @@ def test_alicloud_inventory_database_prices_keep_the_failed_quotes():
             api_reference_object=row["api_reference_object"],
         )
         for row in rows.values()
-    ]
-
-    def database_price(region_id, database_id, status=Status.ACTIVE):
-        row = {
-            "region_id": region_id,
-            "database_id": database_id,
-            "status": status,
-            "price": 1.0,
-        }
-        return Mock(**row, model_dump=Mock(return_value=row))
-
-    vendor.database_prices = [
-        database_price("eu-central-1", "pg.n2.2c.2m"),
-        database_price("eu-central-1", "pg.x2e.medium.xc", Status.INACTIVE),
-        # priced now
-        database_price("eu-central-1", "pg.n2.2c.1m"),
     ]
 
     def fetch_price(class_code, **kwargs):
@@ -1875,7 +1865,6 @@ def test_alicloud_inventory_database_prices_keep_the_failed_quotes():
         prices = inventory_database_prices(vendor)
     assert sorted((price["database_id"], price["price"]) for price in prices) == [
         ("pg.n2.2c.1m", 0.0827),
-        ("pg.n2.2c.2m", 1.0),
         ("pg.n2.medium.1", 0.0827),
         ("pg.x4.large.2c", 0.7634),
         ("pg.x4.large.2c", 0.7634),
@@ -2128,26 +2117,12 @@ def test_alicloud_inventory_server_prices_spot_none_found():
     assert len(vendor.set_table_rows_inactive.call_args.args) == 2
 
 
-def test_alicloud_inventory_database_storage_prices_keep_the_failed_quotes():
-    """The database storages failing to be priced keep their previous prices."""
+def test_alicloud_inventory_database_storage_prices_none_for_failed_quotes():
+    """The database storages failing to be priced get no prices, the others do."""
     vendor = Mock(vendor_id="alicloud")
     vendor.database_storages = [
         Mock(database_storage_id=storage["database_storage_id"])
         for storage in inventory_database_storages(vendor)
-    ]
-
-    def storage_price(database_storage_id, status=Status.ACTIVE):
-        row = {
-            "region_id": "eu-central-1",
-            "database_storage_id": database_storage_id,
-            "status": status,
-            "price": 1.0,
-        }
-        return Mock(**row, model_dump=Mock(return_value=row))
-
-    vendor.database_storage_prices = [
-        storage_price("cloud_essd-ha"),
-        storage_price("cloud_essd-cluster", Status.INACTIVE),
     ]
 
     def fetch_price(edition_id, storage_type, **kwargs):
@@ -2167,7 +2142,8 @@ def test_alicloud_inventory_database_storage_prices_keep_the_failed_quotes():
         prices = inventory_database_storage_prices(vendor)
     assert {
         price["database_storage_id"]: price["price"] for price in prices
-    } == pytest.approx({"cloud_essd-basic": 0.0006 * 730, "cloud_essd-ha": 1.0})
+    } == pytest.approx({"cloud_essd-basic": 0.0006 * 730})
+    assert "2 storage and region pairs" in vendor.log.call_args.args[0]
 
 
 def test_alicloud_get_instance_price_not_sold_or_failed():
@@ -2184,3 +2160,32 @@ def test_alicloud_get_instance_price_not_sold_or_failed():
         pytest.raises(ThrottlingException),
     ):
         _get_instance_price(client, "r", "z", "ecs.x", "SpotAsPriceGo")
+
+
+def test_alicloud_inventory_database_storage_prices_none_in_failed_regions():
+    """A region failing to be looked up gets no prices, the others are priced."""
+    vendor = Mock(vendor_id="alicloud")
+    vendor.database_storages = [
+        Mock(database_storage_id=storage["database_storage_id"])
+        for storage in inventory_database_storages(vendor)
+    ]
+    rds_offers = {
+        **_RDS_OFFERS,
+        "eu-west-1": {"complete": False, "zones": {}, "classes": {}},
+    }
+    offers, specs, _ = _rds_patches(rds_offers)
+    with (
+        offers,
+        specs,
+        patch(
+            "sc_crawler.vendors._alicloud._rds_clients",
+            return_value={region_id: Mock() for region_id in rds_offers},
+        ),
+        patch(
+            "sc_crawler.vendors._alicloud._fetch_rds_price",
+            return_value={"currency": "USD", "modules": {"rds_storage": 0.001}},
+        ),
+    ):
+        prices = inventory_database_storage_prices(vendor)
+    assert {price["region_id"] for price in prices} == {"eu-central-1"}
+    assert "eu-west-1" in vendor.log.call_args.args[0]

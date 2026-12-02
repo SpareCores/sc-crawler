@@ -3467,27 +3467,19 @@ def inventory_databases(vendor):
     with an end of sale note in `ListClasses`, RETIRED when not orderable
     anymore with that note.
 
-    Nothing is returned when the orderable instance types or their specs could
-    not be looked up in all regions (as the instance types not found are not
-    known to be gone), so all instance types are INACTIVE until the next
-    complete run (see `Vendor.inventory_databases`). The database prices are
-    not updated in that run either, see `inventory_database_prices`.
+    The regions failing to be looked up (even after a retry) are left out, so
+    an instance type orderable only there is not listed (INACTIVE, see
+    `Vendor.inventory_databases`) until the next run looking up the region.
     """
     offers = _get_rds_offers(vendor)
     specs = _get_rds_class_specs(vendor)
-    offers_complete = all(offer.get("complete", True) for offer in offers.values())
-    specs_complete = all(region_specs is not None for region_specs in specs.values())
     # the price inventories retry the failed regions as well, so retry them
     # before writing the catalog, not to find instance types only orderable
     # there just at pricing (to be listed only in the next run)
-    if not offers_complete:
+    if not all(offer["complete"] for offer in offers.values()):
         offers = _get_rds_offers(vendor)
-        offers_complete = all(offer.get("complete", True) for offer in offers.values())
-    if not specs_complete:
+    if any(region_specs is None for region_specs in specs.values()):
         specs = _get_rds_class_specs(vendor)
-        specs_complete = all(
-            region_specs is not None for region_specs in specs.values()
-        )
     failed = sorted(
         {region_id for region_id, offer in offers.items() if not offer["complete"]}
         | {
@@ -3498,11 +3490,10 @@ def inventory_databases(vendor):
     )
     if failed:
         vendor.log(
-            "Database availability or specs are not known in all regions "
-            f"({', '.join(failed)}), returning no database instance types.",
+            "Database availability or specs are not known in the regions "
+            f"{', '.join(failed)}, listing the instance types of the other regions.",
             level=WARN,
         )
-        return []
 
     # engine versions of the instance types orderable in any region, and the
     # disk types offered with those in the zones the instance type is found in
@@ -3793,10 +3784,8 @@ def inventory_database_prices(vendor):
     multiple zones for the same price; the Cluster Edition is billed per node,
     and stored for the smallest cluster of 2 nodes.
 
-    Nothing is returned (the previous prices are left unchanged) when a region
-    could not be looked up. The previous active prices of the instance types
-    that could not be priced (see `_RdsPriceUnavailable`) are returned as they
-    are.
+    The regions that could not be looked up, and the instance types that could
+    not be priced in a region (see `_RdsPriceUnavailable`), get no prices.
 
     Data sources:
 
@@ -3874,24 +3863,16 @@ def inventory_database_prices(vendor):
     vendor.progress_tracker.hide_task()
     if failed:
         vendor.log(
-            "Not updating the database prices: failed to look up the regions "
+            "No database prices in the regions failing to be looked up: "
             f"{', '.join(sorted(failed))}.",
             level=WARN,
         )
-        return []
     if failed_classes:
-        kept = [
-            price.model_dump()
-            for price in vendor.database_prices
-            if (price.region_id, price.database_id) in failed_classes
-            and price.status == Status.ACTIVE
-        ]
         vendor.log(
-            f"Failed to price {len(failed_classes)} instance type and region pairs, "
-            f"kept their {len(kept)} previous prices.",
+            f"No database prices for {len(failed_classes)} instance type and "
+            "region pairs failing to be priced.",
             level=WARN,
         )
-        items += kept
     return items
 
 
@@ -4030,10 +4011,9 @@ def inventory_database_storage_prices(vendor):
     `inventory_database_prices`: both nodes of the High-availability Edition
     (as billed), and 2 nodes of the Cluster Edition (billed per node).
 
-    Nothing is returned (the previous prices are left unchanged) when a region
-    could not be looked up. The previous active prices of the database storages
-    that could not be priced (see `_RdsPriceUnavailable`) are returned as they
-    are.
+    The regions that could not be looked up, and the database storages that
+    could not be priced in a region (see `_RdsPriceUnavailable`), get no
+    prices.
 
     Data source: <https://www.alibabacloud.com/help/en/rds/developer-reference/api-rds-2014-08-15-describeprice>
     """
@@ -4100,22 +4080,14 @@ def inventory_database_storage_prices(vendor):
     vendor.progress_tracker.hide_task()
     if failed:
         vendor.log(
-            "Not updating the database storage prices: failed to look up the "
-            f"regions {', '.join(sorted(failed))}.",
+            "No database storage prices in the regions failing to be looked up: "
+            f"{', '.join(sorted(failed))}.",
             level=WARN,
         )
-        return []
     if failed_storages:
-        kept = [
-            price.model_dump()
-            for price in vendor.database_storage_prices
-            if (price.region_id, price.database_storage_id) in failed_storages
-            and price.status == Status.ACTIVE
-        ]
         vendor.log(
-            f"Failed to price {len(failed_storages)} storage and region pairs, "
-            f"kept their {len(kept)} previous prices.",
+            f"No database storage prices for {len(failed_storages)} storage and "
+            "region pairs failing to be priced.",
             level=WARN,
         )
-        items += kept
     return items
