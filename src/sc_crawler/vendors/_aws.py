@@ -1759,6 +1759,7 @@ def _search_storage(
     #                     'maxVolumeSize': '16 TiB',
     #                     'maxIopsBurstPerformance': '3000 for volumes <= 1 TiB',
     #                     'storageMedia': 'SSD-backed',
+    #                     'ebsAzConfiguration': 'single-az',  # or 'multi-az-1'
     #                     'regionCode': 'us-east-1',
     #                     'servicecode': 'AmazonEC2',
     #                     'volumeApiName': 'gp2',
@@ -1803,6 +1804,16 @@ def _search_storage(
         service_code="AmazonEC2",
         filters=filters,
     )
+    # Multi-AZ is a configuration of gp3 and io2 volumes with the same volumeApiName,
+    # not a separate volume type: https://docs.aws.amazon.com/ebs/latest/userguide/ebs-multi-az-volumes.html
+    # We explicitly filter them out now.
+    volumes = [
+        volume
+        for volume in volumes
+        if not volume["product"]["attributes"]
+        .get("ebsAzConfiguration", "single-az")
+        .startswith("multi-az")
+    ]
     if vendor:
         vendor.progress_tracker.advance_task()
     return volumes
@@ -2764,6 +2775,12 @@ storage_manual_data = {
         "minVolumeSize": 1,
         "maxVolumeSize": 64,
     },
+    "gp3a": {
+        "maxIopsvolume": 80_000,
+        "maxThroughputvolume": 2_000,
+        "minVolumeSize": 1,
+        "maxVolumeSize": 64,
+    },
     "st1": {
         "maxIopsvolume": 500,
         "maxThroughputvolume": 500,
@@ -2788,13 +2805,19 @@ storage_manual_data = {
         "minVolumeSize": 4,
         "maxVolumeSize": 64,
     },
+    "io2a": {
+        "maxIopsvolume": 256_000,
+        "maxThroughputvolume": 4_000,
+        "minVolumeSize": 4,
+        "maxVolumeSize": 64,
+    },
 }
 
 
 def inventory_storages(vendor):
     """List all storage types via `boto3` calls."""
     vendor.progress_tracker.start_task(
-        name="Searching for storages", total=len(storage_manual_data)
+        name="Searching for storages", total=len(storage_types)
     )
 
     # look up all volume types in us-east-1
@@ -2854,7 +2877,7 @@ def inventory_storages(vendor):
 def inventory_storage_prices(vendor):
     """List all storage prices in all regions via `boto3` calls."""
     vendor.progress_tracker.start_task(
-        name="Searching for storage_price(s)", total=len(storage_manual_data)
+        name="Searching for storage_price(s)", total=len(storage_types)
     )
     with ThreadPoolExecutor(max_workers=8) as executor:
         products = executor.map(
@@ -2872,29 +2895,56 @@ def inventory_storage_prices(vendor):
     vendor.progress_tracker.start_task(
         name="Preprocessing storage_price(s)", total=len(products)
     )
-    prices = []
+    # adaptive volumes (gp3a, io2a) are billed for the used storage in two tiers
+    # (above 500 GiB per volume), returned as separate products:
+    # https://docs.aws.amazon.com/ebs/latest/userguide/general-purpose.html
+    tier_limit = round(500 * _GIB_TO_GB)
+    prices = {}
     for product in products:
         try:
             attributes = product["product"]["attributes"]
             region = regions[attributes["location"]]
-            price = _extract_ondemand_price(product["terms"])
-            prices.append(
+            price, currency = _extract_ondemand_price(product["terms"])
+            item = prices.setdefault(
+                (region.region_id, attributes["volumeApiName"]),
                 {
                     "vendor_id": vendor.vendor_id,
                     "region_id": region.region_id,
                     "storage_id": attributes["volumeApiName"],
                     "unit": PriceUnit.GB_MONTH,
-                    "price": float(price[0]),
-                    "currency": price[1],
-                }
+                    "price_tiered": [],
+                },
             )
+            item["currency"] = currency
+            if "VolumeConsumedUsage" in attributes["usagetype"]:
+                if attributes["usagetype"].endswith(".tier2"):
+                    tier = {"lower": tier_limit, "upper": float("inf"), "price": price}
+                else:
+                    tier = {"lower": 0, "upper": tier_limit, "price": price}
+                item["price_tiered"].append(tier)
+                item["price"] = max(item.get("price", price), price)
+            else:
+                item["price"] = price
         except KeyError:
             continue
         finally:
             vendor.progress_tracker.advance_task()
 
+    storage_prices = []
+    for item in prices.values():
+        if item["price_tiered"]:
+            item["price_tiered"].sort(key=lambda tier: tier["lower"])
+            if [tier["lower"] for tier in item["price_tiered"]] != [0, tier_limit]:
+                vendor.log(
+                    f"Skipping {item['storage_id']} price in {item['region_id']} "
+                    "with incomplete price tiers.",
+                    WARN,
+                )
+                continue
+        storage_prices.append(item)
+
     vendor.progress_tracker.hide_task()
-    return prices
+    return storage_prices
 
 
 def inventory_traffic_prices(vendor):

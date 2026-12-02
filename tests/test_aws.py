@@ -61,6 +61,12 @@ from sc_crawler.vendors._aws import (
 from sc_crawler.vendors._aws import (
     inventory_server_prices as aws_server_prices,
 )
+from sc_crawler.vendors._aws import (
+    inventory_storage_prices as aws_storage_prices,
+)
+from sc_crawler.vendors._aws import (
+    inventory_storages as aws_storages,
+)
 
 
 def _aws_ondemand_terms(price: str = "0.1", currency: str = "USD") -> dict:
@@ -1228,8 +1234,126 @@ def test_aws_server_products_are_cached_in_memory():
     get_products.assert_called_once()
 
 
+def _aws_ebs_product(
+    volume_api_name: str,
+    usagetype: str,
+    price: str,
+    location: str = "US East (N. Virginia)",
+    az_configuration: str = "single-az",
+) -> dict:
+    return {
+        "product": {
+            "attributes": {
+                "volumeType": "General Purpose",
+                "volumeApiName": volume_api_name,
+                "usagetype": usagetype,
+                "ebsAzConfiguration": az_configuration,
+                "storageMedia": "SSD-backed",
+                "maxIopsvolume": "80000",
+                "maxThroughputvolume": "2000 MiB/s",
+                "maxVolumeSize": "64 TiB",
+                "location": location,
+            }
+        },
+        "terms": _aws_ondemand_terms(price),
+    }
+
+
+_AWS_EBS_PRODUCTS = [
+    _aws_ebs_product("gp3", "EBS:VolumeUsage.gp3", "0.08"),
+    _aws_ebs_product(
+        "gp3", "EBS:VolumeUsage.MULTI_AZ_1.gp3", "0.16", az_configuration="multi-az-1"
+    ),
+    _aws_ebs_product("gp3a", "EBS:VolumeConsumedUsage.gp3a.tier2", "0.06"),
+    _aws_ebs_product("gp3a", "EBS:VolumeConsumedUsage.gp3a", "0.08"),
+    _aws_ebs_product(
+        "gp3a",
+        "EUC1-EBS:VolumeConsumedUsage.gp3a",
+        "0.0952",
+        location="EU (Frankfurt)",
+    ),
+    _aws_ebs_product(
+        "gp3a",
+        "EUC1-EBS:VolumeConsumedUsage.gp3a.tier2",
+        "0.0714",
+        location="EU (Frankfurt)",
+    ),
+]
+
+
+def test_aws_inventory_storages_adaptive_volume_type():
+    with patch(
+        "sc_crawler.vendors._aws._boto_get_products",
+        side_effect=lambda service_code, filters: (
+            _AWS_EBS_PRODUCTS[:4] if filters["volumeType"] == "General Purpose" else []
+        ),
+    ):
+        storages = aws_storages(_aws_vendor())
+    assert {s["storage_id"] for s in storages} == {"gp3", "gp3a"}
+    gp3a = next(s for s in storages if s["storage_id"] == "gp3a")
+    # minVolumeSize is not returned by the API
+    assert gp3a["min_size"] == 1
+    assert gp3a["max_iops"] == 80000
+
+
+def test_aws_inventory_storage_prices_tiered_and_single_az():
+    vendor = _aws_vendor(
+        regions=[
+            SimpleNamespace(
+                region_id="us-east-1", name="US East (N. Virginia)", aliases=[]
+            ),
+            SimpleNamespace(
+                region_id="eu-central-1", name="EU (Frankfurt)", aliases=[]
+            ),
+        ]
+    )
+    with patch(
+        "sc_crawler.vendors._aws._boto_get_products",
+        side_effect=lambda service_code, filters: (
+            _AWS_EBS_PRODUCTS if filters["volumeType"] == "General Purpose" else []
+        ),
+    ):
+        prices = aws_storage_prices(vendor)
+    by_key = {(p["region_id"], p["storage_id"]): p for p in prices}
+    assert set(by_key) == {
+        ("us-east-1", "gp3"),
+        ("us-east-1", "gp3a"),
+        ("eu-central-1", "gp3a"),
+    }
+    # the Multi-AZ price is skipped
+    assert by_key[("us-east-1", "gp3")]["price"] == 0.08
+    assert by_key[("us-east-1", "gp3")]["price_tiered"] == []
+    gp3a = by_key[("us-east-1", "gp3a")]
+    assert gp3a["price"] == 0.08
+    assert gp3a["price_tiered"] == [
+        {"lower": 0, "upper": 537, "price": 0.08},
+        {"lower": 537, "upper": float("inf"), "price": 0.06},
+    ]
+    assert by_key[("eu-central-1", "gp3a")]["price_tiered"][1]["price"] == 0.0714
+
+
+def test_aws_inventory_storage_prices_skips_incomplete_tiers():
+    vendor = _aws_vendor(
+        regions=[
+            SimpleNamespace(
+                region_id="us-east-1", name="US East (N. Virginia)", aliases=[]
+            ),
+        ]
+    )
+    # only the tier2 product of gp3a
+    products = [_AWS_EBS_PRODUCTS[0], _AWS_EBS_PRODUCTS[2]]
+    with patch(
+        "sc_crawler.vendors._aws._boto_get_products",
+        side_effect=lambda service_code, filters: (
+            products if filters["volumeType"] == "General Purpose" else []
+        ),
+    ):
+        prices = aws_storage_prices(vendor)
+    assert [p["storage_id"] for p in prices] == ["gp3"]
+
+
 def test_aws_compatible_storage_ids_are_all_ebs_types_if_ebs_can_be_attached():
-    all_ids = ["standard", "gp2", "gp3", "st1", "sc1", "io1", "io2"]
+    all_ids = ["standard", "gp2", "gp3", "gp3a", "st1", "sc1", "io1", "io2", "io2a"]
     # an old Xen and a Nitro instance type, both can attach EBS volumes
     for ebs_info in (
         {"EbsOptimizedSupport": "unsupported", "MaximumEbsAttachments": 3},
@@ -1690,8 +1814,8 @@ def test_aws_hypervisor(instance_type, bare_metal, api_hypervisor, hypervisor):
     [
         (
             {"MaximumEbsAttachments": 27},
-            ["standard", "gp2", "gp3", "st1", "sc1", "io1", "io2"],
-            ["standard", "gp2", "gp3", "io1", "io2"],
+            ["standard", "gp2", "gp3", "gp3a", "st1", "sc1", "io1", "io2", "io2a"],
+            ["standard", "gp2", "gp3", "gp3a", "io1", "io2", "io2a"],
         ),
         # no EBS volume can be attached: no boot volume either
         ({"MaximumEbsAttachments": 0}, [], []),
