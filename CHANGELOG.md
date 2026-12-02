@@ -1,5 +1,12 @@
 ## v0.13.x (DEVELOPMENT)
 
+New feature(s):
+
+- `AWS`: support the new adaptive EBS volume types (`gp3a`, `io2a`). Their
+  storage prices are tiered, with a cheaper tier above 500 GiB per volume
+  (`StoragePrice.price_tiered`), and both are added to the
+  `compatible_storage_ids` of servers that can attach EBS volumes.
+
 Fix(es):
 
 - `Azure`: the VM series are named as in the Microsoft docs, also for the sizes
@@ -11,6 +18,8 @@ Fix(es):
   `HBv2`, `FX`, ...). Names with spaces in the docs of the GPU series are
   written with hyphens.
   The PostgreSQL databases take the series of the server they run on.
+- `AWS`: skip the Multi-AZ prices of `gp3` and `io2` volumes, which have the
+  same volume type and could overwrite the single-AZ storage prices.
 
 ## v0.13.0 (December 1, 2026)
 
