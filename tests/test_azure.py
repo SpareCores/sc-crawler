@@ -2209,6 +2209,35 @@ def test_azure_compatible_storage_ids_by_vm_size_capabilities():
         ]
 
 
+@pytest.mark.parametrize(
+    ("premium_io", "compatible", "bootable"),
+    [
+        # Ultra Disk and Premium SSD v2 cannot be OS disks
+        (
+            "True",
+            ["PremiumV2_LRS", "Premium_LRS", "Standard_LRS", "UltraSSD_LRS"],
+            ["Premium_LRS", "Standard_LRS"],
+        ),
+        ("False", ["Standard_LRS"], ["Standard_LRS"]),
+    ],
+)
+def test_azure_bootable_storage_ids_leave_out_data_only_disks(
+    premium_io, compatible, bootable
+):
+    disks = ["PremiumV2_LRS", "Premium_LRS", "Standard_LRS", "UltraSSD_LRS"]
+    server = _azure_server("Standard_L2as_v3", {"PremiumIO": premium_io})
+    with (
+        patch("sc_crawler.vendors._azure._disk_sku_names", return_value=disks),
+        patch(
+            "sc_crawler.vendors._azure._ultra_disk_vm_sizes",
+            return_value=frozenset({"Standard_L2as_v3"}),
+        ),
+    ):
+        row = _standardize_server(server, SimpleNamespace(vendor_id="azure"))
+    assert row["compatible_storage_ids"] == compatible
+    assert row["bootable_storage_ids"] == bootable
+
+
 def test_azure_unknown_disk_type_is_not_added_and_warned_once():
     _warn_unknown_disk.cache_clear()
     with (

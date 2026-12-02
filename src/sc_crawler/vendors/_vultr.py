@@ -1021,6 +1021,13 @@ def inventory_servers(vendor):
                 if server["id"] in metal_ids
                 else ["block_storage_high_perf", "block_storage_storage_opt"]
             ),
+            # only VX1 plans boot from Block Storage, and "The `block_type` must be
+            # set to `high_perf` for bootable block devices."; other plans boot from
+            # their local disk
+            # https://docs.vultr.com/vultr-vx1-cloud-compute
+            "bootable_storage_ids": (
+                ["block_storage_high_perf"] if server["type"] == "vx1" else []
+            ),
             "network_speed_baseline": None,
             # link_speed is Gbps when present ("up to" / provisioned; no documented baseline)
             # link_type (shared|dedicated) is network uplink, not mapped to a column

@@ -914,6 +914,54 @@ def test_gcp_inventory_servers_adds_compatible_storage_ids():
     assert rows[0]["compatible_storage_ids"] == ["40004"]
 
 
+@pytest.mark.parametrize(
+    ("name", "series", "vcpus", "bootable"),
+    [
+        # Extreme, ML and Throughput are never boot disks
+        (
+            "c3-standard-176",
+            "c3",
+            176,
+            [
+                "hyperdisk-balanced",
+                "hyperdisk-balanced-high-availability",
+                "pd-balanced",
+                "pd-ssd",
+            ],
+        ),
+        # older series boot from Persistent Disk only, also the shared-core N1 types
+        ("n2-standard-80", "n2", 80, ["pd-standard", "pd-balanced", "pd-ssd"]),
+        ("f1-micro", "f1", 1, ["pd-standard", "pd-balanced", "pd-ssd"]),
+    ],
+)
+def test_gcp_inventory_servers_adds_bootable_storage_ids(name, series, vcpus, bootable):
+    vendor = Mock(vendor_id="gcp")
+    server = {"name": name, "series": series, "accelerator_model": None, "vcpus": vcpus}
+    # storage ids are the names, to keep the expectations readable
+    names = [
+        "hyperdisk-balanced",
+        "hyperdisk-balanced-high-availability",
+        "hyperdisk-extreme",
+        "hyperdisk-throughput",
+        "hyperdisk-ml",
+        "pd-standard",
+        "pd-balanced",
+        "pd-ssd",
+    ]
+    storages = [{"name": n, "storage_id": n} for n in names]
+    with (
+        patch("sc_crawler.vendors._gcp.parallel_fetch_servers", return_value=[server]),
+        patch(
+            "sc_crawler.vendors._gcp.preprocess_servers",
+            side_effect=lambda s, *a: s,
+        ),
+        patch("sc_crawler.vendors._gcp.inventory_storages", return_value=storages),
+    ):
+        rows = inventory_servers(vendor)
+    assert rows[0]["bootable_storage_ids"] == bootable
+    assert set(bootable) <= set(rows[0]["compatible_storage_ids"])
+
+
 def test_gcp_inventory_servers_keeps_unknown_series_storage_unknown():
     vendor = Mock(vendor_id="gcp")
     server = {
@@ -932,6 +980,7 @@ def test_gcp_inventory_servers_keeps_unknown_series_storage_unknown():
     ):
         rows = inventory_servers(vendor)
     assert rows[0]["compatible_storage_ids"] is None
+    assert rows[0]["bootable_storage_ids"] is None
 
 
 def test_gcp_compatible_storage_names_persistent_disk():

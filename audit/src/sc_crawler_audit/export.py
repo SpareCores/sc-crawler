@@ -192,8 +192,17 @@ def load_ours(db_path: Path, vendor: str) -> Ours:
     """Read our records of a vendor. Prices are limited to active ones."""
     uri = f"file:{Path(db_path).expanduser()}?mode=ro"
     with sqlite3.connect(uri, uri=True) as conn:
+        # bootable_storage_ids is new in v0.14.0: older dumps do not have it
+        server_columns = {row[1] for row in conn.execute("PRAGMA table_info(server)")}
+        bootable = (
+            ", bootable_storage_ids"
+            if "bootable_storage_ids" in server_columns
+            else ", NULL AS bootable_storage_ids"
+        )
         servers = _rows(
-            conn, f"SELECT {SERVER_COLUMNS} FROM server WHERE vendor_id = ?", vendor
+            conn,
+            f"SELECT {SERVER_COLUMNS}{bootable} FROM server WHERE vendor_id = ?",
+            vendor,
         )
         server_prices = _rows(
             conn,
@@ -232,6 +241,7 @@ def load_ours(db_path: Path, vendor: str) -> Ours:
         )
     for row in servers:
         row["compatible_storage_ids"] = _json(row["compatible_storage_ids"])
+        row["bootable_storage_ids"] = _json(row["bootable_storage_ids"])
     for row in databases:
         for key in ("engine_versions", "ha", "ha_strategy", "compatible_storage_ids"):
             row[key] = _json(row[key])

@@ -219,6 +219,13 @@ NULL unless the docs list their disks (`_DOCS_DISK_CATEGORIES` in
 `_alicloud.py`); when a vendor page states the supported disks of such a family,
 propose adding it there.
 
+`BOOTABLE_NOT_COMPATIBLE` (a boot storage in `bootable_storage_ids` that cannot
+be attached to the server) is always a bug in the vendor module.
+`bootable_storage_ids` itself is not compared against vendor pages: its rules are
+documented next to the field in each vendor module (e.g. AWS st1/sc1, Azure Ultra
+and Premium SSD v2, GCP older series, UpCloud plan tier, Vultr VX1); check those
+docs links when a vendor changes its boot disk options.
+
 For confirmed findings, look at the `code_hint` function in
 `src/sc_crawler/vendors/_<vendor>.py` and name the likely cause (hardcoded table,
 regex, unit conversion, price formula) in the `note`. Do not change ingest code as

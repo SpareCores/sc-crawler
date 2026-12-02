@@ -162,6 +162,56 @@ def test_alicloud_inventory_servers_sets_family_and_series():
     assert by_id["ecs.g7.large"]["description"].startswith("ecs.g7 family (")
 
 
+def test_alicloud_inventory_servers_bootable_storage_ids_from_system_disks():
+    instance_types = [
+        _instance_type("ecs.g7.large", "ecs.g7", "General-purpose"),
+        _instance_type("ecs.g8.large", "ecs.g8", "General-purpose"),
+        # compatible storage from the docs only (sold out everywhere)
+        _instance_type("ecs.s2.small", "ecs.s2", "General-purpose"),
+        # neither data nor system disks known
+        _instance_type("ecs.hfg5.large", "ecs.hfg5", "General-purpose"),
+    ]
+    categories = {
+        "DataDisk": {
+            "ecs.g7.large": ["cloud_auto", "cloud_essd"],
+            "ecs.g8.large": ["cloud_essd"],
+        },
+        # a system disk category that is not a data disk one is left out, so the
+        # bootable storages stay within the compatible ones
+        "SystemDisk": {"ecs.g7.large": ["cloud_essd", "cloud_ssd"]},
+    }
+    with (
+        patch(
+            "sc_crawler.vendors._alicloud._get_instance_types",
+            return_value=instance_types,
+        ),
+        patch(
+            "sc_crawler.vendors._alicloud._get_region_availability_info",
+            return_value={},
+        ),
+        patch(
+            "sc_crawler.vendors._alicloud._get_instance_type_disk_categories",
+            side_effect=lambda vendor, info, destination="DataDisk": categories[
+                destination
+            ],
+        ),
+    ):
+        rows = inventory_servers(Mock(vendor_id="alicloud"))
+    by_id = {row["server_id"]: row for row in rows}
+    assert by_id["ecs.g7.large"]["bootable_storage_ids"] == [
+        "cloud_essd-pl0",
+        "cloud_essd-pl1",
+        "cloud_essd-pl2",
+        "cloud_essd-pl3",
+    ]
+    # no SystemDisk answer: unknown, even if the data disks are known
+    assert by_id["ecs.g8.large"]["compatible_storage_ids"] is not None
+    assert by_id["ecs.g8.large"]["bootable_storage_ids"] is None
+    assert by_id["ecs.s2.small"]["compatible_storage_ids"] == ["cloud"]
+    assert by_id["ecs.s2.small"]["bootable_storage_ids"] is None
+    assert by_id["ecs.hfg5.large"]["bootable_storage_ids"] is None
+
+
 def _instance_type_with_disks(type_id, family, disks, gib):
     return {
         "InstanceTypeId": type_id,
@@ -541,6 +591,17 @@ def test_alicloud_instance_type_disk_categories_parses_responses():
     # union over zones; sold out n4 not asked
     assert result == {"ecs.g7.large": ["cloud_auto", "cloud_essd"]}
     assert calls == [("r1", "ecs.g7.large")]
+    # the boot disks: the SystemDisk entries of the same kind of answer
+    calls.clear()
+    with patch(
+        "sc_crawler.vendors._alicloud._ecs_clients",
+        return_value={"r1": client, "r2": client},
+    ):
+        result = _get_instance_type_disk_categories(
+            Mock(vendor_id="alicloud"), availability, "SystemDisk"
+        )
+    assert result == {"ecs.g7.large": ["cloud_ssd"]}
+    assert calls == [("r1", "ecs.g7.large")]
     # nothing in stock: no calls, nothing known
     with patch("sc_crawler.vendors._alicloud._ecs_clients", return_value={}):
         assert _get_instance_type_disk_categories(Mock(), {}) == {}
@@ -642,6 +703,21 @@ def test_alicloud_instance_type_disk_categories_raises_non_api_errors():
     ):
         with pytest.raises(AttributeError):
             _get_instance_type_disk_categories(Mock(vendor_id="alicloud"), availability)
+
+
+def test_alicloud_instance_type_disk_categories_raises_on_missing_instance_type():
+    zone = _availability_zone("r1a", "InstanceType", [("ecs.g7.large", "WithStock")])
+    # an in-stock item without the instance type: fail loudly, never ask for None
+    supported = zone["AvailableResources"]["AvailableResource"][0]["SupportedResources"]
+    supported["SupportedResource"].append({"StatusCategory": "WithStock"})
+    with patch(
+        "sc_crawler.vendors._alicloud._ecs_clients",
+        return_value={"r1": SimpleNamespace()},
+    ):
+        with pytest.raises(KeyError, match="Value"):
+            _get_instance_type_disk_categories(
+                Mock(vendor_id="alicloud"), {"r1": [zone]}
+            )
 
 
 def test_alicloud_instance_type_disk_categories_retries_throttling():

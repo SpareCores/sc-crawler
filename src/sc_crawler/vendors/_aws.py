@@ -51,6 +51,7 @@ from ..utils import (
     scmodels_to_dict,
 )
 from ..vendor_helpers import (
+    bootable_storage_ids,
     parallel_fetch_servers,
     preprocess_servers,
     retirement_date_from_rules,
@@ -439,6 +440,11 @@ def _reconcile_server_status(
             server.family = _instance_family(server.server_id)
             if server.compatible_storage_ids is None:
                 server.compatible_storage_ids = list(storage_manual_data)
+        # also rows the API stopped returning after their series was filled
+        if server.bootable_storage_ids is None:
+            server.bootable_storage_ids = bootable_storage_ids(
+                server.compatible_storage_ids, _NOT_BOOTABLE_STORAGE_IDS
+            )
 
 
 # the Pricing API has a low request rate limit, and botocore 1.44.0 switched the
@@ -1618,6 +1624,7 @@ def _make_server_from_instance_type(instance_type, vendor) -> dict:
     network_baseline_gbps, network_max_gbps = _get_network_speed_gbps(instance_type)
     ebs_baseline_gbps, ebs_max_gbps = _get_ebs_network_speed_gbps(instance_type)
     instance_store_iops = _get_instance_store_iops(instance_type)
+    compatible_storage_ids = _compatible_storage_ids(instance_type)
     # Hypervisor is "nitro" or "xen", and missing for bare metal types:
     # https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_InstanceTypeInfo.html
     hypervisor = None
@@ -1641,7 +1648,10 @@ def _make_server_from_instance_type(instance_type, vendor) -> dict:
         "hypervisor": hypervisor,
         "family": _instance_family(it),
         "series": series,
-        "compatible_storage_ids": _compatible_storage_ids(instance_type),
+        "compatible_storage_ids": compatible_storage_ids,
+        "bootable_storage_ids": bootable_storage_ids(
+            compatible_storage_ids, _NOT_BOOTABLE_STORAGE_IDS
+        ),
         "vcpus": vcpu_info["DefaultVCpus"],
         "cpu_allocation": allocation,
         "cpu_cores": vcpu_info["DefaultCores"],
@@ -2727,6 +2737,12 @@ storage_types = [
     # current generation with dedicated IOPS
     "Provisioned IOPS",
 ]
+
+# EBS volume types that cannot be boot volumes, all others can ("Boot volume" row):
+# https://docs.aws.amazon.com/ebs/latest/userguide/ebs-volume-types.html
+# "Bootable `st1` volumes are not supported." (same for sc1)
+# https://docs.aws.amazon.com/ebs/latest/userguide/hdd-vols.html
+_NOT_BOOTABLE_STORAGE_IDS = {"st1", "sc1"}
 
 # https://docs.aws.amazon.com/ebs/latest/userguide/ebs-volume-types.html
 storage_manual_data = {

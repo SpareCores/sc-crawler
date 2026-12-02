@@ -1247,6 +1247,33 @@ def test_storage_ids_missing_and_empty_without_vendor_pages(tmp_path):
     assert stats["storage_ids_checked"] == 6
 
 
+def test_bootable_storage_ids_not_compatible(tmp_path):
+    ours = Ours(
+        vendor="vultr",
+        servers=[
+            _server("ok", 2, 4096, compatible_storage_ids=["a", "b"],
+                    bootable_storage_ids=["a"]),
+            _server("none", 2, 4096, compatible_storage_ids=["a"],
+                    bootable_storage_ids=[]),
+            _server("unknown", 2, 4096, compatible_storage_ids=None,
+                    bootable_storage_ids=None),
+            _server("extra", 2, 4096, compatible_storage_ids=["a"],
+                    bootable_storage_ids=["a", "c"]),
+            _server("old", 2, 4096, status="INACTIVE", compatible_storage_ids=["a"],
+                    bootable_storage_ids=["c"]),
+            # older dumps have no bootable_storage_ids column
+            _server("dump", 2, 4096),
+        ],
+        server_prices=[], databases=[], database_prices=[], regions=[], zones=[],
+    )  # fmt: skip
+    findings, _ = compare_vendor("vultr", _vendor(), ours, tmp_path)
+    (finding,) = _by(findings, "BOOTABLE_NOT_COMPATIBLE")
+    assert finding.our_id == "extra"
+    assert finding.field == "bootable_storage_ids"
+    assert finding.ours == ["a", "c"]
+    assert "['c']" in finding.note
+
+
 def test_load_ours_decodes_storage_ids(tmp_path):
     import sqlite3
 
@@ -1285,6 +1312,17 @@ def test_load_ours_decodes_storage_ids(tmp_path):
     by_id = {s["server_id"]: s["compatible_storage_ids"] for s in ours.servers}
     assert by_id == {"a": ["gp3", "io2"], "b": [], "c": None}
     assert ours.databases[0]["compatible_storage_ids"] == ["gp3"]
+    # a dump before v0.14.0 has no bootable_storage_ids column: unknown
+    assert {s["bootable_storage_ids"] for s in ours.servers} == {None}
+    # newer dumps have it
+    with sqlite3.connect(path) as conn:
+        conn.execute("ALTER TABLE server ADD COLUMN bootable_storage_ids")
+        conn.execute(
+            "UPDATE server SET bootable_storage_ids = '[\"gp3\"]' WHERE server_id = 'a'"
+        )
+    ours = load_ours(path, "aws")
+    by_id = {s["server_id"]: s["bootable_storage_ids"] for s in ours.servers}
+    assert by_id == {"a": ["gp3"], "b": None, "c": None}
 
 
 def test_report_shows_page_without_url_as_plain_text(tmp_path):

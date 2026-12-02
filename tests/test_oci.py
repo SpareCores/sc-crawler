@@ -540,6 +540,12 @@ def test_shape_servers_flex():
         "higher-performance",
         "ultra-high-performance",
     ]
+    # Lower Cost is not available for boot volumes
+    assert server["bootable_storage_ids"] == [
+        "balanced",
+        "higher-performance",
+        "ultra-high-performance",
+    ]
     assert server["status"] == Status.ACTIVE
 
 

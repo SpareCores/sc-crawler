@@ -46,6 +46,7 @@ from ..utils import (
 )
 from ..vendor_helpers import (
     add_vendor_id,
+    bootable_storage_ids,
     parallel_fetch_servers,
     preprocess_servers,
     split_disk_speed,
@@ -318,6 +319,17 @@ def _local_ssd_speed(server_name: str, partition_count: int, vcpus: int) -> tupl
         round(write_mib * _MIB_TO_MB),
     )
 
+
+# Disk types that cannot be boot disks, all others can:
+# "Hyperdisk Extreme, Hyperdisk ML and Hyperdisk Throughput volumes can't be used as
+# boot disks." https://docs.cloud.google.com/compute/docs/disks/hyperdisks
+_NOT_BOOTABLE_STORAGES = {"hyperdisk-extreme", "hyperdisk-ml", "hyperdisk-throughput"}
+# On these older series Hyperdisk Balanced (HA) volumes "are intended for long-term
+# disks that will survive beyond the duration of the instance", and a boot disk should
+# be Persistent Disk instead, so only the Persistent Disk types are bootable there:
+# https://docs.cloud.google.com/compute/docs/disks/hd-types/hyperdisk-balanced#gen2-hdb
+_PD_BOOT_SERIES = {"c2d", "e2", "n1", "n2", "n2d"}
+_HYPERDISK_BALANCED = {"hyperdisk-balanced", "hyperdisk-balanced-high-availability"}
 
 # Machine series that support each Hyperdisk type
 # https://docs.cloud.google.com/compute/docs/disks/hyperdisks#machine-type-support
@@ -2126,6 +2138,7 @@ def inventory_servers(vendor):
         if names is None:
             # series missing from the support tables: unknown, not "no storage"
             server["compatible_storage_ids"] = None
+            server["bootable_storage_ids"] = None
             continue
         ids = []
         for name in names:
@@ -2134,6 +2147,14 @@ def inventory_servers(vendor):
             else:
                 vendor.log(f"Storage '{name}' not found for {server['name']}", WARNING)
         server["compatible_storage_ids"] = ids
+        not_bootable = _NOT_BOOTABLE_STORAGES
+        if _support_key(server) in _PD_BOOT_SERIES:
+            not_bootable = not_bootable | _HYPERDISK_BALANCED
+        server["bootable_storage_ids"] = [
+            storages[name]
+            for name in bootable_storage_ids(names, not_bootable)
+            if name in storages
+        ]
     return servers
 
 

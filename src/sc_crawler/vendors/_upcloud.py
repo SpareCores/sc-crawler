@@ -509,6 +509,9 @@ UPCLOUD_STORAGES = [
     },
 ]
 
+# Block Storage tiers, hdd is the API name of the Archive tier
+_STORAGE_TIERS = ["maxiops", "standard", "hdd"]
+
 # Speed of the bundled storage of a plan, assumed to match its Block Storage tier
 # (`storage_tier`), as (read IOPS, write IOPS, read MB/s, write MB/s).
 # IOPS at 4k block size from the tiers table of the docs:
@@ -915,6 +918,20 @@ def inventory_servers(vendor):
             gpu_count = server.get("gpu_amount", 0)
             gpu_fields = _parse_gpu_model(server.get("gpu_model"), gpu_count)
             storage_speeds = _storage_tier_speeds(server["storage_tier"])
+            # the OS disk of plans with storage is their first, included device, on
+            # the plan's tier ("Standard storage on Starter plans and MaxIOPS on
+            # Premium plans"); the tier of plans without storage (Cloud Native, GPU)
+            # is chosen freely
+            # https://upcloud.com/docs/guides/deploy-server/
+            # https://upcloud.com/docs/products/cloud-servers/configurations/
+            tier = server["storage_tier"]
+            if not tier:
+                bootable_storage_ids = list(_STORAGE_TIERS)
+            elif tier in _STORAGE_TIERS:
+                bootable_storage_ids = [tier]
+            else:
+                # unknown tier, already warned by _storage_tier_speeds
+                bootable_storage_ids = None
             # hdd is the API name of the Archive tier
             storage_type = (
                 (
@@ -984,7 +1001,8 @@ def inventory_servers(vendor):
                     # tiers (hdd is the API name of the Archive tier)
                     # https://upcloud.com/docs/products/cloud-servers/storage/
                     # https://upcloud.com/docs/products/block-storage/tiers/
-                    "compatible_storage_ids": ["maxiops", "standard", "hdd"],
+                    "compatible_storage_ids": list(_STORAGE_TIERS),
+                    "bootable_storage_ids": bootable_storage_ids,
                     # TODO: have to implement manual mapping for network_speed related fields
                     "network_speed_baseline": None,
                     "network_speed_max": None,

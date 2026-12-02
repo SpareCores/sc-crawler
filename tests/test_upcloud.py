@@ -108,6 +108,48 @@ def test_upcloud_inventory_servers_maps_plans():
     ):
         rows = inventory_servers(vendor)
     assert rows[0]["compatible_storage_ids"] == ["maxiops", "standard", "hdd"]
+    # the OS disk is the included device, on the plan's tier
+    assert rows[0]["bootable_storage_ids"] == ["maxiops"]
+
+
+@pytest.mark.parametrize(
+    ("name", "family", "storage_size", "storage_tier", "bootable"),
+    [
+        # Starter plans include a Standard OS disk, MaxIOPS is refused
+        ("STARTER-1xCPU-1GB", "starter", 10, "standard", ["standard"]),
+        # unknown tier: unknown boot disks, not a storage id we do not have
+        ("PREMIUM-1xCPU-1GB", "premium", 25, "maxiops_v2", None),
+        # plans without included storage boot from any tier
+        (
+            "CLOUDNATIVE-1xCPU-4GB",
+            "cloud_native",
+            0,
+            None,
+            ["maxiops", "standard", "hdd"],
+        ),
+    ],
+)
+def test_upcloud_inventory_servers_bootable_storage_ids(
+    name, family, storage_size, storage_tier, bootable
+):
+    vendor = Mock(vendor_id="upcloud")
+    server = {
+        "name": name,
+        "core_number": 1,
+        "memory_amount": 1024,
+        "storage_size": storage_size,
+        "storage_tier": storage_tier,
+        "public_traffic_out": 1024,
+        "current_offering": "yes",
+        "family": family,
+    }
+    with patch(
+        "sc_crawler.vendors._upcloud._get_server_plans",
+        return_value={"plans": {"plan": [server]}},
+    ):
+        rows = inventory_servers(vendor)
+    assert rows[0]["compatible_storage_ids"] == ["maxiops", "standard", "hdd"]
+    assert rows[0]["bootable_storage_ids"] == bootable
 
 
 def test_upcloud_inventory_databases_maps_pg_service_plans():

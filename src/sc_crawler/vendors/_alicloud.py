@@ -973,14 +973,16 @@ def _call_with_retry(call):
 
 
 def _get_instance_type_disk_categories(
-    vendor: Vendor, region_availability_info: dict[str, list[dict]]
+    vendor: Vendor,
+    region_availability_info: dict[str, list[dict]],
+    destination: str = "DataDisk",
 ) -> dict[str, list[str]]:
-    """Fetch the data disk categories of each instance type across all regions.
+    """Fetch the data (or system) disk categories of each instance type across all regions.
 
     Uses the `DescribeAvailableResource` API endpoint with
-    `DestinationResource=DataDisk` and the instance type, one call per region where
-    the instance type is in stock (`_IN_STOCK`), and returns the union over zones
-    and regions.
+    `DestinationResource=DataDisk` (or `SystemDisk` for the boot disk) and the
+    instance type, one call per region where the instance type is in stock
+    (`_IN_STOCK`), and returns the union over zones and regions.
 
     `DescribeZones` is not used: it lists the data disk categories of a zone,
     the same list for every instance type in it (checked 2026-11-27: e.g. ESSD for
@@ -992,7 +994,7 @@ def _get_instance_type_disk_categories(
     # regions where the instance type is in stock in any zone
     pairs = sorted(
         {
-            (region_id, supported.get("Value"))
+            (region_id, supported["Value"])
             for region_id, zones in region_availability_info.items()
             if region_id in ecs_clients
             for supported in _supported_resources(zones, "InstanceType")
@@ -1002,11 +1004,13 @@ def _get_instance_type_disk_categories(
 
     # None (failed call) is not cached by cachier, so it is retried on the next run
     @cachier(hash_func=jsoned_hash, separate_files=True)
-    def fetch_disk_categories(region_id: str, instance_type: str) -> Optional[list]:
+    def fetch_disk_categories(
+        region_id: str, instance_type: str, destination: str
+    ) -> Optional[list]:
         request = DescribeAvailableResourceRequest(
             region_id=region_id,
             instance_charge_type="PostPaid",
-            destination_resource="DataDisk",
+            destination_resource=destination,
             resource_type="instance",
             instance_type=instance_type,
         )
@@ -1019,7 +1023,7 @@ def _get_instance_type_disk_categories(
         except TeaException as e:
             # API errors only: anything else (e.g. a changed SDK) is raised
             logger.debug(
-                f"Failed to get data disks of {instance_type} in {region_id}: {e}"
+                f"Failed to get {destination} of {instance_type} in {region_id}: {e}"
             )
             return None
         # union over the zones of the region
@@ -1029,19 +1033,20 @@ def _get_instance_type_disk_categories(
         return sorted(
             {
                 supported["Value"]
-                for supported in _supported_resources(zones, "DataDisk")
+                for supported in _supported_resources(zones, destination)
                 if supported.get("Value")
             }
         )
 
     vendor.progress_tracker.start_task(
-        name="Fetching server disk categories", total=len(pairs)
+        name=f"Fetching server {destination} categories", total=len(pairs)
     )
     merged: dict[str, set[str]] = defaultdict(set)
     failed = 0
     with ThreadPoolExecutor(max_workers=8) as executor:
         for (_, instance_type), categories in zip(
-            pairs, executor.map(lambda p: fetch_disk_categories(*p), pairs)
+            pairs,
+            executor.map(lambda p: fetch_disk_categories(*p, destination), pairs),
         ):
             if categories is None:
                 failed += 1
@@ -1051,7 +1056,7 @@ def _get_instance_type_disk_categories(
     vendor.progress_tracker.hide_task()
     if failed:
         vendor.log(
-            f"Failed to get data disks in {failed} of {len(pairs)} region and "
+            f"Failed to get {destination} categories in {failed} of {len(pairs)} region and "
             "instance type pairs.",
             level=WARN,
         )
@@ -1061,15 +1066,14 @@ def _get_instance_type_disk_categories(
 
 @cache
 def _warn_unknown_disk_category(category: str) -> None:
-    """Warn about a data disk category we do not know, once per category and run."""
+    """Warn about a disk category we do not know, once per category and run."""
     logger.warning(
-        f"Unknown Alibaba Cloud data disk category {category}, left out of the "
-        "compatible storage IDs."
+        f"Unknown Alibaba Cloud disk category {category}, left out of the storage IDs."
     )
 
 
 def _compatible_storage_ids(disk_categories: list[str]) -> list[str]:
-    """Map the data disk categories of an instance type to our storage ids."""
+    """Map the disk categories of an instance type to our storage ids."""
     for category in disk_categories:
         if (
             category not in _DISK_CATEGORY_TO_STORAGE_IDS
@@ -1920,6 +1924,9 @@ def inventory_servers(vendor):
     disk_categories = _get_instance_type_disk_categories(
         vendor, region_availability_info
     )
+    system_disk_categories = _get_instance_type_disk_categories(
+        vendor, region_availability_info, "SystemDisk"
+    )
     no_storage_ids: list[str] = []
 
     CPU_ARCH_MAP = {"X86": CpuArchitecture.X86_64, "ARM": CpuArchitecture.ARM64}
@@ -2083,6 +2090,17 @@ def inventory_servers(vendor):
         else:
             compatible_storage_ids = None
             no_storage_ids.append(server_id)
+        # boot disks: only from the API (the docs do not split system and data
+        # disks), kept within the compatible ones
+        system_categories = system_disk_categories.get(server_id)
+        if system_categories and compatible_storage_ids is not None:
+            bootable_storage_ids = [
+                storage_id
+                for storage_id in _compatible_storage_ids(system_categories)
+                if storage_id in compatible_storage_ids
+            ]
+        else:
+            bootable_storage_ids = None
         description = f"{series} family ({', '.join(filter(None, description_parts))})"
         status_categories = {
             category
@@ -2154,6 +2172,7 @@ def inventory_servers(vendor):
                 "storage_read_throughput_max": read_mbps,
                 "storage_write_throughput_max": write_mbps,
                 "compatible_storage_ids": compatible_storage_ids,
+                "bootable_storage_ids": bootable_storage_ids,
                 # TODO: have to implement manual mapping here too, no detailed
                 # network info available for every instance type in API response
                 **_parse_network_fields(instance_type),

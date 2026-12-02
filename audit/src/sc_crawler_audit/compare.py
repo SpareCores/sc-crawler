@@ -1009,13 +1009,32 @@ class Comparer:
                 )  # fmt: skip
 
     def check_storage_ids(self):
-        """Active servers and databases without compatible storage IDs.
+        """Active servers and databases with missing, empty or inconsistent storage IDs.
 
         Checks our data only (no vendor page), so it runs for every vendor.
-        NULL means the crawler never filled the field (a gap); an empty list
+        NULL means the crawler could not fill the field (unknown: a gap, or a SKU
+        that neither the vendor API nor the docs describe); an empty list
         means that no storage can be attached, which is right for some SKUs
-        (e.g. bare metal), so it is reported with a lower severity.
+        (e.g. bare metal), so it is reported with a lower severity. Boot
+        storages of a server must also be attachable to it.
         """
+        for row in self.ours.servers:
+            compatible = row["compatible_storage_ids"]
+            bootable = row.get("bootable_storage_ids")
+            if row["status"] != "ACTIVE" or bootable is None:
+                continue
+            extra = sorted(set(bootable) - set(compatible or []))
+            if extra:
+                self.findings.append(
+                    Finding(
+                        vendor=self.vendor_id, type="BOOTABLE_NOT_COMPATIBLE",
+                        severity="medium", page_id=OUR_DATA_PAGE, url="",
+                        independent=True, our_id=row["server_id"],
+                        field="bootable_storage_ids", ours=bootable,
+                        note=f"Boot storages not in compatible_storage_ids: {extra}",
+                        code_hint=f"vendors/_{self.vendor_id}.py:{CODE_HINTS['server']}",
+                    )
+                )  # fmt: skip
         resources = [
             ("server", "server_id", self.ours.servers),
             ("database", "database_id", self.ours.databases),
@@ -1028,7 +1047,7 @@ class Comparer:
                 ids = row["compatible_storage_ids"]
                 if ids is None:
                     type_, severity = "STORAGE_IDS_MISSING", "medium"
-                    note = "Never filled by the crawler."
+                    note = "Unknown: the crawler could not fill it."
                 elif ids == []:
                     type_, severity = "STORAGE_IDS_EMPTY", "low"
                     note = "No storage can be attached; check if that is right."
