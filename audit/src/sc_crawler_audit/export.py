@@ -192,7 +192,7 @@ def load_ours(db_path: Path, vendor: str) -> Ours:
     """Read our records of a vendor. Prices are limited to active ones."""
     uri = f"file:{Path(db_path).expanduser()}?mode=ro"
     with sqlite3.connect(uri, uri=True) as conn:
-        # bootable_storage_ids is new in v0.14.0: older dumps do not have it
+        # bootable_storage_ids is new in v0.13.1: older dumps do not have it
         server_columns = {row[1] for row in conn.execute("PRAGMA table_info(server)")}
         bootable = (
             ", bootable_storage_ids"

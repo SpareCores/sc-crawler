@@ -1,4 +1,4 @@
-"""v0.14.0 add bootable_storage_ids to server
+"""v0.13.1 add bootable_storage_ids to server
 
 Revision ID: 009420e30e28
 Revises: c9b2fc6e3e7d
@@ -493,7 +493,7 @@ def _server_columns(json_type) -> tuple:
 
 
 def get_table(is_scd: bool, with_new_column: bool = False) -> sa.Table:
-    """Pre-v0.14.0 ``server`` (or SCD) schema (copy_from source).
+    """Pre-v0.13.1 ``server`` (or SCD) schema (copy_from source).
 
     With ``with_new_column``, the post-upgrade schema, used by the SQL-only
     (offline) SQLite downgrade.

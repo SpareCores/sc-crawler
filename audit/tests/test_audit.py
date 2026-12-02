@@ -1312,7 +1312,7 @@ def test_load_ours_decodes_storage_ids(tmp_path):
     by_id = {s["server_id"]: s["compatible_storage_ids"] for s in ours.servers}
     assert by_id == {"a": ["gp3", "io2"], "b": [], "c": None}
     assert ours.databases[0]["compatible_storage_ids"] == ["gp3"]
-    # a dump before v0.14.0 has no bootable_storage_ids column: unknown
+    # a dump before v0.13.1 has no bootable_storage_ids column: unknown
     assert {s["bootable_storage_ids"] for s in ours.servers} == {None}
     # newer dumps have it
     with sqlite3.connect(path) as conn:
