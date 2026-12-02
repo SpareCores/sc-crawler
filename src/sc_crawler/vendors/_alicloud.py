@@ -1050,21 +1050,6 @@ def _supported_resources(zones: list[dict], resource_type: str) -> list[dict]:
     return supported
 
 
-def _call_with_retry(call):
-    """Run an API call, retrying it on throttling with exponential backoff.
-
-    Other API errors (`TeaException`) and the last throttling error are raised.
-    """
-    for attempt in range(4):
-        try:
-            return call()
-        except TeaException as e:
-            if "Throttling" in str(e.code) and attempt < 3:
-                sleep(2**attempt)
-                continue
-            raise
-
-
 def _get_instance_type_disk_categories(
     vendor: Vendor,
     region_availability_info: dict[str, list[dict]],
@@ -1108,7 +1093,7 @@ def _get_instance_type_disk_categories(
             instance_type=instance_type,
         )
         try:
-            response = _call_with_retry(
+            response = _call_with_retries(
                 lambda: ecs_clients[region_id].describe_available_resource_with_options(
                     request, RuntimeOptions()
                 )
@@ -2795,7 +2780,7 @@ def inventory_storage_prices(vendor):
             ],
         )
         try:
-            response = _call_with_retry(
+            response = _call_with_retries(
                 lambda: ecs_clients[region_id].describe_price_with_options(
                     request, RuntimeOptions()
                 )

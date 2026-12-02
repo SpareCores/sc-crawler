@@ -756,13 +756,17 @@ def test_alicloud_instance_type_disk_categories_raises_on_missing_instance_type(
             )
 
 
-def test_alicloud_instance_type_disk_categories_retries_throttling():
+def test_alicloud_instance_type_disk_categories_retries_transient_errors():
     availability = {
         "r1": [
             _availability_zone("r1a", "InstanceType", [("ecs.g7.large", "WithStock")])
         ]
     }
-    responses = [_api_error("Throttling.User"), _data_disk_response(["cloud_essd"])]
+    responses = [
+        _api_error("Throttling.User"),
+        _network_error("Read timed out."),
+        _data_disk_response(["cloud_essd"]),
+    ]
 
     def describe(request, runtime):
         response = responses.pop(0)
@@ -782,7 +786,7 @@ def test_alicloud_instance_type_disk_categories_retries_throttling():
     ):
         result = _get_instance_type_disk_categories(vendor, availability)
     assert result == {"ecs.g7.large": ["cloud_essd"]}
-    sleep.assert_called_once()
+    assert sleep.call_count == 2
     vendor.log.assert_not_called()
 
 
