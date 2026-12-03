@@ -821,22 +821,6 @@ entries:
     evidence: audit-runs/2026-11-04.tar.xz
     date: 2026-11-04
   - vendor: azure
-    type: SERIES_SPLIT
-    match: "M|Mbdsv3|Md?sv3 (High|Medium) Memory|Msv2 High Memory"
-    verdict: confirmed
-    note: "API family names used as series for the M sizes with a _N suffix and the M/Ms sizes (e.g. MDSMediumMemoryv3 vs Mdsv3, Ms vs M). Fixed in 616cf648 (on main, after the audited dump): _vm_series now maps all of them to the docs series. Remove when stale."
-    by: claude (claude-code)
-    evidence: audit-runs/2026-11-20.tar.xz
-    date: 2026-11-20
-  - vendor: azure
-    type: SERIES_MERGED
-    match: "D(a|n|p)?d?sv[5-7]|Fad?sv[67]"
-    verdict: confirmed
-    note: "Low memory l (Dlsv5, Daldsv6 ...) and F-family m/l sizes merged into the base series. Fixed in 49a1dae6 (on main, after the audited dump). Remove when stale."
-    by: claude (claude-code)
-    evidence: audit-runs/2026-11-20.tar.xz
-    date: 2026-11-20
-  - vendor: azure
     type: SERIES_MERGED
     match: "Easv4"
     page: "^sizes-toc/easv4-series$"

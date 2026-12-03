@@ -38,6 +38,8 @@ Fixes:
   sample finds no spot price, the instance type is no longer sold on-demand in
   the zone, or the region is inactive. Before, only the spot prices of the
   latest run stayed active.
+- `gcp`: the shared-core `f1-micro` and `g1-small` servers are in the `n1`
+  series, as in the Google docs (was `f1` and `g1`).
 
 ## v0.13.0 (December 1, 2026)
 

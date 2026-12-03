@@ -841,12 +841,31 @@ def test_gcp_compatible_storage_names():
     assert not any(n.startswith("hyperdisk") for n in names)
 
 
-def test_gcp_compatible_storage_names_shared_core_n1():
-    # f1-micro and g1-small belong to the N1 series
-    for name, series in [("f1-micro", "f1"), ("g1-small", "g1")]:
-        assert _compatible_storage_names(
-            _srv(name, series)
-        ) == _compatible_storage_names(_srv("n1-standard-4", "n1"))
+def test_gcp_search_servers_shared_core_series_is_n1():
+    # f1-micro and g1-small belong to the N1 series, other series keep the name prefix
+    machines = [
+        SimpleNamespace(
+            id=i,
+            name=name,
+            description="",
+            guest_cpus=1,
+            is_shared_cpu=False,
+            architecture="X86_64",
+            memory_mb=1024,
+            deprecated=SimpleNamespace(state="", obsolete="", deleted=""),
+            accelerators=[],
+            bundled_local_ssds=None,
+        )
+        for i, name in enumerate(["f1-micro", "g1-small", "n2d-standard-96"])
+    ]
+    with patch("sc_crawler.vendors._gcp._servers", return_value=machines):
+        rows = _search_servers("us-central1-a")
+
+    assert {row["name"]: row["series"] for row in rows} == {
+        "f1-micro": "n1",
+        "g1-small": "n1",
+        "n2d-standard-96": "n2d",
+    }
 
 
 def test_gcp_compatible_storage_names_undocumented_tpu_copy_siblings():
@@ -884,6 +903,8 @@ def test_gcp_every_family_series_has_storage_support():
         if _support_key(_srv(f"{series}-x", series)) not in supported
         # A3 and A4X are split by GPU model in the storage tables
         and series not in ("a3", "a4x")
+        # f1 and g1 are name prefixes only, their series is n1
+        and series not in ("f1", "g1")
     ]
     assert missing == []
 

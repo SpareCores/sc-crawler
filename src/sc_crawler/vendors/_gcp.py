@@ -565,10 +565,6 @@ def _support_key(server: dict) -> str:
         return "a3-h200" if gpu == "H200" else "a3-h100"
     if series == "a4x":
         return "a4x-max" if gpu == "GB300" else "a4x"
-    # f1-micro and g1-small are the shared-core machine types of the N1 series
-    # https://docs.cloud.google.com/compute/docs/machine-resource#shared-core-types
-    if series in ("f1", "g1"):
-        return "n1"
     if _is_n1_memory_optimized(server["name"]):
         return "m1"
     # tpu7 and ct4p come from the Compute Engine API, but no doc lists their disks:
@@ -1306,7 +1302,11 @@ def _search_servers(zone_name: str) -> List[dict]:
                 "display_name": server.name,
                 "description": server.description,
                 "family": _machine_family(server.name),
-                "series": server.name.split("-")[0],
+                # f1-micro and g1-small are the shared-core machine types of the N1 series
+                # https://docs.cloud.google.com/compute/docs/machine-resource#shared-core-types
+                "series": {"f1": "n1", "g1": "n1"}.get(
+                    server.name.split("-")[0], server.name.split("-")[0]
+                ),
                 "vcpus": server.guest_cpus,
                 # bare metal machine types end with -metal, VMs run on a KVM-based hypervisor:
                 # https://docs.cloud.google.com/compute/docs/instances/bare-metal-instances
