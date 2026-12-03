@@ -48,24 +48,6 @@ entries:
     date: 2026-10-31
   - vendor: aws
     type: SPEC_MISMATCH
-    field: gpu_count
-    match: "(inf|trn|vt|f2|dl2q)\\d*n?\\..*"
-    verdict: confirmed
-    note: "Non-GPU accelerators (Inferentia, Trainium, FPGA, Qualcomm AI100) are not stored as accelerators for AWS, unlike Alibaba NPUs or GCP TPUs. Decide if intended. Intended to be stored (DEV-1015): the API has NeuronInfo, InferenceAcceleratorInfo, FpgaInfo and MediaAcceleratorInfo, but AcceleratorType has GPU and TPU only. Details in the TODO in _aws._make_server_from_instance_type."
-    by: bridgend84
-    evidence: audit-runs/2026-10-31.tar.xz
-    date: 2026-11-02
-  - vendor: aws
-    type: SPEC_MISMATCH
-    field: gpu_model
-    match: "(inf|trn|vt|f2|dl2q)\\d*n?\\..*"
-    verdict: confirmed
-    note: "Model of non-GPU accelerators; same cause as the accelerator count entry above (DEV-1015)."
-    by: claude
-    evidence: audit-runs/2026-11-04.tar.xz
-    date: 2026-11-06
-  - vendor: aws
-    type: SPEC_MISMATCH
     field: cpu_model
     verdict: expected
     note: "Docs list one CPU per family; our value comes from hardware inspection (e.g. 8259CL vs Xeon Platinum 8175). Inspected CPUs differ per size within a family (e.g. m5/r5: 8175M and 8259CL, c5: 8124M, 8223CL and 8275CL)."
@@ -153,15 +135,6 @@ entries:
     page: "^ec2-ondemand-.*"
     verdict: expected
     note: "Pricing page feed has outdated network specs (r4/i3/h1.8xlarge 10 vs 12 Gbps); the docs pages are authoritative."
-    by: claude (cursor)
-    evidence: audit-runs/2026-11-04.tar.xz
-    date: 2026-11-04
-  - vendor: aws
-    type: VALUE_MISSING_IN_DB
-    field: gpu_memory_total_gib
-    match: "(inf|trn|vt|f2|dl2q)\\d*n?\\..*"
-    verdict: confirmed
-    note: "Accelerator memory of non-GPU accelerators (Inferentia, Trainium, FPGA, media accelerators); same cause as the accelerator count entry above (DEV-1015)."
     by: claude (cursor)
     evidence: audit-runs/2026-11-04.tar.xz
     date: 2026-11-04
