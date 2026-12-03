@@ -38,8 +38,6 @@ Fix(es):
   sample finds no spot price, the instance type is no longer sold on-demand in
   the zone, or the region is inactive. Before, only the spot prices of the
   latest run stayed active.
-- Replace the deprecated license classifier with the SPDX license expression
-  `MPL-2.0` in the package metadata, which needs `setuptools>=77` to build.
 
 ## v0.13.0 (December 1, 2026)
 
