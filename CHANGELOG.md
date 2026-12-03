@@ -1,6 +1,6 @@
 ## v0.13.x (DEVELOPMENT)
 
-New feature(s):
+New features:
 
 - `AWS`: support the new adaptive EBS volume types (`gp3a`, `io2a`). Their
   storage prices are tiered, with a cheaper tier above 500 GiB per volume
@@ -14,7 +14,7 @@ New feature(s):
   all zones, so `engine_versions` may miss a version offered only in some
   zones.
 
-Fix(es):
+Fixes:
 
 - `Azure`: the VM series are named as in the Microsoft docs, also for the sizes
   that did not follow the naming convention and had the SKU family of the API
@@ -41,30 +41,20 @@ Fix(es):
 
 ## v0.13.0 (December 1, 2026)
 
-‼ Breaking changes:
+Breaking changes:
 
 - `Server.hypervisor` is an enum instead of free text. The migration converts
   the existing values, also the historical rows of the SCD table (`nitro` →
   `NITRO`, `xen` → `XEN`, `KVM` and `QEMU` → `KVM`, `Microsoft Hyper-V` →
   `HYPER_V`). Other values are set to empty, also in the SCD history.
 
-New feature(s):
+New features:
 
 - `Server.hypervisor` marks bare metal servers explicitly with `BARE_METAL`,
   so an empty value means unknown. It is set for all vendors from the next
   inventory refresh.
 
-Database migrations:
-
-- Convert the `hypervisor` column of the `server` and `server_scd` tables
-  from text to the new `hypervisor` enum (a new enum type in PostgreSQL).
-
-Maintenance update:
-
-- `sc-crawler copy` streams the rows of each table and bulk inserts them in a
-  single transaction to reduce its run time and memory usage.
-
-Fix(es):
+Fixes:
 
 - Support hashing of date columns (e.g. `retirement_date`).
 - `Vultr`: the GPU model, count and memory of Dedicated Metal GPU (`vdm`)
@@ -73,45 +63,55 @@ Fix(es):
   `vcg-a100-12c-120g-80vram`. The per-GPU memory of A100 GPUs is 80 GiB instead
   of 40 GiB. `vcg-mi325x-252c-2872g-1536vram` has 8 MI325X GPUs (2048 GiB)
   instead of 6 (1536 GiB), inferred from the bare metal plan with the same
-  prices (`vbm-256c-3072gb-8-mi325x-gpu`).
+  prices (`vbm-256c-3072gb-8-mi325x-gpu`) (#198)
 - `Vultr`: the memory in server and database descriptions is rounded to two
-  decimals without trailing zeros, e.g. `16 GiB` instead of `16.0 GiB`.
+  decimals without trailing zeros, e.g. `16 GiB` instead of `16.0 GiB` (#198)
+
+Maintenance:
+
+- `sc-crawler copy` streams the rows of each table and bulk inserts them in a
+  single transaction to reduce its run time and memory usage.
+
+Database migrations:
+
+- Convert the `hypervisor` column of the `server` and `server_scd` tables
+  from text to the new `hypervisor` enum (a new enum type in PostgreSQL).
 
 ## v0.12.0 (November 21, 2026)
 
-New feature(s):
+New features:
 
 - `Server.retirement_date` and `Database.retirement_date`: the retirement date
   announced by the vendor for `PLANNED_FOR_RETIREMENT` and `RETIRED` records,
   i.e. the end of support (shutdown) if published, otherwise the end of sale.
-  Empty when no date was announced or it is not known.
+  Empty when no date was announced or it is not known (#195)
 
-Database migrations:
-
-- Add the `retirement_date` column to the `server`, `server_scd`, `database`
-  and `database_scd` tables.
-
-Fix(es):
+Fixes:
 
 - Keep the `PLANNED_FOR_RETIREMENT` and `RETIRED` status of servers and
   databases no longer returned by the vendor, instead of setting them to
-  `INACTIVE`.
+  `INACTIVE` (#195)
 - `gcp`: the deprecated `n1-megamem-96` and `n1-ultramem-40/80/160` machine
   types are archived with archive rules, as GCP renamed them to
   `m1-megamem-96` and `m1-ultramem-40/80/160` (the old names are aliases). The
   deprecated `z3-highmem-88` and `z3-highmem-176` are archived as well, as
   their API replacements (`z3-highmem-88-highlssd` and
-  `z3-highmem-176-standardlssd`) have the same specs and prices.
+  `z3-highmem-176-standardlssd`) have the same specs and prices (#195)
 - `oci`: the previous generation `Standard2`, `Standard.E2` (except for the
   Always Free `VM.Standard.E2.1.Micro`) and `Standard.E3` shapes are
   `PLANNED_FOR_RETIREMENT` instead of `ACTIVE`, as these are past their end of
-  orderability date, but can still be ordered.
+  orderability date, but can still be ordered (#195)
 - `ovh`: PostgreSQL SKUs with an end of sale date of their plan or flavor are
-  `PLANNED_FOR_RETIREMENT` (or `RETIRED` after that date) instead of `ACTIVE`.
+  `PLANNED_FOR_RETIREMENT` (or `RETIRED` after that date) instead of `ACTIVE` (#195)
+
+Database migrations:
+
+- Add the `retirement_date` column to the `server`, `server_scd`, `database`
+  and `database_scd` tables (#195)
 
 ## v0.11.1 (November 20, 2026)
 
-New vendor(s):
+New vendors:
 
 - Oracle Cloud Infrastructure (`oci`): regions, availability domains, servers
   (shapes) with on-demand and preemptible prices, block volumes, traffic and
@@ -120,9 +120,9 @@ New vendor(s):
   `VM.Standard.E5.Flex.4-32`). Managed PostgreSQL (OCI Database with
   PostgreSQL) shapes are listed as databases with single-node, single-zone and
   multi-zone readable cluster prices, and the performance tiers of the database
-  optimized storage as database storages.
+  optimized storage as database storages (#180)
 
-New feature(s):
+New features:
 
 - `Server.storage_read_iops_max`, `storage_write_iops_max`,
   `storage_read_throughput_max` and `storage_write_throughput_max`: the
@@ -133,7 +133,7 @@ New feature(s):
   and UpCloud from the vendor docs, for Azure from the API (with docs for the
   NVMe disks of L-series and HPC sizes), and for OVH from the catalog (read
   IOPS only). Existing rows are not backfilled by the migration, only by the
-  next inventory refresh.
+  next inventory refresh (#182)
 - `Disk` items of `Server.storages`: `read_iops_max`, `write_iops_max`,
   `read_throughput_max` and `write_throughput_max`, the same speeds per
   entry. Where the vendor only publishes server totals over identical disks
@@ -146,32 +146,10 @@ New feature(s):
   temp disk and host cache limit, left empty when above the NVMe speed of the
   same size (HBv3). Alibaba Cloud i2/i2g server totals stay the instance
   limits (or empty where not published), so they do not equal the sum of the
-  per-disk figures.
+  per-disk figures (#182)
 
-Database migrations:
+Improvements:
 
-- Add the above 4 columns to the `server` and `server_scd` tables.
-
-Fix(es):
-
-- `upcloud`: plans on the `hdd` (Archive) storage tier have the `HDD` storage
-  type (was `SSD`).
-- `gcp`: C4D bare metal sizes (e.g. `c4d-standard-384-lssd-metal`) have
-  3,000 GiB Local SSD disks (was 375 GiB), so their `storage_size` grows.
-- `aws`: Pricing API clients use adaptive retry mode with up to 10 attempts.
-  botocore 1.44.0 made the standard retry mode (3 attempts) the default, so
-  throttled `GetProducts` calls failed and the vendor was skipped.
-- Progress bars of a failed vendor are cleaned up: the progress bars of its
-  interrupted steps are removed from the display and its elapsed timer is
-  stopped, instead of counting up while later vendors are being processed. No
-  work was left running, only the display was stale. Task ids are no longer
-  shared between vendors.
-- `Azure`: the low memory `l` sizes of the D and F families and the memory
-  intensive `m` sizes of the F family are their own series, e.g. `Dldsv5`
-  instead of `Ddsv5` and `Famsv6` instead of `Fasv6`, as in the Microsoft docs.
-  The M sizes with an extra number before the version (`M48ds_1_v3`) are in
-  `Mdsv3` and not in the SKU family of the API, the original `M` series has no
-  letters (`M` instead of `Ms`), and `Standard_DC8_v2` is in `DCsv2`.
 - PassMark Memory Mark also depends on the amount of RAM that was free when the
   test started, so the score can differ by up to 43% between runs, while the
   memory speed subtests stay within about 5%. The benchmark's description and
@@ -179,230 +157,263 @@ Fix(es):
   version 2.1) use memory latency and uncached memory read instead of Memory
   Mark.
 
-## v0.11.0 (November 16, 2026)
+Fixes:
 
-‼ Breaking changes:
-
-- New `ARCHIVED` status for records replaced by another record or deliberately
-  dropped, set only by the archive rules in `sc_crawler.archive_rules`.
-- `Hetzner`: former datacenter regions (`2`–`7`) with their zones and prices,
-  and the `app:static_web` benchmark with its scores are `ARCHIVED`. The
-  former datacenter ids are dropped from `Region.aliases`.
-
-New feature(s):
-
-- `pull` and `sync` apply the archive rules, also to child records (e.g.
-  prices of a region, scores of a benchmark).
-- `copy --exclude-status` to leave out rows by status, e.g. `archived`.
-- `archived-by` command to list the rules archiving a record.
+- `upcloud`: plans on the `hdd` (Archive) storage tier have the `HDD` storage
+  type (was `SSD`) (#182)
+- `gcp`: C4D bare metal sizes (e.g. `c4d-standard-384-lssd-metal`) have
+  3,000 GiB Local SSD disks (was 375 GiB), so their `storage_size` grows (#182)
+- `aws`: Pricing API clients use adaptive retry mode with up to 10 attempts.
+  botocore 1.44.0 made the standard retry mode (3 attempts) the default, so
+  throttled `GetProducts` calls failed and the vendor was skipped (#185)
+- Progress bars of a failed vendor are cleaned up: the progress bars of its
+  interrupted steps are removed from the display and its elapsed timer is
+  stopped, instead of counting up while later vendors are being processed. No
+  work was left running, only the display was stale. Task ids are no longer
+  shared between vendors (#185)
+- `Azure`: the low memory `l` sizes of the D and F families and the memory
+  intensive `m` sizes of the F family are their own series, e.g. `Dldsv5`
+  instead of `Ddsv5` and `Famsv6` instead of `Fasv6`, as in the Microsoft docs.
+  The M sizes with an extra number before the version (`M48ds_1_v3`) are in
+  `Mdsv3` and not in the SKU family of the API, the original `M` series has no
+  letters (`M` instead of `Ms`), and `Standard_DC8_v2` is in `DCsv2` (#186)
 
 Database migrations:
 
-- Add the `archive_rule` table.
-- Add `ARCHIVED` to the `status` enum (PostgreSQL).
+- Add the above 4 columns to the `server` and `server_scd` tables (#182)
 
-Fix(es):
+## v0.11.0 (November 16, 2026)
 
-- `Azure`: add manual data for the `southeastasia3` and `taiwannorth` regions.
+Breaking changes:
+
+- New `ARCHIVED` status for records replaced by another record or deliberately
+  dropped, set only by the archive rules in `sc_crawler.archive_rules` (#157)
+- `Hetzner`: former datacenter regions (`2`–`7`) with their zones and prices,
+  and the `app:static_web` benchmark with its scores are `ARCHIVED`. The
+  former datacenter ids are dropped from `Region.aliases` (#157)
+
+New features:
+
+- `pull` and `sync` apply the archive rules, also to child records (e.g.
+  prices of a region, scores of a benchmark) (#157)
+- `copy --exclude-status` to leave out rows by status, e.g. `archived` (#157)
+- `archived-by` command to list the rules archiving a record (#157)
+
+Fixes:
+
+- `Azure`: add manual data for the `southeastasia3` and `taiwannorth` regions (#157)
 - Compare dict-type primary keys (e.g. `BenchmarkScore.config`) as `JSONB` in
-  PostgreSQL.
-- `sync --log-changes-path` failed on rows with a dict-type primary key.
+  PostgreSQL (#157)
+- `sync --log-changes-path` failed on rows with a dict-type primary key (#157)
 
-## v0.10.4 (November 09, 2026)
+Database migrations:
 
-‼ Breaking changes:
+- Add the `archive_rule` table (#157)
+- Add `ARCHIVED` to the `status` enum (PostgreSQL) (#157)
+
+## v0.10.4 (November 9, 2026)
+
+Breaking changes:
 
 - `GCP` TPUs are stored with the `NPU` instead of the `TPU` accelerator type.
-  `TPU` is kept in the `AcceleratorType` enum for existing records.
+  `TPU` is kept in the `AcceleratorType` enum for existing records (#174)
 
-New feature(s):
+New features:
 
 - Add `NPU`, `FPGA` and `VPU` to the `AcceleratorType` enum (with a migration
-  extending the PostgreSQL enum).
+  extending the PostgreSQL enum) (#174)
+
+Improvements:
+
 - `AWS`: store Inferentia, Trainium, Qualcomm AI100 and Habana Gaudi (previously
   `GPU`) as `NPU`, FPGA (`f1`, `f2`) and video transcoding (`vt1`) accelerators
   as `FPGA` and `VPU`. Trainium2 memory is taken from the AWS docs (96 GiB per
-  device), as the API reports 512 GiB.
-- `Azure`: store the NP-series FPGAs as `FPGA`.
+  device), as the API reports 512 GiB (#174)
+- `Azure`: store the NP-series FPGAs as `FPGA` (#174)
 - `AliCloud`: store FPGA, video transcoding and AI accelerators as `FPGA`,
-  `VPU` and `NPU` instead of `GPU`.
+  `VPU` and `NPU` instead of `GPU` (#174)
 - Skip the `nvidia_smi` and `nvbandwidth` inspector tasks on all non-GPU
-  accelerators.
+  accelerators (#174)
 
 Database migrations:
 
 - Add `NPU`, `FPGA` and `VPU` to the `acceleratortype` enum (PostgreSQL).
 
-## v0.10.3 (November 06, 2026)
+## v0.10.3 (November 6, 2026)
 
-New feature(s):
+Breaking changes:
+
+- `nvbandwidth`: rename environment field `cuda_runtime_version` to
+  `cuda_version` (#166)
+
+New benchmarks:
+
+- `nvbandwidth:slot:local_copy`: per-GPU VRAM copy bandwidth (nvbandwidth v0.7+) (#166)
+
+Improvements:
 
 - Populate `Server.family`, `Server.series`, `Database.family` and
   `Database.series` for `GCP`, `Hetzner`, `AliCloud`, `UpCloud`, `OVH`,
   `Vultr`, `AWS` and `Azure`. `family` is the broad workload class in the
-  vendor's own naming, `series` the hardware line and generation.
+  vendor's own naming, `series` the hardware line and generation (#159)
 - Populate `Server.compatible_storage_ids` and `Database.compatible_storage_ids`
   for the same vendors (`None` if unknown, `[]` if no extra storage can be
-  attached).
+  attached) (#159)
 - Alembic migration updating the `family` and `series` column comments of the
-  server and database tables.
+  server and database tables (#159)
 - `AWS`: take the instance family from the Pricing API
-  `instanceFamilyCategory`, with a docs based fallback.
+  `instanceFamilyCategory`, with a docs based fallback (#159)
 - `Azure`: derive disk and PostgreSQL storage compatibility from the VM
-  capabilities and the PostgreSQL capabilities API.
+  capabilities and the PostgreSQL capabilities API (#159)
 - Database `series` matches the server `series` where a database runs on a known
   server type (`GCP` lowercase machine series, `Azure` server series built like
-  the database series).
+  the database series) (#159)
 - Unify the `family` spelling across vendors: `General Purpose` (`AliCloud`) and
-  `High Performance Computing` (`AWS`, `Azure`, `AliCloud`).
+  `High Performance Computing` (`AWS`, `Azure`, `AliCloud`) (#159)
 - `AliCloud`: family of the retired `sn1`, `sn2`, `c4`, `ce4`, `cm4`, `n1`, `n2` and
   `e3` types from the docs (the API has no category for them), `Azure`:
-  `FPGA Accelerated` family for the `PB` sizes.
+  `FPGA Accelerated` family for the `PB` sizes (#159)
 - `UpCloud`: keep the `High CPU` / `High Memory` family of the retired `HICPU` /
-  `HIMEM` plans.
-- `Vultr`: no `series` for bare metal plans.
+  `HIMEM` plans (#159)
+- `Vultr`: no `series` for bare metal plans (#159)
 - `AliCloud` (disk categories), `AWS` (instance categories): handle API errors with
-  the Sentry wrapper instead of logging them.
-- `OVH`: list flex flavors as separate servers.
+  the Sentry wrapper instead of logging them (#159)
+- `OVH`: list flex flavors as separate servers (#165)
 
-New benchmark(s):
-
-- `nvbandwidth:slot:local_copy`: per-GPU VRAM copy bandwidth (nvbandwidth v0.7+).
-
-Fix(es):
+Fixes:
 
 - Inspector: load a server's benchmark results from other hardware variants
   when variant `0` has no successful run of that benchmark (e.g. pgbench runs
-  that landed on newer Azure hardware).
+  that landed on newer Azure hardware) (#176)
 - `OVH`: October 2026 pricing update (separately billed IPv4 for all instance
-  ranges, and local storage for Gen3).
+  ranges, and local storage for Gen3) (#165)
 - `Azure`: stop inventing Flexible Server sizes from the VM catalog when Retail
   only has a per-vCore series meter (e.g. `DCasv5` / `Dsv6`), series meters
-  remain for pricing.
+  remain for pricing (#172)
 - `Azure`: keep ConfidentialVM Flexible Server SKUs only from ACC regions
   (West Europe / UAE North), drop billing-only Retail series not in
-  capabilities (e.g. `Mdsv2`).
+  capabilities (e.g. `Mdsv2`) (#172)
 - `Azure`: price PostgreSQL compute from the `1 vCore` meter (as the pricing
-  page does), as some sized meters are stale.
-- `Azure`: re-enable the `newzealandnorth` region.
+  page does), as some sized meters are stale (#169)
+- `Azure`: re-enable the `newzealandnorth` region (#169)
 - `nvbandwidth`: fix `p2p:duplex` score and `gpu_count` for v0.6+ stacked
-  bidirectional matrices.
-- `nvbandwidth`: skip aborted runs (with `error` in the output).
-- `nvbandwidth`: rename environment field `cuda_runtime_version` to
-  `cuda_version`.
+  bidirectional matrices (#166)
+- `nvbandwidth`: skip aborted runs (with `error` in the output) (#166)
 - `AWS`: mark `t1` and `*-flex` (e.g. `r8i-flex`) instance types as burstable
-  instead of dedicated CPU allocation.
+  instead of dedicated CPU allocation (#168)
 - `Hetzner`: keep sold out server types (e.g. `cx23`–`cx53`) `ACTIVE`, only
-  their per-location prices are `INACTIVE`.
+  their per-location prices are `INACTIVE` (#170)
 - `Hetzner`: mark server types removed from the API (e.g. `cx11`–`cx52`) as
-  `RETIRED` instead of `INACTIVE`.
+  `RETIRED` instead of `INACTIVE` (#170)
 - `AWS`: use the instance-level network bandwidth for instance types with
   multiple network cards instead of the first card only (e.g. `p5.48xlarge`
   3200 instead of 100 Gbps). `Server.network_speed_baseline` and
   `network_speed_max` are documented as aggregated over all network cards
-  (column comments updated by a migration).
+  (column comments updated by a migration) (#170)
 - `AWS`: store the SATA SSD instance store of e.g. `c3`, `i2`, `m3`, `r3`, `x1`
-  and `x1e` as `SSD` instead of `NVMe SSD`.
+  and `x1e` as `SSD` instead of `NVMe SSD` (#170)
 - `AWS`: mark instance types not offered (and without spot prices in the past 7
   days) as `RETIRED` if they have no Reserved terms in the price list (e.g.
   `f1`, `g3`, `p2`, `p3`), and keep their on-demand and last known spot prices
-  as `INACTIVE`.
+  as `INACTIVE` (#170)
 - `GCP`: price E2 shared-core machines (`e2-micro`, `e2-small`, `e2-medium`)
-  for their billed fractional vCPU (0.25, 0.5, 1) instead of 2 vCPUs.
+  for their billed fractional vCPU (0.25, 0.5, 1) instead of 2 vCPUs (#170)
 - `GCP`: use the 14,000 GiB Titanium SSD disks of `z4m` (and 7,000 GiB of
   `z4d-highmem-384-standardlssd-metal`) for storage size and the bundled Local
-  SSD price, instead of 375 GiB.
+  SSD price, instead of 375 GiB (#170)
 - `GCP`: parse the renamed C2 SKUs ("Compute optimized Core running in ...")
-  to price `c2-standard` in all regions again.
+  to price `c2-standard` in all regions again (#170)
 - `GCP`: skip the boot Persistent Disk by its model name instead of position in
-  the inspected local NVMe disks (e.g. `a3-highgpu-8g`, `c4-*-lssd`).
+  the inspected local NVMe disks (e.g. `a3-highgpu-8g`, `c4-*-lssd`) (#170)
 - `AliCloud`: use the GPU memory of other instance types with the same GPU when
   `GPUMemorySize` is missing (e.g. 24 GiB for the A30 of `ecs.gn7s`), and
-  leave it unknown instead of 0 otherwise.
-- `AliCloud`: show the GPU memory in GiB instead of MiB in server descriptions.
+  leave it unknown instead of 0 otherwise (#170)
+- `AliCloud`: show the GPU memory in GiB instead of MiB in server descriptions (#170)
 - `AliCloud`: keep out of stock (`WithoutStock`) instance types `ACTIVE`, only
-  their per-zone prices are `INACTIVE`.
+  their per-zone prices are `INACTIVE` (#170)
 - Keep unknown `accelerator_memory_total` unknown instead of 0 when the
-  inspector has no GPU data (e.g. GCP `tpu7-standard-*`, UpCloud B300 plans).
+  inspector has no GPU data (e.g. GCP `tpu7-standard-*`, UpCloud B300 plans) (#170)
 - `UpCloud`: store the storage of multi-node legacy managed database plans per
   node instead of divided by the node count (e.g. `2x16xCPU-64GB-1000GB`: 1074
-  instead of 537 GB).
+  instead of 537 GB) (#170)
 - `UpCloud`: use the longest available backup tier (e.g. 31 days with the
-  extended tier) as `continuous_backups` of flexible managed database plans.
+  extended tier) as `continuous_backups` of flexible managed database plans (#170)
 - `OVHcloud`: count all disks of a flavor (e.g. `bm-s1`: 2x 960 GB, `h100-1520`:
-  4x 3840 GB passthrough NVMe besides the system disk).
+  4x 3840 GB passthrough NVMe besides the system disk) (#170)
 - `OVHcloud`: mark flavors available in the project as `ACTIVE` even without
   the `active` catalog tag (e.g. `t1`, `t2`), and server prices `INACTIVE` in
-  regions where the flavor is not available.
+  regions where the flavor is not available (#170)
 - `OVHcloud`: list only managed database engine versions still on sale (e.g.
-  no PostgreSQL 14 after its end of sale).
+  no PostgreSQL 14 after its end of sale) (#170)
 - `Azure`: read the temp disk size (`MaxResourceVolumeMB`) as MiB instead of MB
-  (e.g. `D2ds_v5`: 81 instead of 77 GB).
+  (e.g. `D2ds_v5`: 81 instead of 77 GB) (#170)
 - `Azure`: take GPU count, model and memory from a per-series table based on the
   docs instead of name heuristics, falling back to the API's GPU count (e.g.
   `ND128isr_NDR_GB200_v6`: 4 instead of 1 GPU, `NCC40ads_H100_v5`: 1 instead
   of 0, `NC24lds_xl_RTXPRO6000BSE_v6`: 1/4 instead of 4). `NP` FPGAs are no
-  longer counted as GPUs.
+  longer counted as GPUs (#170)
 - `Azure`: read GPU memory as GiB instead of GB (e.g. H100: 80 instead of 74.5
-  GiB).
+  GiB) (#170)
 - `Azure`: mark the `Dv3`, `Dsv3`, `Ev3` and `Esv3` series as
-  `PLANNED_FOR_RETIREMENT` (retiring on November 15, 2029).
+  `PLANNED_FOR_RETIREMENT` (retiring on November 15, 2029) (#170)
 - `Azure`: list only PostgreSQL Flexible Server series that the capabilities API
   supports in at least one region, so the retail meters of unsupported series
-  (e.g. `DCasv5`, `Dsv6`, `Ebdsv5`, `Mdsv2`) no longer add database SKUs.
+  (e.g. `DCasv5`, `Dsv6`, `Ebdsv5`, `Mdsv2`) no longer add database SKUs (#170)
 - `Azure`: stop inheriting the VM size retirements in PostgreSQL SKU status
-  (e.g. `B1ms` is `ACTIVE`, not `PLANNED_FOR_RETIREMENT`).
+  (e.g. `B1ms` is `ACTIVE`, not `PLANNED_FOR_RETIREMENT`) (#170)
 
 ## v0.10.2 (October 22, 2026)
 
-New feature(s):
+New features:
 
 - Record the duration (seconds) of the benchmarking framework run in
-  `BenchmarkScore.environment.duration`.
+  `BenchmarkScore.environment.duration` (#160)
 - `UpCloud`: store flexible DBaaS plan create args on
   `Database.api_reference_object` (`plan_node_counts`, `plan_backups`,
   `plan_storage.step_gib` / `options` bands from `GET /1.3/database/plans`)
-  so consumers can snap `plan_storage_gib` without a schema change.
+  so consumers can snap `plan_storage_gib` without a schema change (#164)
 
-Fix(es):
+Fixes:
 
-- `AWS`: skip the new RDS `UnusedBox` products (no instance family, vCPU, or memory).
+- `AWS`: skip the new RDS `UnusedBox` products (no instance family, vCPU, or memory) (#162)
 
 ## v0.10.1 (October 20, 2026)
 
-New feature(s):
-
-- `Hetzner`: use the server type `category` as server family.
-
-New benchmark(s):
+New benchmarks:
 
 - stress-ng stressor results (`stress_ng:<method>`) from the
-  `stressng_benchmarks` inspector task. 
+  `stressng_benchmarks` inspector task (#152)
 
-Fix(es):
+Improvements:
+
+- `Hetzner`: use the server type `category` as server family (#145)
+
+Fixes:
 
 - `Hetzner`: use `/v1/locations` instead of deprecated `/v1/datacenters`, with
   the location name as region id (former datacenter region ids kept in
-  `aliases`).
-- `Hetzner`: mark deprecated CCX Gen1 plans (`CCX11`–`CCX51`) as Intel.
+  `aliases`) (#145)
+- `Hetzner`: mark deprecated CCX Gen1 plans (`CCX11`–`CCX51`) as Intel (#145)
 - Populate `Server.api_reference_object` with Pulumi/Terraform provisioning
   args for `AWS`, `Azure`, `GCP`, `AliCloud`, `UpCloud`, `Vultr`, and `Hetzner`
   (`OVH` left `NULL` — `flavor_id` is region-specific).
 - Standardize `RTX PRO 6000` naming and family (`Blackwell`), and set 
   `RTX 6000` family by memory (`Ada Lovelace` or `Turing`).
-- Set missing `accelerator_type` of spot-only `ACTIVE` `AWS` GPU servers.
+- Set missing `accelerator_type` of spot-only `ACTIVE` `AWS` GPU servers (#149)
 
-## v0.10.0 (October 08, 2026)
+## v0.10.0 (October 8, 2026)
 
-‼ Breaking changes:
+Breaking changes:
 
 - Rename the `gpu_*` columns of `Server` to `accelerator_*`, as they also cover
   other accelerator types such as TPUs: `accelerator_count`,
   `accelerator_memory_min`, `accelerator_memory_total`,
   `accelerator_manufacturer`, `accelerator_family`, `accelerator_model`, and
-  `accelerators`. The `Gpu` JSON model is renamed to `Accelerator`.
+  `accelerators`. The `Gpu` JSON model is renamed to `Accelerator` (#146)
+- `BenchmarkScore.observed_at` is now the crawl timestamp (like in other
+  tables). The end of the benchmark run is recorded in `environment.measured_at` (#146)
 
-New feature(s):
+New features:
 
 - Add `accelerator_type` column (`AcceleratorType` enum: `GPU` or `TPU`) to
   `Server` for the type of the primary accelerator. `GCP` TPU machine types are
@@ -410,15 +421,27 @@ New feature(s):
   `nvidia-smi`) as `GPU`.
 - Add optional `compatible_storage_ids` JSON column to `Server` and `Database`
   listing the `storage_id`s (or `database_storage_id`s) that can be attached as
-  extra storage (not populated yet).
+  extra storage (not populated yet) (#146)
 - Add `environment_fields` JSON column to `Benchmark` documenting the keys
-  recorded in `BenchmarkScore.environment`, similar to `config_fields`.
+  recorded in `BenchmarkScore.environment`, similar to `config_fields` (#146)
 - Add optional `subcategory` column to `Benchmark` for grouping benchmarks
-  within a category, e.g. the nvbandwidth scopes or Passmark CPU / Memory tests.
+  within a category, e.g. the nvbandwidth scopes or Passmark CPU / Memory tests (#146)
 - Add optional `series` column to `Server` and `Database` for a sub-type within
-  the `family` (not populated yet).
+  the `family` (not populated yet) (#146)
 - Add optional `api_reference_object` JSON column to `Server` (not populated
-  yet), as already available for `Database`.
+  yet), as already available for `Database` (#146)
+
+Fixes:
+
+- Benchmark category changes: `redis:*` moved to `Database`, and `openssl` to
+  `Cryptography` (#146)
+- Store missing values of optional JSON columns as `NULL` instead of the JSON
+  `null` literal (existing records are kept as is) (#146)
+- Skip the `nvidia_smi` and `nvbandwidth` inspector tasks on TPU machines (#146)
+
+Maintenance:
+
+- Inventory storages before servers and database storages before databases (#146)
 
 Database migrations:
 
@@ -433,116 +456,118 @@ Database migrations:
 - Convert the `cpu_flags`, `cpus`, `accelerators` and `storages` columns of the
   `server` table from `JSON` to `JSONB` (PostgreSQL).
 
-Fix(es):
+## v0.9.5 (October 8, 2026)
 
-- `BenchmarkScore.observed_at` is now the crawl timestamp (like in other
-  tables). The end of the benchmark run is recorded in `environment.measured_at`.
-- Benchmark category changes: `redis:*` moved to `Database`, and `openssl` to
-  `Cryptography`.
-- Store missing values of optional JSON columns as `NULL` instead of the JSON
-  `null` literal (existing records are kept as is).
-- Skip the `nvidia_smi` and `nvbandwidth` inspector tasks on TPU machines.
+New features:
 
-Maintenance update:
+- Add inspector task block reasons for databases (#148)
 
-- Inventory storages before servers and database storages before databases.
+## v0.9.4 (October 7, 2026)
 
-## v0.9.5 (October 08, 2026)
-
-New feature(s):
-
-- Add inspector task block reasons for databases.
-
-## v0.9.4 (October 07, 2026)
-
-Fix(es):
+Breaking changes:
 
 - `UpCloud`: inventory flexible `rdb.*` Developer / Standard / High Memory
   PostgreSQL plans from `/database/plans`. Replace managed DB storage id
   `additional-disk` with `standard` (Developer plans and legacy additional disk)
-  and `maxiops` (Standard / High Memory plans), matching block-storage storage ids.
+  and `maxiops` (Standard / High Memory plans), matching block-storage storage ids (#144)
+
+Fixes:
+
 - `OVH`: skip server offers without a public catalog price and deduplicate
   repeated flavor/region offers. Skip regions without instances or managed
   databases (e.g. `RBX-ARCHIVE`), list IPv4 prices only in compute regions and
-  block storage prices only where the volume type is offered.
+  block storage prices only where the volume type is offered (#144)
 
-## v0.9.3 (October 02, 2026)
+## v0.9.3 (October 2, 2026)
 
-New benchmark(s):
+Breaking changes:
+
+- Remove `StorageType.NETWORK`. Map former network-attached block storage to
+  media/performance classes (`HDD` / `SSD` / `NVME_SSD`) instead.
+
+New benchmarks:
 
 - nvbandwidth
 
-New feature(s):
+New features:
 
-- Port inspector task ruleset from `sc-inspector`.
+- Port inspector task ruleset from `sc-inspector` (#143)
+- Implement database inventories for `OVH`, `UpCloud` and `Vultr` (#122)
 
-Maintenance update:
+Improvements:
 
-- Implement database inventories for `OVH`, `UpCloud` and `Vultr`.
-- Remove `StorageType.NETWORK`. Map former network-attached block storage to
-  media/performance classes (`HDD` / `SSD` / `NVME_SSD`) instead.
 - `GCP`: warehouse Hyperdisk types into `storage` (capacity prices) and set
-  max IOPS/throughput for Persistent Disk and Hyperdisk from docs.
+  max IOPS/throughput for Persistent Disk and Hyperdisk from docs (#141)
 
-Fix(es):
+Fixes:
 
 - `GCP`: fix Compute Engine prices and GPU/TPU naming against Billing Catalog SKUs.
   On-demand and spot prices now cover `z4d`, `ct5l`, `ct5lp`, `ct5p`, `ct6e`, and `tpu7x`,
   plus specialized Core/Ram families, GPU slice SKUs, GBy.h memory units, and bundled
-  Local SSD GiB-month rates. TPU models use `v3` / `v5e` / `v5p` / `v6e` / `v7x`.
-- Keep vendor API storage when the inspector has no disk sample (e.g. GCP `z4d`).
+  Local SSD GiB-month rates. TPU models use `v3` / `v5e` / `v5p` / `v6e` / `v7x` (#140)
+- Keep vendor API storage when the inspector has no disk sample (e.g. GCP `z4d`) (#140)
 - `AWS`: fix parsed EBS max IOPS, throughput, and size.
-- `Azure`: take PostgreSQL Flexible Server SKUs from retail prices.
+- `Azure`: take PostgreSQL Flexible Server SKUs from retail prices (#138)
 
-Maintenance update:
+Maintenance:
 
 - Comment example API responses next to vendor requests, and move those
-  calls into helper functions.
-- Merge benchmark unit tests into `tests/test_benchmarks.py`.
+  calls into helper functions (#135)
+- Merge benchmark unit tests into `tests/test_benchmarks.py` (#137)
 
 ## v0.9.2 (August 17, 2026)
 
-New feature(s):
+New features:
 
 - Extend `Status` with `PLANNED_FOR_RETIREMENT` and `RETIRED` for Server and
-  Database (model validators reject these on other tables).
-- Map vendor inventory onto those statuses from confirmed APIs and docs.
- 
+  Database (model validators reject these on other tables) (#121)
+- Map vendor inventory onto those statuses from confirmed APIs and docs (#121)
+
 Database migrations:
 
 - Add `PLANNED_FOR_RETIREMENT` and `RETIRED` to the `status` enum (PostgreSQL).
 
 ## v0.9.1 (August 14, 2026)
 
-‼ Breaking changes:
+Breaking changes:
 
 - `benchmark_score` responses expose `environment` as an object;
-  `kernel_version` / `database_engine_version` are no longer top-level fields.
+  `kernel_version` / `database_engine_version` are no longer top-level fields (#120)
 - Reshape `pgbench:heavy_read_only` ingest: `concurrency` is now an integer
   (one raw score per profile point). Old string configs `"single"` / `"peak"`
   move to config-less `pgbench:heavy_read_only:single` and
-  `pgbench:heavy_read_only:peak`.
+  `pgbench:heavy_read_only:peak` (#120)
 
-New:
+New features:
 
 - pgbench scores record `latency_avg_ms` (plus `peak_concurrency` on the peak
-  row) in `environment`.
+  row) in `environment` (#120)
 
 ## v0.9.0 (August 10, 2026)
 
-‼ Breaking changes:
+Breaking changes:
 
 - Reshape `benchmark_score`: add `resource_type` discriminator and `resource_id`
   (replaces `server_id`); replace `kernel_version` with an extensible
-  `environment` JSON column (e.g. `kernel_version`, `database_engine_version`).
-
-Maintenance update:
-
+  `environment` JSON column (e.g. `kernel_version`, `database_engine_version`) (#119)
 - Drop empty `database_benchmark_score`; database scores use `benchmark_score`
-  with `resource_type=DATABASE`.
+  with `resource_type=DATABASE` (#119)
+
+New features:
+
+- Ingest `pgbench` scores for database instances too (#119)
+
+Fixes:
+
+- Fix OVH charges for stopped servers (#117)
+- Note that billing of stopped OVH servers depends on the location (#117)
+- Explicitly exclude Azure outdated server prices before most recent record takes precedence (#117)
+- Remove bogus CPU cache amount for ARM servers with the hypervisor reporting zero amount (#117)
+
+Maintenance:
+
 - Keep `server_id` / `database_id` query and insert keys via hybrid properties 
-  and input-dict translation.
-- Ingest `pgbench` scores for database instances too.
+  and input-dict translation (#119)
 
 Database migrations:
 
@@ -551,31 +576,42 @@ Database migrations:
   `environment` JSON column. Existing rows are server scores.
 - Drop the `database_benchmark_score` table.
 
-Fix(es):
-
-- Fix OVH charges for stopped servers.
-- Note that billing of stopped OVH servers depends on the location.
-- Explicitly exclude Azure outdated server prices before most recent record takes precedence.
-- Remove bogus CPU cache amount for ARM servers with the hypervisor reporting zero amount.
-
 ## v0.8.5 (July 31, 2026)
 
-New benchmark(s):
-
-- pgbench
-
-Maintenance update:
+Breaking changes:
 
 - Refactor the `Database` table: replace `ha_supported` with ordered JSON lists
   `ha` (`DatabaseHaLevel`) and `ha_strategy` (`DatabaseHaStrategy`), rename
   `storage_autoscaling` to `storage_extra_autosize`, drop `support_level`, and add
   capability fields (`wire_protocol`, storage bounds, monitoring,
-  `autotuning_advice` / `autotuning_apply`, and `security_features`).
-- Add optional `api_reference_object` (JSON) to `Database`: named API args identifying the
-  database instance when known.
+  `autotuning_advice` / `autotuning_apply`, and `security_features`) (#111)
 - Include `ha` and `ha_strategy` (scalar enums) in `database_price` primary keys so
   HA deployments can carry distinct prices (e.g. AWS Multi-AZ, Azure 2x HA compute,
   GCP Regional meters). Catalog `database.ha` / `ha_strategy` remain ordered JSON lists.
+
+New benchmarks:
+
+- pgbench
+
+New features:
+
+- Add optional `api_reference_object` (JSON) to `Database`: named API args identifying the
+  database instance when known.
+
+Fixes:
+
+- Correct and fill `AWS`, `Azure`, and `GCP` PostgreSQL DBaaS inventory fields (HA levels
+  and strategies, storage bounds, monitoring, backups, SLA, and related capabilities).
+- Keep non-orderable `AWS` RDS instance classes in the catalog as `INACTIVE` (prices still
+  crawled) (#111)
+- `AliCloud`: add API timeout and region mapping updates (#111)
+- GCP: removed the hardcoded `SERVER_FAMILIES` allowlist that gated newer
+  (missed) server pricing lookups. Families with genuinely no pricing SKUs yet
+  in the Billing Catalog (e.g. `A4X`, `M4N`, `X4`, TPU VM series as of 2026-08)
+  are now skipped gracefully (logged at DEBUG) instead of throwing exception (#113)
+- GCP: `cpu_architecture` was hardcoded to only recognize `t2a` as `ARM64`, defaulting
+  every other series (including the Arm-based Axion `c4a`/`n4a`) to `X86_64`. Now reads
+  the real `MachineType.architecture` API field instead (#112)
 
 Database migrations:
 
@@ -585,27 +621,12 @@ Database migrations:
   columns and `api_reference_object`.
 - Add `ha` and `ha_strategy` to the primary key of the `database_price` table.
 
-Fix(es):
-
-- Correct and fill `AWS`, `Azure`, and `GCP` PostgreSQL DBaaS inventory fields (HA levels
-  and strategies, storage bounds, monitoring, backups, SLA, and related capabilities).
-- Keep non-orderable `AWS` RDS instance classes in the catalog as `INACTIVE` (prices still
-  crawled).
-- `AliCloud`: add API timeout and region mapping updates.
-- GCP: removed the hardcoded `SERVER_FAMILIES` allowlist that gated newer
-  (missed) server pricing lookups. Families with genuinely no pricing SKUs yet
-  in the Billing Catalog (e.g. `A4X`, `M4N`, `X4`, TPU VM series as of 2026-08)
-  are now skipped gracefully (logged at DEBUG) instead of throwing exception.
-- GCP: `cpu_architecture` was hardcoded to only recognize `t2a` as `ARM64`, defaulting
-  every other series (including the Arm-based Axion `c4a`/`n4a`) to `X86_64`. Now reads
-  the real `MachineType.architecture` API field instead.
-
 ## v0.8.4 (July 28, 2026)
 
-New feature(s):
+New features:
 
-- Add PostgreSQL DBaaS support for `AWS`.
-- Add `database_benchmark_score` table for database benchmark results, mirroring `benchmark_score`.
+- Add PostgreSQL DBaaS support for `AWS` (#108)
+- Add `database_benchmark_score` table for database benchmark results, mirroring `benchmark_score` (#106)
 
 Database migrations:
 
@@ -613,107 +634,124 @@ Database migrations:
 
 ## v0.8.3 (July 15, 2026)
 
-New feature(s):
+Breaking changes:
+
+- Change the `static_web` benchmark measurement unit from kB to KiB (#102)
+
+New features:
 
 - Add PostgreSQL DBaaS catalog tables: `database`, `database_price`, `database_storage`, and
-  `database_storage_price`, with SCD mirrors and Alembic migration.
-- Add initial support for `inventory_databases`, `inventory_database_prices`, `inventory_database_storages`, and `inventory_database_storage_prices` methods to selected vendors (now just `Azure` and `GCP` implemented). Note that records collected through this beta release are not yet intended for production use and meant only for initial exploration.
+  `database_storage_price`, with SCD mirrors and Alembic migration (#104)
+- Add initial support for `inventory_databases`, `inventory_database_prices`, `inventory_database_storages`, and `inventory_database_storage_prices` methods to selected vendors (now just `Azure` and `GCP` implemented). Note that records collected through this beta release are not yet intended for production use and meant only for initial exploration (#104)
+
+Fixes:
+
+- Check region availability for `UpCloud` GPU and GPU spot instance prices before adding them (#101)
 
 Database migrations:
 
 - Add the `database`, `database_price`, `database_storage` and
   `database_storage_price` tables.
 
-Fix(es):
-
-- Check region availability for `UpCloud` GPU and GPU spot instance prices before adding them.
-- Change the `static_web` benchmark measurement unit from kB to KiB.
-
 ## v0.8.2 (June 30, 2026)
 
-Maintenance update:
+Breaking changes:
 
-- Add `impact_formula` field to the `CompoundSource` of the `Benchmark.source` model: a human-friendly explanation of the formula used to calculate the impact of the benchmark components on the overall workload score.
-- Add `impact` field to the `ScoreComponent` of the `BenchmarkScore.score_breakdown` model: how much a benchmark component raised or lowered the overall workload score.
-- Drop redundant `benchmark_id` and `config_filter` fields from the `ScoreComponent` of the `BenchmarkScore.score_breakdown` model, as can be derived from the `Benchmark.source` model.
-- Round raw, normalized, and impact scores.
+- Drop redundant `benchmark_id` and `config_filter` fields from the `ScoreComponent` of the `BenchmarkScore.score_breakdown` model, as can be derived from the `Benchmark.source` model (#98)
+
+Improvements:
+
+- Round raw, normalized, and impact scores (#98)
+
+Maintenance:
+
+- Add `impact_formula` field to the `CompoundSource` of the `Benchmark.source` model: a human-friendly explanation of the formula used to calculate the impact of the benchmark components on the overall workload score (#98)
+- Add `impact` field to the `ScoreComponent` of the `BenchmarkScore.score_breakdown` model: how much a benchmark component raised or lowered the overall workload score (#98)
 
 ## v0.8.1 (June 29, 2026)
+
+Fixes:
+
+- Make the `description` field in the `Server` table non-nullable (#96)
 
 Database migrations:
 
 - Make the `description` column of the `server` table non-nullable.
 
-Fix(es):
-
-- Make the `description` field in the `Server` table non-nullable.
-
 ## v0.8.0 (June 29, 2026)
 
-New feature(s):
+New features:
 
 - Add `source` JSON column to `Benchmark` table: discriminated provenance
   descriptor (`measured`, `extrapolated`, or `compound`) describing how each
   benchmark score is produced, including component recipes and
   aggregation/normalization methods for workload profiles.
 - Add `note` column to `Benchmark` table for optional interpretation caveats
-  (warning/info badges), e.g. scaling limits on high-vCPU instances.
+  (warning/info badges), e.g. scaling limits on high-vCPU instances (#92)
 - Add `score_breakdown` JSON column to `BenchmarkScore` table: per-server
   structured derivation of composite workload profile scores (component raw
-  values, fleet medians, normalized ratios, weights, and coverage).
+  values, fleet medians, normalized ratios, weights, and coverage) (#92)
 - Add declarative per-component missing-data policies (`ignore`, `penalize`,
   `require`) on workload profile definitions, with `penalty` floor for penalized
   components; apply `require`/`penalize` rules to LLM inference workload
-  entries.
+  entries (#92)
+
+Fixes:
+
+- Update normalization of benchmark scores for the workload profiles (v2) to use
+  median ratios instead of min-max scaling (#92)
+- Update the weighted average computation of workload profile (v2) scores to use
+  geometric mean instead of arithmetic mean (#92)
+- Remove benchmark components that don't scale well on 32+ vCPUs from workload
+  profile (v2) scores: `geekbench`, `passmark:database_operations`,
+  `passmark:memory_latency` (#92)
+- Remove computer vision and memory latency benchmarks from the mixed inference
+  workload to provide an LLM-focused, much more useful and fairer score (#92)
+- Move static web scaling caveat from benchmark descriptions into the `note` field (#92)
+- Populate and correct `description` fields in the `Server` table for `Vultr`
+  and `OVH` servers.
 
 Database migrations:
 
 - Add the `source` and `note` columns to the `benchmark` table, and the
   `score_breakdown` column to the `benchmark_score` table.
 
-Fix(es):
-
-- Update normalization of benchmark scores for the workload profiles (v2) to use
-  median ratios instead of min-max scaling.
-- Update the weighted average computation of workload profile (v2) scores to use
-  geometric mean instead of arithmetic mean.
-- Remove benchmark components that don't scale well on 32+ vCPUs from workload
-  profile (v2) scores: `geekbench`, `passmark:database_operations`,
-  `passmark:memory_latency`.
-- Remove computer vision and memory latency benchmarks from the mixed inference
-  workload to provide an LLM-focused, much more useful and fairer score.
-- Move static web scaling caveat from benchmark descriptions into the `note` field.
-- Populate and correct `description` fields in the `Server` table for `Vultr`
-  and `OVH` servers.
-
 ## v0.7.0 (June 22, 2026)
 
-New vendor(s):
+New vendors:
 
-- Vultr
+- Vultr (#85)
 
-New feature(s):
+New features:
 
-- Add `ServerDescription` table and ingest generated descriptions from `sc-navigator-descriptions` during server inventory.
+- Add `ServerDescription` table and ingest generated descriptions from `sc-navigator-descriptions` during server inventory (#91)
+
+Fixes:
+
+- Implement `average_time_to_start` data harvesting for the `Server` table (#88)
+- Fix NULL/0 handling for `gpu_memory_min` and `gpu_memory_total` in vendor scripts (#88)
 
 Database migrations:
 
 - Add the `server_description` table.
 
-Fix(es):
-
-- Implement `average_time_to_start` data harvesting for the `Server` table.
-- Fix NULL/0 handling for `gpu_memory_min` and `gpu_memory_total` in vendor scripts.
-
 ## v0.6.0 (June 3, 2026)
 
-New feature(s):
+Breaking changes:
 
-- Add `metadata` command to read and write database metadata.
-- Add `membench` benchmark scores with `scope: RAM` config for the first working set size per operation that exceeds total CPU cache (L3, else L2, else L1d).
+- Rename `network_speed` column to `network_speed_baseline` in `Server` table.
+
+New features:
+
+- Add `metadata` command to read and write database metadata (#79)
+- Add `membench` benchmark scores with `scope: RAM` config for the first working set size per operation that exceeds total CPU cache (L3, else L2, else L1d) (#80)
 - Add `stopped_server_charged`, `billing_increment_seconds`,  `minimum_billing_seconds` and `billing_comment` columns to `Vendor` table, and
-fill up these columns with proper info.
+fill up these columns with proper info (#81)
 - Add `ecpus`, `scalability`, `hw_virt`, `memory_amount_actual`, `network_speed_max`, `network_storage_speed_baseline`, `network_storage_speed_max`, `average_time_to_start` columns to `Server` table, and fill up these columns with proper info (best effort for network speed related fields).
+
+Fixes:
+
+- Add missing GPU-related data to UpCloud GPU family server instances (#82)
 
 Database migrations:
 
@@ -725,37 +763,47 @@ Database migrations:
   `server` table, and rename its `network_speed` column to
   `network_speed_baseline`.
 
-Fix(es):
+## v0.5.1 (April 22, 2026)
 
-- Add missing GPU-related data to UpCloud GPU family server instances.
-- Rename `network_speed` column to `network_speed_baseline` in `Server` table.
-
-## v0.5.1 (Apr 22, 2026)
-
-New feature(s):
+New features:
 
 - Add workload profile scores: precomputed composite `BenchmarkScore` rows that combine multiple raw benchmark results
   into a single normalised score per server for five predefined workload profiles (`web`, `compute`, `cache`, `ml`,
-  `cicd`), each using a weighted mix of benchmark components.
+  `cicd`), each using a weighted mix of benchmark components (#71)
 - Add `category` field to `Benchmark` table and fill it for existing benchmarks with appropriate categories.
+
+Fixes:
+
+- Add Python 3.14 support by unpinning the `pydantic` dependency and replacing `pydantic.ImportString` with a standard
+  Python alternative in table definitions (#68)
+- Add Sentry error tracking support to region and zone inventories (#70)
+- Fix `Alibaba Cloud` storage price ingestion by converting hourly-rated prices to monthly (#72)
+- Fix `Azure` storage price unit conversions to correctly produce $/GB/month values for all supported unit types, and
+  extend the storage meter mapping to cover all P1-P80, E1-E80, and S4-S80 disk sizes across LRS and ZRS redundancy
+  tiers.
+- Update `min_size`, `max_size`, and `max_throughput` calculations in vendor modules and column descriptions in the 
+  `Storage` table to reflect units in GB and MB/s (#73)
 
 Database migrations:
 
 - Add the `category` column to the `benchmark` table.
 
-Fix(es):
+## v0.5.0 (March 23, 2026)
 
-- Add Python 3.14 support by unpinning the `pydantic` dependency and replacing `pydantic.ImportString` with a standard
-  Python alternative in table definitions.
-- Add Sentry error tracking support to region and zone inventories.
-- Fix `Alibaba Cloud` storage price ingestion by converting hourly-rated prices to monthly.
-- Fix `Azure` storage price unit conversions to correctly produce $/GB/month values for all supported unit types, and
-  extend the storage meter mapping to cover all P1-P80, E1-E80, and S4-S80 disk sizes across LRS and ZRS redundancy
-  tiers.
-- Update `min_size`, `max_size`, and `max_throughput` calculations in vendor modules and column descriptions in the 
-  `Storage` table to reflect units in GB and MB/s.
+Breaking changes:
 
-## v0.5.0 (Mar 23, 2026)
+- Refactor the `benchmark_score` table by adding `framework_version` and `kernel_version` columns, and updating the
+  `config_fields`, `config` columns, and benchmark data digest accordingly. Data migration from
+  `config.framework_version` to the `framework_version` column is implemented for both PostgreSQL and SQLite, but in
+  SQLite the `framework_version` field is not removed from the config JSON (#65)
+- Refactor `threads` config field to `cores` (`single/multi`) in `compression_text` benchmark scores.
+
+Fixes:
+
+- Phase out old Benchmark records by marking as INACTIVE (#61)
+- Use `lsblk` storage data for `GCP` servers, with `lshw` as a fallback (#63)
+- Extend `OVH` storage info parsing with NVMe devices from API data (#63)
+- Refactor `cores` config field to `single/multi` in `geekbench` benchmark scores (#64)
 
 Database migrations:
 
@@ -763,26 +811,25 @@ Database migrations:
   `benchmark_score` table, and move `framework_version` from `config` to the new
   column.
 
-Fix(es):
+## v0.4.0 (March 14, 2026)
 
-- Phase out old Benchmark records by marking as INACTIVE.
-- Use `lsblk` storage data for `GCP` servers, with `lshw` as a fallback.
-- Extend `OVH` storage info parsing with NVMe devices from API data.
-- Refactor `threads` config field to `cores` (`single/multi`) in `compression_text` benchmark scores.
-- Refactor `cores` config field to `single/multi` in `geekbench` benchmark scores.
+Breaking changes:
 
-!!! Breaking changes:
+- `cpu_l1_cache` removed; replaced by `cpu_l1d_cache` and `cpu_l1i_cache` (per-core KiB) (#60)
+- `cpu_l2_cache` and `cpu_l3_cache` unit changed from total bytes to per-core KiB (#60)
 
-- Refactor the `benchmark_score` table by adding `framework_version` and `kernel_version` columns, and updating the
-  `config_fields`, `config` columns, and benchmark data digest accordingly. Data migration from
-  `config.framework_version` to the `framework_version` column is implemented for both PostgreSQL and SQLite, but in
-  SQLite the `framework_version` field is not removed from the config JSON.
+New benchmarks:
 
-## v0.4.0 (Mar 14, 2026)
+- membench (#59)
 
-New benchmark(s):
+Fixes:
 
-- membench
+- Refactor CPU cache columns: split the old `cpu_l1_cache` (total bytes) into separate per-core KiB columns
+  `cpu_l1d_cache` and `cpu_l1i_cache`; convert `cpu_l2_cache` and `cpu_l3_cache` from total bytes to per-core KiB;
+  add `cpu_l1d_cache_total`, `cpu_l1i_cache_total`, `cpu_l2_cache_total`, and `cpu_l3_cache_total` columns storing
+  the total cache size in KiB across all cores (#60)
+- Use `lstopo` output as the primary source for L1/L2/L3 CPU cache sizes, falling back to `lscpu` only when no
+  `lstopo` data is available (#60)
 
 Database migrations:
 
@@ -791,66 +838,64 @@ Database migrations:
   `cpu_l1i_cache_total`, `cpu_l2_cache_total` and `cpu_l3_cache_total` columns,
   and convert the existing values to KiB.
 
-Fix(es):
+## v0.3.6 (February 26, 2026)
 
-- Refactor CPU cache columns: split the old `cpu_l1_cache` (total bytes) into separate per-core KiB columns
-  `cpu_l1d_cache` and `cpu_l1i_cache`; convert `cpu_l2_cache` and `cpu_l3_cache` from total bytes to per-core KiB;
-  add `cpu_l1d_cache_total`, `cpu_l1i_cache_total`, `cpu_l2_cache_total`, and `cpu_l3_cache_total` columns storing
-  the total cache size in KiB across all cores.
-- Use `lstopo` output as the primary source for L1/L2/L3 CPU cache sizes, falling back to `lscpu` only when no
-  `lstopo` data is available.
+New features:
 
-‼ Breaking changes:
+- Add `__version__` and `__version_info__` variables to the package (#58)
 
-- `cpu_l1_cache` removed; replaced by `cpu_l1d_cache` and `cpu_l1i_cache` (per-core KiB).
-- `cpu_l2_cache` and `cpu_l3_cache` unit changed from total bytes to per-core KiB.
+## v0.3.5 (February 26, 2026)
 
-## v0.3.6 (Feb 26, 2026)
+Breaking changes:
 
-New feature(s):
+- Minimum required Python version upgraded from 3.9 to 3.11 (#53)
 
-- Add `__version__` and `__version_info__` variables to the package.
+New features:
 
-## v0.3.5 (Feb 26, 2026)
+- Record the monthly cap for ondemand prices (#49)
 
-Fix(es):
+Fixes:
 
 - Add support for Azure Denmark East region (Copenhagen).
-- Fix SCD table schema generation in CLI `create` command.
-- Replace deprecated `datetime.utcnow()` calls with `datetime.now(UTC)`.
+- Fix SCD table schema generation in CLI `create` command (#51)
+- Replace deprecated `datetime.utcnow()` calls with `datetime.now(UTC)` (#52)
 - Add field deserializers and reconstructors to `cpus`, `gpus`, `storages`, and `price_tiered` columns to prevent
   Pydantic serialization
-  warnings and to preserve the original data types when loading from the database.
-- Fix and extend test cases for field serializers and OVH vendor module.
-- Add Provisioned IOPS (io1, io2) storage types and update gp3 volume limits (IOPS, throughput, size) for AWS.
-- Fix `DynamicDocstrings` griffe extension to accept the new `agent` keyword argument introduced in griffe 0.49.0.
-- Pin `mkdocs<2.0` as MkDocs 2.0 is incompatible with Material for MkDocs.
-- Fix `mkdocs` build warnings and version incompatibilities.
+  warnings and to preserve the original data types when loading from the database (#56)
+- Fix and extend test cases for field serializers and OVH vendor module (#52)
+- Add Provisioned IOPS (io1, io2) storage types and update gp3 volume limits (IOPS, throughput, size) for AWS (#53)
+- Fix `DynamicDocstrings` griffe extension to accept the new `agent` keyword argument introduced in griffe 0.49.0 (#56)
+- Pin `mkdocs<2.0` as MkDocs 2.0 is incompatible with Material for MkDocs (#56)
+- Fix `mkdocs` build warnings and version incompatibilities (#56)
 
-New feature(s):
+## v0.3.4 (February 5, 2026)
 
-- Record the monthly cap for ondemand prices.
+Breaking changes:
 
-‼ Breaking changes:
+- Convert all prices to float and round to 4 digits (#47)
+- Change gpu_count field type from integer to float for fractional GPU support (#48)
 
-- Minimum required Python version upgraded from 3.9 to 3.11.
+New features:
 
-## v0.3.4 (Feb 05, 2026)
-
-Fix(es):
-
-- Add storage infos from lshw outputs to GCP servers.
-- Check region availability for Alibaba Cloud servers before adding their prices.
-- Determine CPU allocation type for Alibaba Cloud servers.
-- Preserve vendor API data by default, only overriding when necessary for known API data issues.
-- Verify Alibaba Cloud instance type retirement status.
-- Prevent duplicate records from being inserted into the database.
-
-New feature(s):
-
-- CLI tool to dump database tables to JSON files.
-- Implement Alibaba Cloud's spot instance price sampling.
+- CLI tool to dump database tables to JSON files (#43)
+- Implement Alibaba Cloud's spot instance price sampling (#46)
 - Support for fractional GPU counts in server instances with partial GPU allocation.
+
+Fixes:
+
+- Add storage infos from lshw outputs to GCP servers (#39)
+- Check region availability for Alibaba Cloud servers before adding their prices (#41)
+- Determine CPU allocation type for Alibaba Cloud servers.
+- Preserve vendor API data by default, only overriding when necessary for known API data issues (#45)
+- Verify Alibaba Cloud instance type retirement status (#47)
+- Prevent duplicate records from being inserted into the database (#48)
+
+Maintenance:
+
+- Delay method validation to avoid CLI startup slowdown (#44)
+- Avoid name conflict in vendor modules via private modules.
+- Remove foreign key constraints from SCD table definitions (#48)
+- Reset Alembic revision history and rewrite initial migration script (#48)
 
 Database migrations:
 
@@ -858,57 +903,48 @@ Database migrations:
   creates all tables.
 - Change the `gpu_count` column of the `server` table from integer to float.
 
-Housekeeping:
+## v0.3.3 (January 2, 2026)
 
-- Delay method validation to avoid CLI startup slowdown.
-- Avoid name conflict in vendor modules via private modules.
-- Convert all prices to float and round to 4 digits.
-- Change gpu_count field type from integer to float for fractional GPU support.
-- Remove foreign key constraints from SCD table definitions.
-- Reset Alembic revision history and rewrite initial migration script.
+New vendors:
 
-## v0.3.3 (Jan 02, 2026)
+- Alibaba Cloud (#37)
 
-New vendor(s):
+Fixes:
 
-- Alibaba Cloud
+- Don't include instruction cache in L1 cache size (#38)
+- Manufacturer of Ampere Altra (#37)
 
-Fix(es):
+## v0.3.2 (December 4, 2025)
 
-- Don't include instruction cache in L1 cache size.
-- Manufacturer of Ampere Altra.
+New vendors:
 
-## v0.3.2 (Dec 04, 2025)
+- UpCloud (#33)
+- OVHcloud (#36)
 
-New vendor(s):
-
-- UpCloud
-- OVHcloud
-
-New benchmark(s):
+New benchmarks:
 
 - PassMark
 - LLM inference speed
 
-Fix(es):
+Fixes:
 
 - Minor region and server detail overrides.
 
-## v0.3.1 (Oct 25, 2024)
+## v0.3.1 (October 25, 2024)
 
-New benchmark(s):
+New benchmarks:
 
 - Static HTTP server
 - Redis
 - stress-ng's div16 run on all vCPUs
 
-New feature(s):
+New features:
 
 - Optional list of tables to be synced in the CLI tool.
 - Standardized CPU and GPU manufacturer, family, and model name.
 - Optional description for Disks.
 
-Fix(es):
+Fixes:
 
 - Better support for long-running DB syncs.
 - Exlude dummy "2 Ghz" CPU speed reported by GCP.
@@ -918,77 +954,77 @@ Fix(es):
 - Update from Azure's deprecated API endpoint, fix ingesting NVMe drives.
 - Better support for Azure API rate limits.
 
-## v0.3.0 (Aug 20, 2024)
+## v0.3.0 (August 20, 2024)
 
-New vendor(s):
+Breaking changes:
 
-- Microsoft Azure
+- Complex queries with joins relying on the foreign keys of the table
+  definitions are now using the right references. This might result in
+  different (but correct) results than before (#25)
 
-New feature(s):
+New vendors:
+
+- Microsoft Azure (#25)
+
+New features:
 
 - Support for new `hcloud` CX server types.
 - Support for new `hcloud` region (Singapore).
 - Improved caching.
 
-Fix(es):
+Fixes:
 
-- Join references pointing to the right tables.
+- Join references pointing to the right tables (#25)
 - Count CPU cores in all physical CPUs.
-- Improve the standardization and cleanup of the CPU manufacturer, family, and model.
-- Extract speed from CPU description when available instead of unreliable `dmidecode` data.
-- Update included outbound network extractor at `hcloud` due to API change.
+- Improve the standardization and cleanup of the CPU manufacturer, family, and model (#24)
+- Extract speed from CPU description when available instead of unreliable `dmidecode` data (#24)
+- Update included outbound network extractor at `hcloud` due to API change (#24)
 - Check if a server is available in a `gcp` zone even though a related price is known.
-- Silence `SAWarning` on multiple relationships using overlapping compound foreign keys.
+- Silence `SAWarning` on multiple relationships using overlapping compound foreign keys (#25)
 - Fix manually collected geolocation of 3 `gcp` regions.
 - Fix spelling issues in benchmark and table column descriptions.
 
-‼ Breaking changes:
-
-- Complex queries with joins relying on the foreign keys of the table
-  definitions are now using the right references. This might result in
-  different (but correct) results than before.
-
 ## v0.2.1 (June 4, 2024)
 
-Fix(es):
+Fixes:
 
-- Sort `dict` by its keys before passing as JSON to the database engine.
+- Sort `dict` by its keys before passing as JSON to the database engine (#23)
 
 ## v0.2.0 (June 4, 2024)
 
+Breaking changes:
+
+- Renamed Datacenter to Region in all tables and across the codebase (#22)
+
 Database migrations:
 
-- Name all constraints for easier management in the future.
+- Name all constraints for easier management in the future (#22)
 - Rename the `datacenter` table to `region`, and the `datacenter_id`
   column to `region_id` in the `zone`, `server_price`,
-  `storage_price`, `traffic_price` and `ipv4_price` tables.
-
-‼ Breaking changes:
-
-- Renamed Datacenter to Region in all tables and across the codebase.
+  `storage_price`, `traffic_price` and `ipv4_price` tables (#22)
 
 ## v0.1.4 (June 2, 2024)
 
-New feature(s):
+Breaking changes:
 
-- Documented `benchmark` workloads and actual `benchmark_score` records loaded from `sparecores-inspector-data`.
-- Enriched `server` details loaded from `sparecores-inspector-data`.
+- Renamed the `memory` column to `memory_amount` in the `server` table (#21)
+
+New features:
+
+- Documented `benchmark` workloads and actual `benchmark_score` records loaded from `sparecores-inspector-data` (#21)
+- Enriched `server` details loaded from `sparecores-inspector-data` (#21)
 
 Database migrations:
 
-- Add `benchmark` and `benchmark_score` tables.
-- Add 8 new columns to the `server` table.
-
-‼ Breaking changes:
-
-- Renamed the `memory` column to `memory_amount` in the `server` table.
+- Add `benchmark` and `benchmark_score` tables (#21)
+- Add 8 new columns to the `server` table (#21)
 
 ## v0.1.3 (May 7, 2024)
 
-New feature(s):
+New features:
 
-- Add `api_reference` and `display_name` to `Datacenter`, `Zone`, and `Server`.
-- Add latitude and longitude coordinates to `Datacenter`.
+- Add `api_reference` and `display_name` to `Datacenter`, `Zone`, and `Server` (#20)
+- Add latitude and longitude coordinates to `Datacenter` (#20)
 - Add `family` to `Server`.
 
 Database migrations:
@@ -999,43 +1035,43 @@ Database migrations:
 - Add the `lon` and `lat` columns to the `datacenter` table.
 - Add the `family` column to the `server` table.
 
-## v0.1.2 (Apr 24, 2024)
-
-New vendor(s):
-
-- Google Cloud Platform (GCP)
-
-New feature(s):
-
-- SVG logo for all supported vendors.
-
-Fix(es):
-
-- Amazon Web Services' missed outbound traffic prices
-- Hetzner Cloud's outbound traffic price per GB instead of TB
-- Hetzner Cloud's `datacenter_id` reference in the server prices table
-
-## v0.1.1 (Apr 12, 2024)
+## v0.1.2 (April 24, 2024)
 
 New vendors:
 
-- Hetzner Cloud
+- Google Cloud Platform (GCP) (#19)
+
+New features:
+
+- SVG logo for all supported vendors (#19)
+
+Fixes:
+
+- Amazon Web Services' missed outbound traffic prices (#19)
+- Hetzner Cloud's outbound traffic price per GB instead of TB (#19)
+- Hetzner Cloud's `datacenter_id` reference in the server prices table (#19)
+
+## v0.1.1 (April 12, 2024)
+
+New vendors:
+
+- Hetzner Cloud (#18)
 
 Infrastructure:
 
-- Use Alembic for database migrations.
+- Use Alembic for database migrations (#18)
 
 CLI tools:
 
-- Database migration helpers.
-- Moved CREATE TABLE generator subcommand under `schemas create`.
+- Database migration helpers (#18)
+- Moved CREATE TABLE generator subcommand under `schemas create` (#18)
 
 Database migrations:
 
 - Add `description` field to `Server`.
-- Update `Server.cpu_cores` to be optional.
+- Update `Server.cpu_cores` to be optional (#18)
 
-‼ Breaking changes:
+Breaking changes:
 
 As the database migration tool was just introduced, if you have
 been already using SC Crawler to initialize a database and
@@ -1046,7 +1082,7 @@ know that you are already on v0.1.0 via the below command:
 sc-crawler schemas stamp --revision 98894dffd37c
 ```
 
-## v0.1.0 (Apr 05, 2024)
+## v0.1.0 (April 5, 2024)
 
 Initial PyPI release of `sparecores-crawler`.
 
