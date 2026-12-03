@@ -28,6 +28,12 @@ New features:
   limit the throttled API calls, not all PostgreSQL versions are checked in
   all zones, so `engine_versions` may miss a version offered only in some
   zones.
+- `pull`: when `SENTRY_DSN` is set, each vendor pulled successfully in a full
+  run (all records) checks in to a `crawler-pull-<vendor_id>` Sentry Crons
+  monitor, created on its first check-in with a 3-hour interval and a 6-hour
+  margin. Sentry then reports vendors that had no successful full pull for 9
+  hours, which the crawl job does not show unless all vendors fail. A vendor
+  that never had a successful full pull has no monitor.
 
 Improvements:
 
@@ -37,6 +43,9 @@ Improvements:
 
 Fixes:
 
+- `pull`: a vendor failing on an empty database is counted as failed, so the
+  pull exits with an error when all vendors fail. Before, the failed vendor
+  could not be logged after the rollback, and the pull exited successfully.
 - `alicloud`: `compatible_storage_ids` lists the disk categories of the instance
   type itself, no longer those of every instance type in its zone (e.g. no ESSD
   for `n4`, which supports only standard SSDs and ultra disks). Instance types
