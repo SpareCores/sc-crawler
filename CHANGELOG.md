@@ -13,8 +13,18 @@ New features:
   limit the throttled API calls, not all PostgreSQL versions are checked in
   all zones, so `engine_versions` may miss a version offered only in some
   zones.
+- `pull`: when `SENTRY_DSN` is set, each vendor pulled successfully in a full
+  run (all records) checks in to a `crawler-pull-<vendor_id>` Sentry Crons
+  monitor, created on its first check-in with a 3-hour interval and a 6-hour
+  margin. Sentry then reports vendors that had no successful full pull for 9
+  hours, which the crawl job does not show unless all vendors fail. A vendor
+  that never had a successful full pull has no monitor.
 
 Fixes:
+
+- `pull`: a vendor failing on an empty database is counted as failed, so the
+  pull exits with an error when all vendors fail. Before, the failed vendor
+  could not be logged after the rollback, and the pull exited successfully.
 
 - `Azure`: the VM series are named as in the Microsoft docs, also for the sizes
   that did not follow the naming convention and had the SKU family of the API
