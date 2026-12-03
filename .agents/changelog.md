@@ -15,8 +15,8 @@ what changed in the tables, columns, records, CLI and Python API they depend on.
   next release; create the section if it is missing. When releasing, rename it to the
   release heading (see "Production and releases" in `AGENTS.md`).
 - Keep the entries of published releases as written, even where they predate these
-  rules: only rename their subsection headings and add missing PR numbers. Never
-  reword, merge or split them.
+  rules: only rename their subsection headings, move an entry unchanged to the right
+  subsection, and add missing PR numbers. Never reword, merge or split them.
 - A release heading is also its anchor on the docs site, which the
   [API changelog](https://docs.sparecores.com/api/news) (`sc-keeper`) links to, e.g.
   `#v0120-november-21-2026`. Don't change a published heading; if one must change,

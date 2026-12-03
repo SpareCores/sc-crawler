@@ -241,6 +241,11 @@ Database migrations:
 
 ## v0.10.3 (November 6, 2026)
 
+Breaking changes:
+
+- `nvbandwidth`: rename environment field `cuda_runtime_version` to
+  `cuda_version` (#166)
+
 New benchmarks:
 
 - `nvbandwidth:slot:local_copy`: per-GPU VRAM copy bandwidth (nvbandwidth v0.7+) (#166)
@@ -294,8 +299,6 @@ Fixes:
 - `nvbandwidth`: fix `p2p:duplex` score and `gpu_count` for v0.6+ stacked
   bidirectional matrices (#166)
 - `nvbandwidth`: skip aborted runs (with `error` in the output) (#166)
-- `nvbandwidth`: rename environment field `cuda_runtime_version` to
-  `cuda_version` (#166)
 - `AWS`: mark `t1` and `*-flex` (e.g. `r8i-flex`) instance types as burstable
   instead of dedicated CPU allocation (#168)
 - `Hetzner`: keep sold out server types (e.g. `cx23`–`cx53`) `ACTIVE`, only
@@ -407,6 +410,8 @@ Breaking changes:
   `accelerator_memory_min`, `accelerator_memory_total`,
   `accelerator_manufacturer`, `accelerator_family`, `accelerator_model`, and
   `accelerators`. The `Gpu` JSON model is renamed to `Accelerator` (#146)
+- `BenchmarkScore.observed_at` is now the crawl timestamp (like in other
+  tables). The end of the benchmark run is recorded in `environment.measured_at` (#146)
 
 New features:
 
@@ -428,8 +433,6 @@ New features:
 
 Fixes:
 
-- `BenchmarkScore.observed_at` is now the crawl timestamp (like in other
-  tables). The end of the benchmark run is recorded in `environment.measured_at` (#146)
 - Benchmark category changes: `redis:*` moved to `Database`, and `openssl` to
   `Cryptography` (#146)
 - Store missing values of optional JSON columns as `NULL` instead of the JSON
@@ -461,18 +464,26 @@ New features:
 
 ## v0.9.4 (October 7, 2026)
 
-Fixes:
+Breaking changes:
 
 - `UpCloud`: inventory flexible `rdb.*` Developer / Standard / High Memory
   PostgreSQL plans from `/database/plans`. Replace managed DB storage id
   `additional-disk` with `standard` (Developer plans and legacy additional disk)
   and `maxiops` (Standard / High Memory plans), matching block-storage storage ids (#144)
+
+Fixes:
+
 - `OVH`: skip server offers without a public catalog price and deduplicate
   repeated flavor/region offers. Skip regions without instances or managed
   databases (e.g. `RBX-ARCHIVE`), list IPv4 prices only in compute regions and
   block storage prices only where the volume type is offered (#144)
 
 ## v0.9.3 (October 2, 2026)
+
+Breaking changes:
+
+- Remove `StorageType.NETWORK`. Map former network-attached block storage to
+  media/performance classes (`HDD` / `SSD` / `NVME_SSD`) instead.
 
 New benchmarks:
 
@@ -481,6 +492,12 @@ New benchmarks:
 New features:
 
 - Port inspector task ruleset from `sc-inspector` (#143)
+- Implement database inventories for `OVH`, `UpCloud` and `Vultr` (#122)
+
+Improvements:
+
+- `GCP`: warehouse Hyperdisk types into `storage` (capacity prices) and set
+  max IOPS/throughput for Persistent Disk and Hyperdisk from docs (#141)
 
 Fixes:
 
@@ -494,11 +511,6 @@ Fixes:
 
 Maintenance:
 
-- Implement database inventories for `OVH`, `UpCloud` and `Vultr` (#122)
-- Remove `StorageType.NETWORK`. Map former network-attached block storage to
-  media/performance classes (`HDD` / `SSD` / `NVME_SSD`) instead.
-- `GCP`: warehouse Hyperdisk types into `storage` (capacity prices) and set
-  max IOPS/throughput for Persistent Disk and Hyperdisk from docs (#141)
 - Comment example API responses next to vendor requests, and move those
   calls into helper functions (#135)
 - Merge benchmark unit tests into `tests/test_benchmarks.py` (#137)
@@ -538,6 +550,12 @@ Breaking changes:
 - Reshape `benchmark_score`: add `resource_type` discriminator and `resource_id`
   (replaces `server_id`); replace `kernel_version` with an extensible
   `environment` JSON column (e.g. `kernel_version`, `database_engine_version`) (#119)
+- Drop empty `database_benchmark_score`; database scores use `benchmark_score`
+  with `resource_type=DATABASE` (#119)
+
+New features:
+
+- Ingest `pgbench` scores for database instances too (#119)
 
 Fixes:
 
@@ -548,11 +566,8 @@ Fixes:
 
 Maintenance:
 
-- Drop empty `database_benchmark_score`; database scores use `benchmark_score`
-  with `resource_type=DATABASE` (#119)
 - Keep `server_id` / `database_id` query and insert keys via hybrid properties 
   and input-dict translation (#119)
-- Ingest `pgbench` scores for database instances too (#119)
 
 Database migrations:
 
@@ -563,9 +578,25 @@ Database migrations:
 
 ## v0.8.5 (July 31, 2026)
 
+Breaking changes:
+
+- Refactor the `Database` table: replace `ha_supported` with ordered JSON lists
+  `ha` (`DatabaseHaLevel`) and `ha_strategy` (`DatabaseHaStrategy`), rename
+  `storage_autoscaling` to `storage_extra_autosize`, drop `support_level`, and add
+  capability fields (`wire_protocol`, storage bounds, monitoring,
+  `autotuning_advice` / `autotuning_apply`, and `security_features`) (#111)
+- Include `ha` and `ha_strategy` (scalar enums) in `database_price` primary keys so
+  HA deployments can carry distinct prices (e.g. AWS Multi-AZ, Azure 2x HA compute,
+  GCP Regional meters). Catalog `database.ha` / `ha_strategy` remain ordered JSON lists.
+
 New benchmarks:
 
 - pgbench
+
+New features:
+
+- Add optional `api_reference_object` (JSON) to `Database`: named API args identifying the
+  database instance when known.
 
 Fixes:
 
@@ -581,19 +612,6 @@ Fixes:
 - GCP: `cpu_architecture` was hardcoded to only recognize `t2a` as `ARM64`, defaulting
   every other series (including the Arm-based Axion `c4a`/`n4a`) to `X86_64`. Now reads
   the real `MachineType.architecture` API field instead (#112)
-
-Maintenance:
-
-- Refactor the `Database` table: replace `ha_supported` with ordered JSON lists
-  `ha` (`DatabaseHaLevel`) and `ha_strategy` (`DatabaseHaStrategy`), rename
-  `storage_autoscaling` to `storage_extra_autosize`, drop `support_level`, and add
-  capability fields (`wire_protocol`, storage bounds, monitoring,
-  `autotuning_advice` / `autotuning_apply`, and `security_features`) (#111)
-- Add optional `api_reference_object` (JSON) to `Database`: named API args identifying the
-  database instance when known.
-- Include `ha` and `ha_strategy` (scalar enums) in `database_price` primary keys so
-  HA deployments can carry distinct prices (e.g. AWS Multi-AZ, Azure 2x HA compute,
-  GCP Regional meters). Catalog `database.ha` / `ha_strategy` remain ordered JSON lists.
 
 Database migrations:
 
@@ -616,6 +634,10 @@ Database migrations:
 
 ## v0.8.3 (July 15, 2026)
 
+Breaking changes:
+
+- Change the `static_web` benchmark measurement unit from kB to KiB (#102)
+
 New features:
 
 - Add PostgreSQL DBaaS catalog tables: `database`, `database_price`, `database_storage`, and
@@ -625,7 +647,6 @@ New features:
 Fixes:
 
 - Check region availability for `UpCloud` GPU and GPU spot instance prices before adding them (#101)
-- Change the `static_web` benchmark measurement unit from kB to KiB (#102)
 
 Database migrations:
 
@@ -634,12 +655,18 @@ Database migrations:
 
 ## v0.8.2 (June 30, 2026)
 
+Breaking changes:
+
+- Drop redundant `benchmark_id` and `config_filter` fields from the `ScoreComponent` of the `BenchmarkScore.score_breakdown` model, as can be derived from the `Benchmark.source` model (#98)
+
+Improvements:
+
+- Round raw, normalized, and impact scores (#98)
+
 Maintenance:
 
 - Add `impact_formula` field to the `CompoundSource` of the `Benchmark.source` model: a human-friendly explanation of the formula used to calculate the impact of the benchmark components on the overall workload score (#98)
 - Add `impact` field to the `ScoreComponent` of the `BenchmarkScore.score_breakdown` model: how much a benchmark component raised or lowered the overall workload score (#98)
-- Drop redundant `benchmark_id` and `config_filter` fields from the `ScoreComponent` of the `BenchmarkScore.score_breakdown` model, as can be derived from the `Benchmark.source` model (#98)
-- Round raw, normalized, and impact scores (#98)
 
 ## v0.8.1 (June 29, 2026)
 
@@ -769,13 +796,13 @@ Breaking changes:
   `config_fields`, `config` columns, and benchmark data digest accordingly. Data migration from
   `config.framework_version` to the `framework_version` column is implemented for both PostgreSQL and SQLite, but in
   SQLite the `framework_version` field is not removed from the config JSON (#65)
+- Refactor `threads` config field to `cores` (`single/multi`) in `compression_text` benchmark scores.
 
 Fixes:
 
 - Phase out old Benchmark records by marking as INACTIVE (#61)
 - Use `lsblk` storage data for `GCP` servers, with `lshw` as a fallback (#63)
 - Extend `OVH` storage info parsing with NVMe devices from API data (#63)
-- Refactor `threads` config field to `cores` (`single/multi`) in `compression_text` benchmark scores.
 - Refactor `cores` config field to `single/multi` in `geekbench` benchmark scores (#64)
 
 Database migrations:
@@ -843,6 +870,11 @@ Fixes:
 
 ## v0.3.4 (February 5, 2026)
 
+Breaking changes:
+
+- Convert all prices to float and round to 4 digits (#47)
+- Change gpu_count field type from integer to float for fractional GPU support (#48)
+
 New features:
 
 - CLI tool to dump database tables to JSON files (#43)
@@ -862,8 +894,6 @@ Maintenance:
 
 - Delay method validation to avoid CLI startup slowdown (#44)
 - Avoid name conflict in vendor modules via private modules.
-- Convert all prices to float and round to 4 digits (#47)
-- Change gpu_count field type from integer to float for fractional GPU support (#48)
 - Remove foreign key constraints from SCD table definitions (#48)
 - Reset Alembic revision history and rewrite initial migration script (#48)
 
