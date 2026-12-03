@@ -124,11 +124,13 @@ entries:
     type: SPEC_MISMATCH
     field: network_gbps
     match: "i8ge\\.(48xlarge|metal-48xl)"
-    verdict: to_verify
-    note: "Docs network table says 180 Gigabit; ours (300) is from describe-instance-types."
-    by: claude (cursor)
+    ours: "300"
+    theirs: "180"
+    verdict: expected
+    note: "Docs network table says 180 Gigabit; ours (300) is from describe-instance-types. Checked on 2026-12-03: the API still says 300 Gigabit (2 network cards), the docs 180 Gigabit. We keep the API value, as for every AWS server."
+    by: claude (claude-code)
     evidence: audit-runs/2026-11-04.tar.xz
-    date: 2026-11-04
+    date: 2026-12-03
   - vendor: aws
     type: SPEC_MISMATCH
     field: network_gbps
