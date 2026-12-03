@@ -2939,10 +2939,9 @@ def inventory_databases(vendor):
                 "continuous_backups": (35 if is_enterprise_plus else 7),
                 "custom_config": meta["custom_config"],
                 "custom_extensions": meta["custom_extensions"],
-                # https://cloud.google.com/sql/docs/postgres/replication
-                # Shared-core tiers do not support read replicas.
-                # Up to 10 replicas per primary (cascading also allowed).
-                "max_read_replicas": (0 if tier_name in _PG_SHARED_TIERS else 10),
+                # https://docs.cloud.google.com/sql/docs/postgres/replication
+                # Up to 10 replicas per primary (cascading also allowed), also on shared-core tiers.
+                "max_read_replicas": 10,
                 # https://cloud.google.com/sql/docs/postgres/managed-connection-pooling
                 "connection_pool": True,
                 # https://cloud.google.com/sql/docs/postgres/monitor-instance

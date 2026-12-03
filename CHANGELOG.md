@@ -40,6 +40,9 @@ Fixes:
   latest run stayed active.
 - `gcp`: the shared-core `f1-micro` and `g1-small` servers are in the `n1`
   series, as in the Google docs (was `f1` and `g1`).
+- `gcp`: the shared-core `db-f1-micro` and `db-g1-small` databases support up
+  to 10 read replicas, like the other tiers (`Database.max_read_replicas`
+  column, was 0).
 
 ## v0.13.0 (December 1, 2026)
 

@@ -263,11 +263,11 @@ entries:
   - vendor: gcp
     type: FEATURE_MISMATCH
     field: max_read_replicas
-    verdict: to_verify
-    note: "Ours are 0 for the shared-core tiers (db-f1-micro, db-g1-small; _PG_SHARED_TIERS in _gcp.py); the replication docs state up to 10 replicas without a shared-core exception."
-    by: claude (cursor)
+    verdict: confirmed
+    note: "Ours are 0 for the shared-core tiers (db-f1-micro, db-g1-small; _PG_SHARED_TIERS in _gcp.py); the replication docs state up to 10 replicas without a shared-core exception. Checked on 2026-12-03: no page excludes shared-core, the replication page even mentions shared-core read replicas. Fixed on the resolve-vendor-audit-20261120 branch (10 for all tiers). Remove when stale."
+    by: claude (claude-code)
     evidence: audit-runs/2026-11-04.tar.xz
-    date: 2026-11-04
+    date: 2026-12-03
   - vendor: gcp
     type: NOT_AT_VENDOR
     match: "db-(n1-(standard|highmem)|memory-optimized-N)-\\d+"

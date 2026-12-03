@@ -2300,6 +2300,9 @@ def test_gcp_inventory_databases_ha_multi_zone_from_regional_billing():
         DatabaseHaLevel.NONE,
     ]
     assert by_id["db-f1-micro"]["sla"] is None
+    # shared-core tiers support read replicas too
+    assert by_id["db-f1-micro"]["max_read_replicas"] == 10
+    assert by_id["db-n1-standard-4"]["max_read_replicas"] == 10
 
 
 def test_gcp_inventory_databases_filters_engine_versions_by_edition():
