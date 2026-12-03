@@ -129,7 +129,8 @@ def block_reasons(
 
     Args:
         resource: The server or managed database.
-        tasks: Name of an inspector task, or a list of them.
+        tasks: Name of an inspector task, or a list of them. Subtask names
+            (`<task>__<subtask>`) are checked as their parent task.
 
     Returns:
         The reasons per task, with an empty list for a task that can run.
@@ -139,8 +140,10 @@ def block_reasons(
         tasks = [tasks]
     results = {task: [] for task in tasks}
     for task in tasks:
+        # subtasks (e.g. `llm__phi_4`) follow the rules of their parent task
+        name = task.split("__")[0]
         if resource.vendor_id in _PAUSED_VENDORS and not is_credit_exempt(
-            resource, task
+            resource, name
         ):
             results[task].append("Cloud credit/budget exhausted.")
 
@@ -162,20 +165,20 @@ def block_reasons(
 
         # explicit server exclusions
         if (
-            task == "bw_mem"
+            name == "bw_mem"
             and (resource.vendor_id, resource.api_reference)
             in [
                 ("ovh", "a10-180"),
                 ("ovh", "l4-360"),
             ]
         ) or (
-            task == "membench"
+            name == "membench"
             and (resource.vendor_id, resource.api_reference) in [("ovh", "r3-128")]
         ):
             results[task].append(
                 "We experienced performance issues while running this task on this server type."
             )
-        if task in ["nvidia_smi", "nvbandwidth"]:
+        if name in ["nvidia_smi", "nvbandwidth"]:
             # not listing the non-GPU types, as sc-keeper uses these rules on top of
             # the last PyPI release, which might not have all the AcceleratorType values
             if resource.accelerator_count == 0 or resource.accelerator_type not in (
@@ -193,26 +196,26 @@ def block_reasons(
             ("geekbench", 2.1),
             ("pgbench_postgres_ro_durable", 2.0),
         ]:
-            if task == memreq[0]:
+            if name == memreq[0]:
                 if resource.memory_amount < memreq[1] * 1024:
                     results[task].append(
                         f"Insufficient memory ({memreq[1]} GB minimum)."
                     )
 
-        if task == "vllm":
+        if name == "vllm":
             if resource.vcpus < 2:
                 results[task].append("Benchmark needs at least 2 vCPUs.")
 
-        if task in ["geekbench", "passmark"]:
+        if name in ["geekbench", "passmark"]:
             if resource.vcpus > 32:
                 results[task].append("Benchmark doesn't scale beyond 32 cores.")
 
-        if task == "storage":
+        if name == "storage":
             if resource.storage_size == 0:
                 results[task].append("No bundled storage available.")
 
         # runs for a full day, so limited to a very few SKUs
-        if task == "stressnglongrun":
+        if name == "stressnglongrun":
             if (resource.vendor_id, resource.api_reference) not in [
                 ("aws", "t4g.medium"),
                 ("aws", "c7g.large"),

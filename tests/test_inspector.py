@@ -9,8 +9,10 @@ from sc_crawler.inspector import (
     _ACCELERATOR_MANUFACTURERS,
     _server_framework_meta,
     _server_framework_path,
+    _server_subtasks,
     _standardize_gpu_count,
     _standardize_gpu_model,
+    inspect_server_benchmarks,
     inspect_update_server_dict,
 )
 from sc_crawler.table_bases import ServerBase
@@ -393,3 +395,118 @@ def test_server_framework_path_keeps_failed_run_without_alternative(
 def test_standardize_accelerator_model_and_manufacturer(raw, model, manufacturer):
     assert _standardize_gpu_model(raw) == model
     assert _ACCELERATOR_MANUFACTURERS.get(model) == manufacturer
+
+
+def _llm_row(model, n_prompt, n_gen, avg_ts):
+    return (
+        f'{{"model_filename": "/models/{model}.gguf", "n_prompt": {n_prompt}, '
+        f'"n_gen": {n_gen}, "avg_ts": {avg_ts}}}\n'
+    )
+
+
+def _llm_meta(exit_code, end, version="b1"):
+    return (
+        f'{{"exit_code": {exit_code}, "start": "2026-01-01T00:00:00", '
+        f'"end": "{end}", "version": "{version}"}}'
+    )
+
+
+def _llm_scores(server):
+    return {
+        (
+            b["benchmark_id"],
+            b["config"]["model"],
+            b["config"]["tokens"],
+            b["score"],
+            b["environment"]["measured_at"],
+            b["framework_version"],
+        )
+        for b in inspect_server_benchmarks(server)
+        if b["benchmark_id"].startswith("llm_speed")
+    }
+
+
+def test_server_subtasks_lists_sibling_folders_over_variants(tmp_path, monkeypatch):
+    server = _variant_server(
+        tmp_path,
+        monkeypatch,
+        {
+            "0/llm__b/stdout": "",
+            "0/llm__a/stdout": "",
+            "1/llm__c/stdout": "",
+            "0/llm/stdout": "",
+            "0/llmx__d/stdout": "",
+            "0/vllm__e/stdout": "",
+            "0/llm__file": "",
+        },
+    )
+    assert _server_subtasks(server, "llm") == ["llm__a", "llm__b", "llm__c"]
+    assert _server_subtasks(server, "vllm") == ["vllm__e"]
+    assert _server_subtasks(server, "nvidia_smi") == []
+
+
+def test_llm_scores_merged_from_subtask_folders(tmp_path, monkeypatch):
+    server = _variant_server(
+        tmp_path,
+        monkeypatch,
+        {
+            "0/llm__small/stdout": _llm_row("small", 512, 0, 10.0)
+            + _llm_row("small", 0, 128, 2.0),
+            "0/llm__small/meta.json": _llm_meta(0, "2026-01-01T01:00:00", "b1"),
+            "0/llm__big/stdout": _llm_row("big", 512, 0, 5.0),
+            "0/llm__big/meta.json": _llm_meta(0, "2026-01-02T01:00:00", "b2"),
+            # failed subtask is skipped, the others are still loaded
+            "0/llm__failed/stdout": _llm_row("failed", 512, 0, 1.0),
+            "0/llm__failed/meta.json": _llm_meta(1, "2026-01-03T01:00:00"),
+            # legacy folder is ignored once subtask folders exist
+            "0/llm/stdout": _llm_row("legacy", 512, 0, 99.0),
+            "0/llm/meta.json": _llm_meta(0, "2026-01-04T01:00:00"),
+        },
+    )
+    assert _llm_scores(server) == {
+        (
+            "llm_speed:prompt_processing",
+            "small.gguf",
+            512,
+            10.0,
+            "2026-01-01T01:00:00+00:00",
+            "b1",
+        ),
+        (
+            "llm_speed:text_generation",
+            "small.gguf",
+            128,
+            2.0,
+            "2026-01-01T01:00:00+00:00",
+            "b1",
+        ),
+        (
+            "llm_speed:prompt_processing",
+            "big.gguf",
+            512,
+            5.0,
+            "2026-01-02T01:00:00+00:00",
+            "b2",
+        ),
+    }
+
+
+def test_llm_scores_fall_back_to_legacy_folder(tmp_path, monkeypatch):
+    server = _variant_server(
+        tmp_path,
+        monkeypatch,
+        {
+            "0/llm/stdout": _llm_row("legacy", 512, 0, 7.0),
+            "0/llm/meta.json": _llm_meta(0, "2026-01-04T01:00:00"),
+        },
+    )
+    assert _llm_scores(server) == {
+        (
+            "llm_speed:prompt_processing",
+            "legacy.gguf",
+            512,
+            7.0,
+            "2026-01-04T01:00:00+00:00",
+            "b1",
+        ),
+    }

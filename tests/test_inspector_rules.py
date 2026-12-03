@@ -176,6 +176,24 @@ def test_memory_requirements():
         assert block_reasons(at, task)[task] == []
 
 
+def test_subtasks_follow_the_rules_of_their_parent_task():
+    small = _server(memory_amount=512, vcpus=1)
+    big = _server(memory_amount=16 * 1024, vcpus=2)
+    tasks = ["llm__phi_4", "vllm__smol_135m", "geekbench__x"]
+    assert block_reasons(small, tasks) == {
+        "llm__phi_4": ["Insufficient memory (1.0 GB minimum)."],
+        "vllm__smol_135m": [
+            "Insufficient memory (8.0 GB minimum).",
+            "Benchmark needs at least 2 vCPUs.",
+        ],
+        "geekbench__x": ["Insufficient memory (2.1 GB minimum)."],
+    }
+    assert block_reasons(big, tasks) == {task: [] for task in tasks}
+    assert block_reasons(_server(vcpus=64), "geekbench__x") == {
+        "geekbench__x": ["Benchmark doesn't scale beyond 32 cores."]
+    }
+
+
 def test_geekbench_and_passmark_blocked_above_32_vcpus():
     server = _server(vcpus=33, memory_amount=8 * 1024)
     reasons = block_reasons(server, ["geekbench", "passmark", "membench"])

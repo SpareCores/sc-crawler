@@ -197,6 +197,23 @@ def _server_framework_path(
     )
 
 
+def _server_subtasks(server: "Server", task: str) -> list[str]:
+    """Return the `<task>__<subtask>` folder names recorded for a server, sorted.
+
+    Split tasks store each subtask in its own sibling folder of the variant
+    (e.g. `llm__phi_4`). The names are collected over all hardware variants, and
+    each one can be used as a framework name with the `_server_framework_*` helpers.
+    """
+    names = set()
+    for variant in _server_variants(server):
+        names.update(
+            p.name
+            for p in Path(_server_variant_basepath(server, variant)).iterdir()
+            if p.is_dir() and p.name.startswith(f"{task}__")
+        )
+    return sorted(names)
+
+
 def _framework_run_succeeded(basepath: str | PathLike) -> bool:
     """Whether a framework folder holds a successful run.
 
@@ -903,33 +920,35 @@ def inspect_server_benchmarks(server: "Server") -> List[dict]:
         _log_cannot_load_benchmarks(server, framework, e, True)
 
     framework = "llm_speed"
-    try:
-        assert _server_framework_meta(server, "llm")["exit_code"] == 0
-        with open(_server_framework_stdout_path(server, "llm"), "r") as fp:
-            for line in fp:
-                record = json.loads(line)
-                model_name = path.basename(record.get("model_filename", "unknown"))
-                measurement = "text_generation"
-                if record.get("n_prompt") != 0:
-                    measurement = "prompt_processing"
-                tokens = record.get("n_prompt") + record.get("n_gen")
-                config = {
-                    "model": model_name,
-                    "tokens": tokens,
-                }
-                benchmarks.append(
-                    {
-                        **_benchmark_metafields(
-                            server,
-                            framework="llm",
-                            benchmark_id=":".join([framework, measurement]),
-                        ),
-                        "config": config,
-                        "score": float(record["avg_ts"]),
+    # one folder per model (`llm__<subtask>`), or the single legacy `llm` folder
+    for llm_folder in _server_subtasks(server, "llm") or ["llm"]:
+        try:
+            assert _server_framework_meta(server, llm_folder)["exit_code"] == 0
+            with open(_server_framework_stdout_path(server, llm_folder), "r") as fp:
+                for line in fp:
+                    record = json.loads(line)
+                    model_name = path.basename(record.get("model_filename", "unknown"))
+                    measurement = "text_generation"
+                    if record.get("n_prompt") != 0:
+                        measurement = "prompt_processing"
+                    tokens = record.get("n_prompt") + record.get("n_gen")
+                    config = {
+                        "model": model_name,
+                        "tokens": tokens,
                     }
-                )
-    except Exception as e:
-        _log_cannot_load_benchmarks(server, framework, e, True)
+                    benchmarks.append(
+                        {
+                            **_benchmark_metafields(
+                                server,
+                                framework=llm_folder,
+                                benchmark_id=":".join([framework, measurement]),
+                            ),
+                            "config": config,
+                            "score": float(record["avg_ts"]),
+                        }
+                    )
+        except Exception as e:
+            _log_cannot_load_benchmarks(server, framework, e, True)
 
     framework = "nvbandwidth"
     try:
