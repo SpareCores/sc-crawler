@@ -458,9 +458,13 @@ def test_llm_scores_merged_from_subtask_folders(tmp_path, monkeypatch):
             # failed subtask is skipped, the others are still loaded
             "0/llm__failed/stdout": _llm_row("failed", 512, 0, 1.0),
             "0/llm__failed/meta.json": _llm_meta(1, "2026-01-03T01:00:00"),
-            # legacy folder is ignored once subtask folders exist
-            "0/llm/stdout": _llm_row("legacy", 512, 0, 99.0),
-            "0/llm/meta.json": _llm_meta(0, "2026-01-04T01:00:00"),
+            # stop code: partial rows are kept as the final result
+            "0/llm__stopped/stdout": _llm_row("stopped", 512, 0, 3.0),
+            "0/llm__stopped/meta.json": _llm_meta(3, "2026-01-05T01:00:00", "b3"),
+            # legacy folder only contributes the models without a subtask folder
+            "0/llm/stdout": _llm_row("legacy", 512, 0, 99.0)
+            + _llm_row("big", 512, 0, 98.0),
+            "0/llm/meta.json": _llm_meta(0, "2026-01-04T01:00:00", "b0"),
         },
     )
     assert _llm_scores(server) == {
@@ -487,6 +491,22 @@ def test_llm_scores_merged_from_subtask_folders(tmp_path, monkeypatch):
             5.0,
             "2026-01-02T01:00:00+00:00",
             "b2",
+        ),
+        (
+            "llm_speed:prompt_processing",
+            "stopped.gguf",
+            512,
+            3.0,
+            "2026-01-05T01:00:00+00:00",
+            "b3",
+        ),
+        (
+            "llm_speed:prompt_processing",
+            "legacy.gguf",
+            512,
+            99.0,
+            "2026-01-04T01:00:00+00:00",
+            "b0",
         ),
     }
 

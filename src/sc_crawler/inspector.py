@@ -920,14 +920,22 @@ def inspect_server_benchmarks(server: "Server") -> List[dict]:
         _log_cannot_load_benchmarks(server, framework, e, True)
 
     framework = "llm_speed"
-    # one folder per model (`llm__<subtask>`), or the single legacy `llm` folder
-    for llm_folder in _server_subtasks(server, "llm") or ["llm"]:
+    # one folder per model (`llm__<subtask>`); the legacy `llm` folder is only used
+    # for the models that have no subtask folder. Exit code 3 is the stop code of
+    # a subtask, which keeps its partial rows as the final result.
+    llm_models = set()
+    for llm_folder in [*_server_subtasks(server, "llm"), "llm"]:
+        legacy = llm_folder == "llm"
         try:
-            assert _server_framework_meta(server, llm_folder)["exit_code"] == 0
+            exit_code = _server_framework_meta(server, llm_folder)["exit_code"]
+            assert exit_code == 0 or (not legacy and exit_code == 3)
+            rows = []
             with open(_server_framework_stdout_path(server, llm_folder), "r") as fp:
                 for line in fp:
                     record = json.loads(line)
                     model_name = path.basename(record.get("model_filename", "unknown"))
+                    if legacy and model_name in llm_models:
+                        continue
                     measurement = "text_generation"
                     if record.get("n_prompt") != 0:
                         measurement = "prompt_processing"
@@ -936,7 +944,7 @@ def inspect_server_benchmarks(server: "Server") -> List[dict]:
                         "model": model_name,
                         "tokens": tokens,
                     }
-                    benchmarks.append(
+                    rows.append(
                         {
                             **_benchmark_metafields(
                                 server,
@@ -947,8 +955,12 @@ def inspect_server_benchmarks(server: "Server") -> List[dict]:
                             "score": float(record["avg_ts"]),
                         }
                     )
+            benchmarks.extend(rows)
+            if not legacy:
+                llm_models.update(row["config"]["model"] for row in rows)
         except Exception as e:
-            _log_cannot_load_benchmarks(server, framework, e, True)
+            # a missing legacy folder is the normal case for migrated servers
+            _log_cannot_load_benchmarks(server, llm_folder, e, True)
 
     framework = "nvbandwidth"
     try:

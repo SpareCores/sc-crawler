@@ -5,7 +5,8 @@ New features:
 - `Inspector`: LLM benchmark scores are also loaded from the per-model
   `llm__<subtask>` result folders (falling back to the single `llm` folder),
   and the task rules (`block_reasons`) treat `<task>__<subtask>` names as their
-  parent task.
+  parent task. The `environment.duration` of LLM scores is now the duration of
+  the model's own run instead of the whole LLM task.
 - `AWS`: support the new adaptive EBS volume types (`gp3a`, `io2a`). Their
   storage prices are tiered, with a cheaper tier above 500 GiB per volume
   (`StoragePrice.price_tiered`), and both are added to the

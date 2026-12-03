@@ -318,6 +318,14 @@ def test_azure_server_with_database_is_credit_exempt():
     assert reasons["llm"] == ["Cloud credit/budget exhausted."]
 
 
+def test_azure_credit_exemption_applies_to_subtasks_of_cheap_tasks():
+    server = _azure_server_with_database()
+    assert block_reasons(server, ["membench__x", "llm__x"]) == {
+        "membench__x": [],
+        "llm__x": ["Cloud credit/budget exhausted."],
+    }
+
+
 def test_azure_server_without_database_is_not_credit_exempt():
     server = _server(
         vendor_id="azure",
