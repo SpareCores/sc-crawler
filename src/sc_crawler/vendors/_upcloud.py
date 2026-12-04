@@ -922,11 +922,13 @@ def inventory_servers(vendor):
                 if server["storage_tier"]
                 else None
             )
+            # the API gives the plan disk size in GiB
+            storage_size_gb = round(server["storage_size"] * _GIB_TO_GB)
             # the single plan disk, on the Block Storage tier of the plan
             storages = (
                 [
                     Disk(
-                        size=server["storage_size"],
+                        size=storage_size_gb,
                         storage_type=storage_type,
                         read_iops_max=storage_speeds[0],
                         write_iops_max=storage_speeds[1],
@@ -934,7 +936,7 @@ def inventory_servers(vendor):
                         write_throughput_max=storage_speeds[3],
                     )
                 ]
-                if storage_type and server["storage_size"]
+                if storage_type and storage_size_gb
                 else []
             )
             items.append(
@@ -973,7 +975,7 @@ def inventory_servers(vendor):
                     "accelerator_type": AcceleratorType.GPU if gpu_count else None,
                     **gpu_fields,
                     "accelerators": [],  # TODO fill this array
-                    "storage_size": server["storage_size"],
+                    "storage_size": storage_size_gb,
                     "storage_type": storage_type,
                     "storages": storages,
                     **disk_speed_totals(storages),

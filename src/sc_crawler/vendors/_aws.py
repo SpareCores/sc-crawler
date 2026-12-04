@@ -3387,8 +3387,9 @@ def _extract_rds_bundled_storage_size(storage: str | None) -> int | None:
     )
     if not match:
         return None
-    # Pricing attribute sizes are GiB
-    return round(int(match.group(1)) * int(match.group(2)) * _GIB_TO_GB)
+    # Pricing attribute sizes are GB like the EC2 instance store sizes (e.g. 118 GB
+    # on r6gd.large, measured as 118,000,000,000 bytes), even if the RDS docs say GiB
+    return int(match.group(1)) * int(match.group(2))
 
 
 @cachier(separate_files=True)

@@ -177,8 +177,10 @@ def test_aws_extract_rds_storage_size():
     assert _extract_rds_bundled_storage_size(None) is None
     assert _extract_rds_bundled_storage_size("EBS Only") is None
     assert _extract_rds_bundled_storage_size("ebs only") is None
-    assert _extract_rds_bundled_storage_size("2 x 1425 NVMe SSD") == 3060
-    assert _extract_rds_bundled_storage_size("3 X 950 NVMe SSD") == 3060
+    # GB as in the EC2 instance store specs, no GiB conversion
+    assert _extract_rds_bundled_storage_size("1 x 118 NVMe SSD") == 118
+    assert _extract_rds_bundled_storage_size("2 x 1425 NVMe SSD") == 2850
+    assert _extract_rds_bundled_storage_size("3 X 950 NVMe SSD") == 2850
     assert _extract_rds_bundled_storage_size("not a size") is None
 
 
@@ -483,9 +485,9 @@ def test_aws_inventory_databases_description_server_id_and_capabilities():
         not in by_id["db.m5.large"]["security_features"]
     )
     assert by_id["db.r6gd.xlarge"]["server_id"] == "r6gd.xlarge"
-    assert by_id["db.r6gd.xlarge"]["storage_size"] == 127
+    assert by_id["db.r6gd.xlarge"]["storage_size"] == 118
     assert by_id["db.r6gd.xlarge"]["description"] == (
-        "Memory optimized (4 vCPU, 32.0 GiB RAM, 127 GB NVMe SSD)"
+        "Memory optimized (4 vCPU, 32.0 GiB RAM, 118 GB NVMe SSD)"
     )
     assert by_id["db.r6gd.xlarge"]["ha"] == [DatabaseHaLevel.NONE]
     assert by_id["db.r6gd.xlarge"]["ha_strategy"] == [DatabaseHaStrategy.NONE]

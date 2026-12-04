@@ -1024,7 +1024,10 @@ _SERVER_NAME_SKU_FAMILIES = (
     (recompile(r"^a3-ultragpu-"), "a3ultra"),
     (recompile(r"^m4-ultramem-224$"), "m4ultramem224"),
     (recompile(r"^m4n-ultramem-224$"), "m4nultramem224"),
-    (recompile(r"^z4d-highmem-\d+-standardlssd$"), "z4d-highmem-standardlssd"),
+    (
+        recompile(r"^z4d-highmem-\d+-standardlssd(?:-metal)?$"),
+        "z4d-highmem-standardlssd",
+    ),
     (recompile(r"^z4d-highmem-\d+-highlssd$"), "z4d-highmem-highlssd"),
 )
 

@@ -1314,6 +1314,8 @@ def test_gcp_inventory_server_prices_a4_uses_spot_machine_slice_sku():
         ("m4-ultramem-224", "m4ultramem224"),
         ("m4n-ultramem-224", "m4nultramem224"),
         ("z4d-highmem-16-standardlssd", "z4d-highmem-standardlssd"),
+        # bare metal uses the same SKUs
+        ("z4d-highmem-384-standardlssd-metal", "z4d-highmem-standardlssd"),
         ("z4d-highmem-192-highlssd", "z4d-highmem-highlssd"),
     ],
 )

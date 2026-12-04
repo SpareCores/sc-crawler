@@ -106,6 +106,34 @@ def test_upcloud_inventory_servers_maps_plans():
     ):
         rows = inventory_servers(vendor)
     assert rows[0]["compatible_storage_ids"] == ["maxiops", "standard", "hdd"]
+    # the API gives the plan disk in GiB: 25 GiB is 26.8 GB
+    assert rows[0]["storage_size"] == 27
+    assert [disk.size for disk in rows[0]["storages"]] == [27]
+
+
+def test_upcloud_inventory_servers_without_plan_disk():
+    vendor = Mock(vendor_id="upcloud")
+    vendor.regions = []
+    # GPU plans come without a plan disk
+    server = {
+        "name": "GPU-8xCPU-64GB-1xL40S",
+        "core_number": 8,
+        "gpu_amount": 1,
+        "gpu_model": "NVIDIA L40S",
+        "memory_amount": 65536,
+        "storage_size": 0,
+        "storage_tier": None,
+        "public_traffic_out": 12288,
+        "current_offering": "yes",
+        "family": "gpu",
+    }
+    with patch(
+        "sc_crawler.vendors._upcloud._get_server_plans",
+        return_value={"plans": {"plan": [server]}},
+    ):
+        rows = inventory_servers(vendor)
+    assert rows[0]["storage_size"] == 0
+    assert rows[0]["storages"] == []
 
 
 def test_upcloud_inventory_databases_maps_pg_service_plans():
