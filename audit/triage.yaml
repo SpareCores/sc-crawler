@@ -725,6 +725,14 @@ entries:
     by: claude (opus, DEV-1155 audit)
     evidence: audit-runs/2026-12-04.tar.xz
     date: 2026-12-04
+  - vendor: ovh
+    type: NO_PRICES_EXTRACTED
+    page: "^db-pricing$"
+    verdict: expected
+    note: "Explains the database billing with example flavors only; per-SKU prices are on the prices page."
+    by: claude (opus, DEV-1155 audit)
+    evidence: audit-runs/2026-12-04.tar.xz
+    date: 2026-12-04
 
   - vendor: ovh
     type: STORAGE_IDS_EMPTY
