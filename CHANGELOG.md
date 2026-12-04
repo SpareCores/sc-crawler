@@ -4,24 +4,23 @@ New features:
 
 - `Server.bootable_storage_ids` column: the `compatible_storage_ids` that can
   also be the boot (OS) disk of the server, an empty list if none of them can
-  (e.g. servers booting from their local disk), empty (NULL) when not known.
-  Filled for all vendors from the next inventory refresh; the migration does not
-  backfill it. Per vendor: `aws` all EBS volume types but `st1` and `sc1`;
-  `azure` all but Ultra Disk and Premium SSD v2; `gcp` all but Hyperdisk
-  Extreme, ML and Throughput, and only Persistent Disk on the older `c2d`, `e2`,
-  `n1`, `n2` and `n2d` series; `alicloud` the system disk categories of the
-  instance type; `upcloud` the storage tier included in the plan (e.g. Standard
-  for Starter plans), any tier for plans without included storage; `hcloud`
-  none; `vultr` High Performance Block Storage on VX1 plans, none on the others;
-  `ovh` all compatible volumes; `oci` all but Lower Cost (#194)
+  (e.g. servers booting from their local disk), empty (NULL) when not known. Per
+  vendor: `aws` all EBS volume types but `st1` and `sc1`; `azure` all but Ultra
+  Disk and Premium SSD v2; `gcp` all but Hyperdisk Extreme, ML and Throughput,
+  and only Persistent Disk on the older `c2d`, `e2`, `n1`, `n2` and `n2d`
+  series; `alicloud` the system disk categories of the instance type; `upcloud`
+  the storage tier included in the plan (e.g. Standard for Starter plans), any
+  tier for plans without included storage; `hcloud` none; `vultr` High
+  Performance Block Storage on VX1 plans, none on the others; `ovh` all
+  compatible volumes; `oci` all but Lower Cost (#194)
 - `alicloud`: `cloud_auto` (ESSD AutoPL; the price covers the capacity at
   baseline performance) and `cloud_essd_entry` (ESSD Entry) storages with their
   prices (#194)
-- `AWS`: support the new adaptive EBS volume types (`gp3a`, `io2a`). Their
+- `aws`: support the new adaptive EBS volume types (`gp3a`, `io2a`). Their
   storage prices are tiered, with a cheaper tier above 500 GiB per volume
   (`StoragePrice.price_tiered`), and both are added to the
   `compatible_storage_ids` of servers that can attach EBS volumes.
-- `AliCloud`: database inventories for ApsaraDB RDS for PostgreSQL: the
+- `alicloud`: database inventories for ApsaraDB RDS for PostgreSQL: the
   instance types of the Basic, High-availability and Cluster Editions with
   their pay-as-you-go prices, and the ESSD storage options priced per edition
   (e.g. `cloud_essd-ha`). Cluster Edition prices are stored for 2 nodes. To
@@ -61,7 +60,7 @@ Fixes:
 - `gcp`, `upcloud`, `alicloud`: storage prices are per GB-month, converted from
   the per GiB-month (or GiB-hour) vendor prices, so they match the sizes in GB
   (about 7% lower than before) (#194)
-- `Azure`: the VM series are named as in the Microsoft docs, also for the sizes
+- `azure`: the VM series are named as in the Microsoft docs, also for the sizes
   that did not follow the naming convention and had the SKU family of the API
   as series: the memory class of the M series (`Msv2 Medium Memory`,
   `Mdsv3 Very High Memory`), `Bv1` instead of `Bs` for the original B series,
@@ -70,16 +69,16 @@ Fixes:
   `HBv2`, `FX`, ...). Names with spaces in the docs of the GPU series are
   written with hyphens.
   The PostgreSQL databases take the series of the server they run on.
-- `AWS`: skip the Multi-AZ prices of `gp3` and `io2` volumes, which have the
+- `aws`: skip the Multi-AZ prices of `gp3` and `io2` volumes, which have the
   same volume type and could overwrite the single-AZ storage prices.
-- `AliCloud`: add the new Amsterdam region (`eu-west-3`) to the known
+- `alicloud`: add the new Amsterdam region (`eu-west-3`) to the known
   locations, as the region inventory failed on it.
-- `AliCloud`: mark the regions with "Closed Down" in their name (e.g.
+- `alicloud`: mark the regions with "Closed Down" in their name (e.g.
   `cn-nanjing`) inactive.
-- `AliCloud`: retry throttling, network errors and HTTP 5xx responses (e.g. in
+- `alicloud`: retry throttling, network errors and HTTP 5xx responses (e.g. in
   the availability zone lookups, instead of marking the region inactive), and
   log failed price lookups as a warning once per error code.
-- `AliCloud`: keep the spot prices sampled in earlier runs active until a new
+- `alicloud`: keep the spot prices sampled in earlier runs active until a new
   sample finds no spot price, the instance type is no longer sold on-demand in
   the zone, or the region is inactive. Before, only the spot prices of the
   latest run stayed active.
@@ -93,35 +92,32 @@ Maintenance:
 
 Database migrations:
 
-- New columns in the `server` and `server_scd` tables: `bootable_storage_ids`
-  (#194)
+- New columns in the `server` and `server_scd` tables: `bootable_storage_ids`.
+  The migration does not backfill it; the next inventory refresh fills it for
+  all vendors (#194)
 
 ## v0.13.0 (December 1, 2026)
 
 Breaking changes:
 
-- `Server.hypervisor` is an enum instead of free text. The migration converts
-  the existing values, also the historical rows of the SCD table (`nitro` →
-  `NITRO`, `xen` → `XEN`, `KVM` and `QEMU` → `KVM`, `Microsoft Hyper-V` →
-  `HYPER_V`). Other values are set to empty, also in the SCD history.
+- `Server.hypervisor` is an enum instead of free text.
 
 New features:
 
-- `Server.hypervisor` marks bare metal servers explicitly with `BARE_METAL`,
-  so an empty value means unknown. It is set for all vendors from the next
-  inventory refresh.
+- `Server.hypervisor` marks bare metal servers explicitly with `BARE_METAL`, so
+  an empty value means unknown.
 
 Fixes:
 
 - Support hashing of date columns (e.g. `retirement_date`).
-- `Vultr`: the GPU model, count and memory of Dedicated Metal GPU (`vdm`)
+- `vultr`: the GPU model, count and memory of Dedicated Metal GPU (`vdm`)
   plans are taken from the plan ID, as the API only returns the GPU brand.
   This fixes the missing GPUs of e.g. `vcg-a16-6c-60g-16vram` and
   `vcg-a100-12c-120g-80vram`. The per-GPU memory of A100 GPUs is 80 GiB instead
   of 40 GiB. `vcg-mi325x-252c-2872g-1536vram` has 8 MI325X GPUs (2048 GiB)
   instead of 6 (1536 GiB), inferred from the bare metal plan with the same
   prices (`vbm-256c-3072gb-8-mi325x-gpu`) (#198)
-- `Vultr`: the memory in server and database descriptions is rounded to two
+- `vultr`: the memory in server and database descriptions is rounded to two
   decimals without trailing zeros, e.g. `16 GiB` instead of `16.0 GiB` (#198)
 
 Maintenance:
@@ -131,8 +127,12 @@ Maintenance:
 
 Database migrations:
 
-- Convert the `hypervisor` column of the `server` and `server_scd` tables
-  from text to the new `hypervisor` enum (a new enum type in PostgreSQL).
+- Convert the `hypervisor` column of the `server` and `server_scd` tables from
+  text to the new `hypervisor` enum (a new enum type in PostgreSQL). The
+  migration converts the existing values, also the historical rows of the SCD
+  table (`nitro` → `NITRO`, `xen` → `XEN`, `KVM` and `QEMU` → `KVM`, `Microsoft
+  Hyper-V` → `HYPER_V`). Other values are set to empty, also in the SCD history.
+  `BARE_METAL` is set for all vendors from the next inventory refresh.
 
 ## v0.12.0 (November 21, 2026)
 
@@ -183,14 +183,12 @@ New features:
 
 - `Server.storage_read_iops_max`, `storage_write_iops_max`,
   `storage_read_throughput_max` and `storage_write_throughput_max`: the
-  vendor-published maximum performance of the bundled (local) disk(s),
-  summed over the disks with a known speed, also of different types (a
-  theoretical total; partial if only some disks have a known speed). Empty
-  when the vendor does not publish it. Populated for Alibaba Cloud, AWS, GCP
-  and UpCloud from the vendor docs, for Azure from the API (with docs for the
-  NVMe disks of L-series and HPC sizes), and for OVH from the catalog (read
-  IOPS only). Existing rows are not backfilled by the migration, only by the
-  next inventory refresh (#182)
+  vendor-published maximum performance of the bundled (local) disk(s), summed
+  over the disks with a known speed, also of different types (a theoretical
+  total; partial if only some disks have a known speed). Empty when the vendor
+  does not publish it. Populated for Alibaba Cloud, AWS, GCP and UpCloud from
+  the vendor docs, for Azure from the API (with docs for the NVMe disks of
+  L-series and HPC sizes), and for OVH from the catalog (read IOPS only). (#182)
 - `Disk` items of `Server.storages`: `read_iops_max`, `write_iops_max`,
   `read_throughput_max` and `write_throughput_max`, the same speeds per
   entry. Where the vendor only publishes server totals over identical disks
@@ -228,7 +226,7 @@ Fixes:
   stopped, instead of counting up while later vendors are being processed. No
   work was left running, only the display was stale. Task ids are no longer
   shared between vendors (#185)
-- `Azure`: the low memory `l` sizes of the D and F families and the memory
+- `azure`: the low memory `l` sizes of the D and F families and the memory
   intensive `m` sizes of the F family are their own series, e.g. `Dldsv5`
   instead of `Ddsv5` and `Famsv6` instead of `Fasv6`, as in the Microsoft docs.
   The M sizes with an extra number before the version (`M48ds_1_v3`) are in
@@ -237,7 +235,8 @@ Fixes:
 
 Database migrations:
 
-- Add the above 4 columns to the `server` and `server_scd` tables (#182)
+- Add the above 4 columns to the `server` and `server_scd` tables. Existing rows
+  are not backfilled by the migration, only by the next inventory refresh (#182)
 
 ## v0.11.0 (November 16, 2026)
 
@@ -245,7 +244,7 @@ Breaking changes:
 
 - New `ARCHIVED` status for records replaced by another record or deliberately
   dropped, set only by the archive rules in `sc_crawler.archive_rules` (#157)
-- `Hetzner`: former datacenter regions (`2`–`7`) with their zones and prices,
+- `hcloud`: former datacenter regions (`2`–`7`) with their zones and prices,
   and the `app:static_web` benchmark with its scores are `ARCHIVED`. The
   former datacenter ids are dropped from `Region.aliases` (#157)
 
@@ -258,7 +257,7 @@ New features:
 
 Fixes:
 
-- `Azure`: add manual data for the `southeastasia3` and `taiwannorth` regions (#157)
+- `azure`: add manual data for the `southeastasia3` and `taiwannorth` regions (#157)
 - Compare dict-type primary keys (e.g. `BenchmarkScore.config`) as `JSONB` in
   PostgreSQL (#157)
 - `sync --log-changes-path` failed on rows with a dict-type primary key (#157)
@@ -282,12 +281,12 @@ New features:
 
 Improvements:
 
-- `AWS`: store Inferentia, Trainium, Qualcomm AI100 and Habana Gaudi (previously
+- `aws`: store Inferentia, Trainium, Qualcomm AI100 and Habana Gaudi (previously
   `GPU`) as `NPU`, FPGA (`f1`, `f2`) and video transcoding (`vt1`) accelerators
   as `FPGA` and `VPU`. Trainium2 memory is taken from the AWS docs (96 GiB per
   device), as the API reports 512 GiB (#174)
-- `Azure`: store the NP-series FPGAs as `FPGA` (#174)
-- `AliCloud`: store FPGA, video transcoding and AI accelerators as `FPGA`,
+- `azure`: store the NP-series FPGAs as `FPGA` (#174)
+- `alicloud`: store FPGA, video transcoding and AI accelerators as `FPGA`,
   `VPU` and `NPU` instead of `GPU` (#174)
 - Skip the `nvidia_smi` and `nvbandwidth` inspector tasks on all non-GPU
   accelerators (#174)
@@ -318,82 +317,82 @@ Improvements:
   attached) (#159)
 - Alembic migration updating the `family` and `series` column comments of the
   server and database tables (#159)
-- `AWS`: take the instance family from the Pricing API
+- `aws`: take the instance family from the Pricing API
   `instanceFamilyCategory`, with a docs based fallback (#159)
-- `Azure`: derive disk and PostgreSQL storage compatibility from the VM
+- `azure`: derive disk and PostgreSQL storage compatibility from the VM
   capabilities and the PostgreSQL capabilities API (#159)
 - Database `series` matches the server `series` where a database runs on a known
   server type (`GCP` lowercase machine series, `Azure` server series built like
   the database series) (#159)
 - Unify the `family` spelling across vendors: `General Purpose` (`AliCloud`) and
   `High Performance Computing` (`AWS`, `Azure`, `AliCloud`) (#159)
-- `AliCloud`: family of the retired `sn1`, `sn2`, `c4`, `ce4`, `cm4`, `n1`, `n2` and
+- `alicloud`: family of the retired `sn1`, `sn2`, `c4`, `ce4`, `cm4`, `n1`, `n2` and
   `e3` types from the docs (the API has no category for them), `Azure`:
   `FPGA Accelerated` family for the `PB` sizes (#159)
-- `UpCloud`: keep the `High CPU` / `High Memory` family of the retired `HICPU` /
+- `upcloud`: keep the `High CPU` / `High Memory` family of the retired `HICPU` /
   `HIMEM` plans (#159)
-- `Vultr`: no `series` for bare metal plans (#159)
+- `vultr`: no `series` for bare metal plans (#159)
 - `AliCloud` (disk categories), `AWS` (instance categories): handle API errors with
   the Sentry wrapper instead of logging them (#159)
-- `OVH`: list flex flavors as separate servers (#165)
+- `ovh`: list flex flavors as separate servers (#165)
 
 Fixes:
 
 - Inspector: load a server's benchmark results from other hardware variants
   when variant `0` has no successful run of that benchmark (e.g. pgbench runs
   that landed on newer Azure hardware) (#176)
-- `OVH`: October 2026 pricing update (separately billed IPv4 for all instance
+- `ovh`: October 2026 pricing update (separately billed IPv4 for all instance
   ranges, and local storage for Gen3) (#165)
-- `Azure`: stop inventing Flexible Server sizes from the VM catalog when Retail
+- `azure`: stop inventing Flexible Server sizes from the VM catalog when Retail
   only has a per-vCore series meter (e.g. `DCasv5` / `Dsv6`), series meters
   remain for pricing (#172)
-- `Azure`: keep ConfidentialVM Flexible Server SKUs only from ACC regions
+- `azure`: keep ConfidentialVM Flexible Server SKUs only from ACC regions
   (West Europe / UAE North), drop billing-only Retail series not in
   capabilities (e.g. `Mdsv2`) (#172)
-- `Azure`: price PostgreSQL compute from the `1 vCore` meter (as the pricing
+- `azure`: price PostgreSQL compute from the `1 vCore` meter (as the pricing
   page does), as some sized meters are stale (#169)
-- `Azure`: re-enable the `newzealandnorth` region (#169)
+- `azure`: re-enable the `newzealandnorth` region (#169)
 - `nvbandwidth`: fix `p2p:duplex` score and `gpu_count` for v0.6+ stacked
   bidirectional matrices (#166)
 - `nvbandwidth`: skip aborted runs (with `error` in the output) (#166)
-- `AWS`: mark `t1` and `*-flex` (e.g. `r8i-flex`) instance types as burstable
+- `aws`: mark `t1` and `*-flex` (e.g. `r8i-flex`) instance types as burstable
   instead of dedicated CPU allocation (#168)
-- `Hetzner`: keep sold out server types (e.g. `cx23`–`cx53`) `ACTIVE`, only
+- `hcloud`: keep sold out server types (e.g. `cx23`–`cx53`) `ACTIVE`, only
   their per-location prices are `INACTIVE` (#170)
-- `Hetzner`: mark server types removed from the API (e.g. `cx11`–`cx52`) as
+- `hcloud`: mark server types removed from the API (e.g. `cx11`–`cx52`) as
   `RETIRED` instead of `INACTIVE` (#170)
-- `AWS`: use the instance-level network bandwidth for instance types with
+- `aws`: use the instance-level network bandwidth for instance types with
   multiple network cards instead of the first card only (e.g. `p5.48xlarge`
   3200 instead of 100 Gbps). `Server.network_speed_baseline` and
   `network_speed_max` are documented as aggregated over all network cards
   (column comments updated by a migration) (#170)
-- `AWS`: store the SATA SSD instance store of e.g. `c3`, `i2`, `m3`, `r3`, `x1`
+- `aws`: store the SATA SSD instance store of e.g. `c3`, `i2`, `m3`, `r3`, `x1`
   and `x1e` as `SSD` instead of `NVMe SSD` (#170)
-- `AWS`: mark instance types not offered (and without spot prices in the past 7
+- `aws`: mark instance types not offered (and without spot prices in the past 7
   days) as `RETIRED` if they have no Reserved terms in the price list (e.g.
   `f1`, `g3`, `p2`, `p3`), and keep their on-demand and last known spot prices
   as `INACTIVE` (#170)
-- `GCP`: price E2 shared-core machines (`e2-micro`, `e2-small`, `e2-medium`)
+- `gcp`: price E2 shared-core machines (`e2-micro`, `e2-small`, `e2-medium`)
   for their billed fractional vCPU (0.25, 0.5, 1) instead of 2 vCPUs (#170)
-- `GCP`: use the 14,000 GiB Titanium SSD disks of `z4m` (and 7,000 GiB of
+- `gcp`: use the 14,000 GiB Titanium SSD disks of `z4m` (and 7,000 GiB of
   `z4d-highmem-384-standardlssd-metal`) for storage size and the bundled Local
   SSD price, instead of 375 GiB (#170)
-- `GCP`: parse the renamed C2 SKUs ("Compute optimized Core running in ...")
+- `gcp`: parse the renamed C2 SKUs ("Compute optimized Core running in ...")
   to price `c2-standard` in all regions again (#170)
-- `GCP`: skip the boot Persistent Disk by its model name instead of position in
+- `gcp`: skip the boot Persistent Disk by its model name instead of position in
   the inspected local NVMe disks (e.g. `a3-highgpu-8g`, `c4-*-lssd`) (#170)
-- `AliCloud`: use the GPU memory of other instance types with the same GPU when
+- `alicloud`: use the GPU memory of other instance types with the same GPU when
   `GPUMemorySize` is missing (e.g. 24 GiB for the A30 of `ecs.gn7s`), and
   leave it unknown instead of 0 otherwise (#170)
-- `AliCloud`: show the GPU memory in GiB instead of MiB in server descriptions (#170)
-- `AliCloud`: keep out of stock (`WithoutStock`) instance types `ACTIVE`, only
+- `alicloud`: show the GPU memory in GiB instead of MiB in server descriptions (#170)
+- `alicloud`: keep out of stock (`WithoutStock`) instance types `ACTIVE`, only
   their per-zone prices are `INACTIVE` (#170)
 - Keep unknown `accelerator_memory_total` unknown instead of 0 when the
   inspector has no GPU data (e.g. GCP `tpu7-standard-*`, UpCloud B300 plans) (#170)
-- `UpCloud`: store the storage of multi-node legacy managed database plans per
+- `upcloud`: store the storage of multi-node legacy managed database plans per
   node instead of divided by the node count (e.g. `2x16xCPU-64GB-1000GB`: 1074
   instead of 537 GB) (#170)
-- `UpCloud`: use the longest available backup tier (e.g. 31 days with the
+- `upcloud`: use the longest available backup tier (e.g. 31 days with the
   extended tier) as `continuous_backups` of flexible managed database plans (#170)
 - `OVHcloud`: count all disks of a flavor (e.g. `bm-s1`: 2x 960 GB, `h100-1520`:
   4x 3840 GB passthrough NVMe besides the system disk) (#170)
@@ -402,21 +401,21 @@ Fixes:
   regions where the flavor is not available (#170)
 - `OVHcloud`: list only managed database engine versions still on sale (e.g.
   no PostgreSQL 14 after its end of sale) (#170)
-- `Azure`: read the temp disk size (`MaxResourceVolumeMB`) as MiB instead of MB
+- `azure`: read the temp disk size (`MaxResourceVolumeMB`) as MiB instead of MB
   (e.g. `D2ds_v5`: 81 instead of 77 GB) (#170)
-- `Azure`: take GPU count, model and memory from a per-series table based on the
+- `azure`: take GPU count, model and memory from a per-series table based on the
   docs instead of name heuristics, falling back to the API's GPU count (e.g.
   `ND128isr_NDR_GB200_v6`: 4 instead of 1 GPU, `NCC40ads_H100_v5`: 1 instead
   of 0, `NC24lds_xl_RTXPRO6000BSE_v6`: 1/4 instead of 4). `NP` FPGAs are no
   longer counted as GPUs (#170)
-- `Azure`: read GPU memory as GiB instead of GB (e.g. H100: 80 instead of 74.5
+- `azure`: read GPU memory as GiB instead of GB (e.g. H100: 80 instead of 74.5
   GiB) (#170)
-- `Azure`: mark the `Dv3`, `Dsv3`, `Ev3` and `Esv3` series as
+- `azure`: mark the `Dv3`, `Dsv3`, `Ev3` and `Esv3` series as
   `PLANNED_FOR_RETIREMENT` (retiring on November 15, 2029) (#170)
-- `Azure`: list only PostgreSQL Flexible Server series that the capabilities API
+- `azure`: list only PostgreSQL Flexible Server series that the capabilities API
   supports in at least one region, so the retail meters of unsupported series
   (e.g. `DCasv5`, `Dsv6`, `Ebdsv5`, `Mdsv2`) no longer add database SKUs (#170)
-- `Azure`: stop inheriting the VM size retirements in PostgreSQL SKU status
+- `azure`: stop inheriting the VM size retirements in PostgreSQL SKU status
   (e.g. `B1ms` is `ACTIVE`, not `PLANNED_FOR_RETIREMENT`) (#170)
 
 ## v0.10.2 (October 22, 2026)
@@ -425,14 +424,14 @@ New features:
 
 - Record the duration (seconds) of the benchmarking framework run in
   `BenchmarkScore.environment.duration` (#160)
-- `UpCloud`: store flexible DBaaS plan create args on
+- `upcloud`: store flexible DBaaS plan create args on
   `Database.api_reference_object` (`plan_node_counts`, `plan_backups`,
   `plan_storage.step_gib` / `options` bands from `GET /1.3/database/plans`)
   so consumers can snap `plan_storage_gib` without a schema change (#164)
 
 Fixes:
 
-- `AWS`: skip the new RDS `UnusedBox` products (no instance family, vCPU, or memory) (#162)
+- `aws`: skip the new RDS `UnusedBox` products (no instance family, vCPU, or memory) (#162)
 
 ## v0.10.1 (October 20, 2026)
 
@@ -443,14 +442,14 @@ New benchmarks:
 
 Improvements:
 
-- `Hetzner`: use the server type `category` as server family (#145)
+- `hcloud`: use the server type `category` as server family (#145)
 
 Fixes:
 
-- `Hetzner`: use `/v1/locations` instead of deprecated `/v1/datacenters`, with
+- `hcloud`: use `/v1/locations` instead of deprecated `/v1/datacenters`, with
   the location name as region id (former datacenter region ids kept in
   `aliases`) (#145)
-- `Hetzner`: mark deprecated CCX Gen1 plans (`CCX11`–`CCX51`) as Intel (#145)
+- `hcloud`: mark deprecated CCX Gen1 plans (`CCX11`–`CCX51`) as Intel (#145)
 - Populate `Server.api_reference_object` with Pulumi/Terraform provisioning
   args for `AWS`, `Azure`, `GCP`, `AliCloud`, `UpCloud`, `Vultr`, and `Hetzner`
   (`OVH` left `NULL` — `flavor_id` is region-specific).
@@ -523,14 +522,14 @@ New features:
 
 Breaking changes:
 
-- `UpCloud`: inventory flexible `rdb.*` Developer / Standard / High Memory
+- `upcloud`: inventory flexible `rdb.*` Developer / Standard / High Memory
   PostgreSQL plans from `/database/plans`. Replace managed DB storage id
   `additional-disk` with `standard` (Developer plans and legacy additional disk)
   and `maxiops` (Standard / High Memory plans), matching block-storage storage ids (#144)
 
 Fixes:
 
-- `OVH`: skip server offers without a public catalog price and deduplicate
+- `ovh`: skip server offers without a public catalog price and deduplicate
   repeated flavor/region offers. Skip regions without instances or managed
   databases (e.g. `RBX-ARCHIVE`), list IPv4 prices only in compute regions and
   block storage prices only where the volume type is offered (#144)
@@ -553,18 +552,18 @@ New features:
 
 Improvements:
 
-- `GCP`: warehouse Hyperdisk types into `storage` (capacity prices) and set
+- `gcp`: warehouse Hyperdisk types into `storage` (capacity prices) and set
   max IOPS/throughput for Persistent Disk and Hyperdisk from docs (#141)
 
 Fixes:
 
-- `GCP`: fix Compute Engine prices and GPU/TPU naming against Billing Catalog SKUs.
+- `gcp`: fix Compute Engine prices and GPU/TPU naming against Billing Catalog SKUs.
   On-demand and spot prices now cover `z4d`, `ct5l`, `ct5lp`, `ct5p`, `ct6e`, and `tpu7x`,
   plus specialized Core/Ram families, GPU slice SKUs, GBy.h memory units, and bundled
   Local SSD GiB-month rates. TPU models use `v3` / `v5e` / `v5p` / `v6e` / `v7x` (#140)
 - Keep vendor API storage when the inspector has no disk sample (e.g. GCP `z4d`) (#140)
-- `AWS`: fix parsed EBS max IOPS, throughput, and size.
-- `Azure`: take PostgreSQL Flexible Server SKUs from retail prices (#138)
+- `aws`: fix parsed EBS max IOPS, throughput, and size.
+- `azure`: take PostgreSQL Flexible Server SKUs from retail prices (#138)
 
 Maintenance:
 
@@ -661,12 +660,12 @@ Fixes:
   and strategies, storage bounds, monitoring, backups, SLA, and related capabilities).
 - Keep non-orderable `AWS` RDS instance classes in the catalog as `INACTIVE` (prices still
   crawled) (#111)
-- `AliCloud`: add API timeout and region mapping updates (#111)
-- GCP: removed the hardcoded `SERVER_FAMILIES` allowlist that gated newer
+- `alicloud`: add API timeout and region mapping updates (#111)
+- `gcp`: removed the hardcoded `SERVER_FAMILIES` allowlist that gated newer
   (missed) server pricing lookups. Families with genuinely no pricing SKUs yet
   in the Billing Catalog (e.g. `A4X`, `M4N`, `X4`, TPU VM series as of 2026-08)
   are now skipped gracefully (logged at DEBUG) instead of throwing exception (#113)
-- GCP: `cpu_architecture` was hardcoded to only recognize `t2a` as `ARM64`, defaulting
+- `gcp`: `cpu_architecture` was hardcoded to only recognize `t2a` as `ARM64`, defaulting
   every other series (including the Arm-based Axion `c4a`/`n4a`) to `X86_64`. Now reads
   the real `MachineType.architecture` API field instead (#112)
 

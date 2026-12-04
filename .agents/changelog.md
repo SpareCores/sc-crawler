@@ -16,7 +16,9 @@ what changed in the tables, columns, records, CLI and Python API they depend on.
   release heading (see "Production and releases" in `AGENTS.md`).
 - Keep the entries of published releases as written, even where they predate these
   rules: only rename their subsection headings, move an entry unchanged to the right
-  subsection, and add missing PR numbers. Never reword, merge or split them.
+  subsection, add missing PR numbers, use the vendor ID as the vendor prefix (e.g.
+  `` `aws`: `` for `` `AWS`: ``), and move what a migration does to existing rows to the
+  `Database migrations:` entry. Never reword, merge or split them otherwise.
 - A release heading is also its anchor on the docs site, which the
   [API changelog](https://docs.sparecores.com/api/news) (`sc-keeper`) links to, e.g.
   `#v0120-november-21-2026`. Don't change a published heading; if one must change,
@@ -52,8 +54,9 @@ what changed in the tables, columns, records, CLI and Python API they depend on.
   right are `Fixes:`.
 - `Database migrations:` lists the DDL changes of each release with a migration: tables
   and columns, including the `_scd` tables, and enum changes. Name each table and
-  column, not `the above columns` or `8 new columns`. The feature entry notes whether
-  the migration backfills existing rows or only the next inventory refresh does.
+  column, not `the above columns` or `8 new columns`. The entry also notes whether
+  the migration backfills existing rows or only the next inventory refresh does;
+  the feature entry leaves this out.
 
 ## Entries
 
