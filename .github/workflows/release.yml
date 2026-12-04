@@ -11,6 +11,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6.0.2
+      - name: Check the tag, version and changelog match
+        run: |
+          version=$(python3 -c 'import re; print(re.search(r"__version__ = \"(.+)\"", open("src/sc_crawler/__init__.py").read())[1])')
+          test "$GITHUB_REF_NAME" = "v$version" || { echo "Tag $GITHUB_REF_NAME does not match __version__ $version"; exit 1; }
+          head -1 CHANGELOG.md | grep -qE "^## v${version//./\\.} \([A-Z][a-z]+ [0-9]{1,2}, [0-9]{4}\)$" \
+            || { echo "CHANGELOG.md must start with '## v$version (Month D, YYYY)'"; exit 1; }
       - name: Set up Python
         uses: actions/setup-python@v6.2.0
         with:

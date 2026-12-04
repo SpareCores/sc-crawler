@@ -51,6 +51,7 @@ from ..utils import (
     scmodels_to_dict,
 )
 from ..vendor_helpers import (
+    bootable_storage_ids,
     preprocess_servers,
     retirement_date_from_rules,
     split_disk_speed,
@@ -934,6 +935,11 @@ def _vm_family_category(server_name: str) -> Optional[str]:
     return _VM_FAMILY_TO_CATEGORY.get(letters.group(0)) if letters else None
 
 
+# Managed disk types that cannot be OS disks ("Usable as OS Disk?" No), all others can:
+# "Ultra Disks can't be used as an OS disk", same for Premium SSD v2
+# https://learn.microsoft.com/en-us/azure/virtual-machines/disks-types
+_NOT_BOOTABLE_STORAGE_IDS = {"PremiumV2_LRS", "UltraSSD_LRS"}
+
 # Requirement of a VM size for each managed disk type. Standard HDD and Standard SSD
 # have no VM size restriction in the docs (the NVMe FAQ lists them as usable with NVMe
 # sizes). Premium SSD and Premium SSD v2 need a premium storage capable size
@@ -1223,6 +1229,7 @@ def _standardize_server(server: dict, vendor) -> dict:
         storage_type = StorageType.SSD
     else:
         storage_type = None
+    compatible_storage_ids = _compatible_storage_ids(server)
     return {
         "vendor_id": vendor.vendor_id,
         "server_id": server["name"],
@@ -1280,7 +1287,10 @@ def _standardize_server(server: dict, vendor) -> dict:
                 DISK_SPEED_FIELDS, zip(temp_speed, nvme_speed), strict=True
             )
         },
-        "compatible_storage_ids": _compatible_storage_ids(server),
+        "compatible_storage_ids": compatible_storage_ids,
+        "bootable_storage_ids": bootable_storage_ids(
+            compatible_storage_ids, _NOT_BOOTABLE_STORAGE_IDS
+        ),
         # TODO: have to implement manual mapping for network_speed related fields
         "network_speed_baseline": None,
         "network_speed_max": None,

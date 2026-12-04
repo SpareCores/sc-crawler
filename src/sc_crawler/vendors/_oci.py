@@ -1186,6 +1186,14 @@ def _shape_servers(shape: dict, vendor) -> list[dict]:
                 "storages": storages,
                 # block volumes can be attached to all VM and bare metal shapes
                 "compatible_storage_ids": list(_BLOCK_VOLUMES),
+                # Lower Cost "is only available for block volumes, it is not
+                # available for boot volumes"
+                # https://docs.oracle.com/en-us/iaas/Content/Block/Concepts/blockvolumeperformance.htm
+                "bootable_storage_ids": [
+                    storage_id
+                    for storage_id in _BLOCK_VOLUMES
+                    if storage_id != "lower-cost"
+                ],
                 "network_speed_baseline": None,
                 # documented as the "Max Network Bandwidth" of the shapes
                 "network_speed_max": config["network_speed"],

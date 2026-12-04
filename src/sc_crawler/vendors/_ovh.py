@@ -1361,6 +1361,13 @@ def inventory_servers(vendor) -> list[dict]:
         network_speed_gbps = network_speed / 1000 if network_speed else None
         network_speed_max = technical.get("vrack", {}).get("level", None)
         network_speed_max_gbps = network_speed_max / 1000 if network_speed_max else None
+        # Block Storage volumes are currently not available for Metal instances
+        # https://docs.ovhcloud.com/en/guides/public-cloud/compute/create-and-configure-an-additional-disk-on-an-instance
+        compatible_storage_ids = (
+            []
+            if commercial.get("brickSubtype") == "metal"
+            else ["classic", "high-speed", "high-speed-gen2"]
+        )
 
         item = {
             "vendor_id": vendor.vendor_id,
@@ -1411,17 +1418,11 @@ def inventory_servers(vendor) -> list[dict]:
             "storages": storages,
             # sum over the bundled disks with a known value, None if none is known
             **disk_speed_totals(storages),
-            # Block Storage volumes are currently not available for Metal instances
-            # https://docs.ovhcloud.com/en/guides/public-cloud/compute/create-and-configure-an-additional-disk-on-an-instance
-            "compatible_storage_ids": (
-                []
-                if commercial.get("brickSubtype") == "metal"
-                else [
-                    "classic",
-                    "high-speed",
-                    "high-speed-gen2",
-                ]
-            ),
+            "compatible_storage_ids": compatible_storage_ids,
+            # any volume can be made bootable (from an image) and booted from:
+            # "Cinder makes a volume bootable when the --image parameter is passed."
+            # https://docs.ovhcloud.com/en/guides/public-cloud/compute/start-instance-on-attached-volume
+            "bootable_storage_ids": compatible_storage_ids,
             "network_speed_baseline": network_speed_gbps,
             "network_speed_max": network_speed_max_gbps,
             # TODO: have to implement manual mapping for network_storage_speed related fields

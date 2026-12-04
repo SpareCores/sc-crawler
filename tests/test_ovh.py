@@ -613,6 +613,13 @@ def test_ovh_inventory_servers_metal_has_no_compatible_storage(mock_ovh_client):
         "high-speed",
         "high-speed-gen2",
     ]
+    # any volume can be booted from, so the same lists
+    assert by_id["bm-s1"]["bootable_storage_ids"] == []
+    assert by_id["c3-16"]["bootable_storage_ids"] == [
+        "classic",
+        "high-speed",
+        "high-speed-gen2",
+    ]
 
 
 def test_ovh_inventory_servers_sets_family_and_series(mock_ovh_client):
