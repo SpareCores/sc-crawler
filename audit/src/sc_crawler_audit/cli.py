@@ -167,6 +167,7 @@ def pending(
     as_json: Annotated[bool, typer.Option("--json", help="Print JSON.")] = False,
 ):
     """List fetched pages that still need LLM extraction."""
+    from .schema import PageKind
     from .sources import extracted_dir, iter_pages, page_slug, pages_dir
 
     rows = []
@@ -177,7 +178,8 @@ def pending(
             slug = page_slug(page.id)
             md = pages_dir(out, vendor_id) / f"{slug}.md"
             done = (extracted_dir(out, vendor_id) / f"{slug}.json").exists()
-            if page.parser or not md.exists() or done:
+            navigation_only = set(page.kinds) == {PageKind.INDEX}
+            if page.parser or navigation_only or not md.exists() or done:
                 continue
             rows.append(
                 {
