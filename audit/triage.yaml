@@ -203,14 +203,6 @@ entries:
     evidence: audit-runs/2026-10-31.tar.xz
     date: 2026-11-02
   - vendor: gcp
-    type: NOT_AT_VENDOR
-    match: "db-perf-optimized-C4D-\\d+"
-    verdict: to_verify
-    note: "New Cloud SQL C4D tiers (not in the 2026-11-04 prod DB); the machine series docs list N2, C4A and C4 only for Enterprise Plus. Check sqladmin tiers.list."
-    by: claude (cursor)
-    evidence: audit-runs/2026-11-04.tar.xz
-    date: 2026-11-04
-  - vendor: gcp
     type: MISSING_IN_DB
     match: "v3-\\d+"
     page: "^tpu-v3$"
