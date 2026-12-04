@@ -223,11 +223,11 @@ entries:
     type: MISSING_IN_DB
     match: "nvidia-tesla-v100"
     page: "^gpus$"
-    verdict: to_verify
-    note: "N1 attachable V100 (1/2/4/8 GPUs) is not in our data, unlike the other attachable types on the page (P4, T4)."
-    by: claude (cursor)
+    verdict: expected
+    note: "N1 attachable V100 (1/2/4/8 GPUs) is not in our data. Checked on 2026-12-04: attachable GPUs (V100, P4, T4, P100 on N1) have no machine type in the Compute API (acceleratorTypes only); we store machine types only, so no N1 + GPU combination is in our data (P4 and T4 are missing too)."
+    by: claude (claude-code)
     evidence: audit-runs/2026-11-04.tar.xz
-    date: 2026-11-04
+    date: 2026-12-04
   - vendor: gcp
     type: PRICE_MISSING_IN_DB
     match: "(c4d-highcpu-384-metal|z4d-highmem-384-standardlssd-metal)"
