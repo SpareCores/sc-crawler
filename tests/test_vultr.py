@@ -90,8 +90,26 @@ def test_vultr_inventory_servers_status_from_locations():
     ]
     assert by_id["vc2-1c-1gb"]["compatible_storage_ids"] == expected_storage_ids
     assert by_id["vbm-6c-32gb"]["compatible_storage_ids"] == []
+    # only VX1 plans boot from Block Storage
+    assert by_id["vc2-1c-1gb"]["bootable_storage_ids"] == []
+    assert by_id["vbm-6c-32gb"]["bootable_storage_ids"] == []
     assert by_id["vc2-1c-1gb"]["hypervisor"] == Hypervisor.KVM
     assert by_id["vbm-6c-32gb"]["hypervisor"] == Hypervisor.BARE_METAL
+
+
+def test_vultr_inventory_servers_vx1_boots_from_high_perf_block_storage():
+    vendor = Mock(vendor_id="vultr")
+    vx1 = _plan("vx1-g-2c-8g", ["ewr"]) | {"type": "vx1"}
+    with (
+        patch("sc_crawler.vendors._vultr._get_plans", return_value=[vx1]),
+        patch("sc_crawler.vendors._vultr._get_plans_metal", return_value=[]),
+    ):
+        rows = inventory_servers(vendor)
+    assert rows[0]["compatible_storage_ids"] == [
+        "block_storage_high_perf",
+        "block_storage_storage_opt",
+    ]
+    assert rows[0]["bootable_storage_ids"] == ["block_storage_high_perf"]
 
 
 def _vdm_row(plan_id, **gpu_fields):

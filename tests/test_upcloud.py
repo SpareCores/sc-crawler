@@ -25,6 +25,8 @@ from sc_crawler.vendors._upcloud import (
     inventory_database_storages,
     inventory_databases,
     inventory_servers,
+    inventory_storage_prices,
+    inventory_storages,
 )
 
 
@@ -106,6 +108,48 @@ def test_upcloud_inventory_servers_maps_plans():
     ):
         rows = inventory_servers(vendor)
     assert rows[0]["compatible_storage_ids"] == ["maxiops", "standard", "hdd"]
+    # the OS disk is the included device, on the plan's tier
+    assert rows[0]["bootable_storage_ids"] == ["maxiops"]
+
+
+@pytest.mark.parametrize(
+    ("name", "family", "storage_size", "storage_tier", "bootable"),
+    [
+        # Starter plans include a Standard OS disk, MaxIOPS is refused
+        ("STARTER-1xCPU-1GB", "starter", 10, "standard", ["standard"]),
+        # unknown tier: unknown boot disks, not a storage id we do not have
+        ("PREMIUM-1xCPU-1GB", "premium", 25, "maxiops_v2", None),
+        # plans without included storage boot from any tier
+        (
+            "CLOUDNATIVE-1xCPU-4GB",
+            "cloud_native",
+            0,
+            None,
+            ["maxiops", "standard", "hdd"],
+        ),
+    ],
+)
+def test_upcloud_inventory_servers_bootable_storage_ids(
+    name, family, storage_size, storage_tier, bootable
+):
+    vendor = Mock(vendor_id="upcloud")
+    server = {
+        "name": name,
+        "core_number": 1,
+        "memory_amount": 1024,
+        "storage_size": storage_size,
+        "storage_tier": storage_tier,
+        "public_traffic_out": 1024,
+        "current_offering": "yes",
+        "family": family,
+    }
+    with patch(
+        "sc_crawler.vendors._upcloud._get_server_plans",
+        return_value={"plans": {"plan": [server]}},
+    ):
+        rows = inventory_servers(vendor)
+    assert rows[0]["compatible_storage_ids"] == ["maxiops", "standard", "hdd"]
+    assert rows[0]["bootable_storage_ids"] == bootable
 
 
 def test_upcloud_inventory_databases_maps_pg_service_plans():
@@ -820,6 +864,37 @@ def test_upcloud_inventory_databases_unknown_flexible_family_is_unknown_and_warn
     warnings = [call.args[0] for call in logger.warning.call_args_list]
     assert len(warnings) == 1
     assert "database family future" in warnings[0]
+
+
+def test_upcloud_inventory_storages_converts_gib_to_gb():
+    # docs: "1 GiB – 4 TiB" per volume, stored in GB like the other vendors
+    items = inventory_storages(Mock(vendor_id="upcloud"))
+    assert {s["storage_id"] for s in items} == {"hdd", "maxiops", "standard"}
+    for storage in items:
+        assert storage["min_size"] == 1  # 1 GiB = 1.07 GB
+        assert storage["max_size"] == 4398  # 4096 GiB
+
+
+def test_upcloud_inventory_storage_prices_per_gb_month():
+    mock_client = Mock()
+    mock_client.get_prices.return_value = {
+        "prices": {
+            "zone": [
+                {
+                    "name": "fi-hel1",
+                    "storage_maxiops": {"price": 0.031},
+                    "server_plan_x": {"price": 1},
+                }
+            ]
+        }
+    }
+    with patch("sc_crawler.vendors._upcloud._client", return_value=mock_client):
+        rows = inventory_storage_prices(Mock(vendor_id="upcloud"))
+    assert len(rows) == 1
+    assert rows[0]["storage_id"] == "maxiops"
+    assert rows[0]["unit"] == PriceUnit.GB_MONTH
+    # cents per GiB and hour -> EUR per GB and month (24 x 30 hours)
+    assert rows[0]["price"] == pytest.approx(0.031 / 100 * 720 / _GIB_TO_GB)
 
 
 @pytest.mark.parametrize(

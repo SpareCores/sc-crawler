@@ -208,6 +208,24 @@ usually real bugs in the series rules of the vendor module; `SERIES_NAME` is a
 spelling difference only, triaged as `expected` (one entry per pattern) once the
 naming is accepted.
 
+Storage findings (`STORAGE_IDS_MISSING`, `STORAGE_IDS_EMPTY`) check our data
+only, so there is no page to open: `STORAGE_IDS_MISSING` (NULL) is usually a gap
+in `inventory_servers` / `inventory_databases` (e.g. rows the vendor API no
+longer returns); for `STORAGE_IDS_EMPTY`, check the comment next to
+`compatible_storage_ids` in the vendor module: some SKUs cannot attach storage by
+design (bare metal), others are gaps. Alibaba only answers the disk categories
+of instance types that are in stock somewhere: types sold out everywhere stay
+NULL unless the docs list their disks (`_DOCS_DISK_CATEGORIES` in
+`_alicloud.py`); when a vendor page states the supported disks of such a family,
+propose adding it there.
+
+`BOOTABLE_NOT_COMPATIBLE` (a boot storage in `bootable_storage_ids` that cannot
+be attached to the server) is always a bug in the vendor module.
+`bootable_storage_ids` itself is not compared against vendor pages: its rules are
+documented next to the field in each vendor module (e.g. AWS st1/sc1, Azure Ultra
+and Premium SSD v2, GCP older series, UpCloud plan tier, Vultr VX1); check those
+docs links when a vendor changes its boot disk options.
+
 For confirmed findings, look at the `code_hint` function in
 `src/sc_crawler/vendors/_<vendor>.py` and name the likely cause (hardcoded table,
 regex, unit conversion, price formula) in the `note`. Do not change ingest code as

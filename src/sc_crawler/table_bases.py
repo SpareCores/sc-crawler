@@ -1049,6 +1049,14 @@ class ServerFields(
             "List of storage_ids that can be attached to the server as extra storage."
         ),
     )
+    bootable_storage_ids: Optional[List[str]] = Field(
+        default=None,
+        sa_type=JSON(none_as_null=True),
+        description=(
+            "List of storage_ids that can be used as the boot (OS) disk of the server. "
+            "Empty list if none of them can, null if not known."
+        ),
+    )
     network_speed_baseline: Optional[float] = Field(
         default=None,
         description="The baseline network performance (Gbps) of the server, aggregated over all network cards.",

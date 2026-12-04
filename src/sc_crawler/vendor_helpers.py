@@ -184,3 +184,21 @@ def disk_speed_totals(storages: List[Disk]) -> dict:
 def split_disk_speed(total: Optional[int], disks: int) -> Optional[int]:
     """Speed of one of `disks` identical disks from a published server total."""
     return round(total / disks) if total and disks else None
+
+
+def bootable_storage_ids(
+    compatible: Optional[List[str]], not_bootable: Collection[str]
+) -> Optional[List[str]]:
+    """Compatible storages that can also be the boot disk, None if compatibility is unknown.
+
+    Examples:
+        >>> bootable_storage_ids(["gp3", "st1", "sc1"], {"st1", "sc1"})
+        ['gp3']
+        >>> bootable_storage_ids([], {"st1"})
+        []
+        >>> bootable_storage_ids(None, {"st1"}) is None
+        True
+    """
+    if compatible is None:
+        return None
+    return [storage_id for storage_id in compatible if storage_id not in not_bootable]

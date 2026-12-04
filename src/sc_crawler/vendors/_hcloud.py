@@ -512,6 +512,10 @@ def inventory_servers(vendor):
                     "storages": [],
                     # https://docs.hetzner.com/cloud/volumes/overview/
                     "compatible_storage_ids": ["block"],
+                    # servers boot from the local disk of the plan: an `image` is
+                    # required to create a server, Volumes can only be attached
+                    # https://docs.hetzner.cloud/reference/cloud#tag/servers/create_server
+                    "bootable_storage_ids": [],
                     # TODO: have to implement manual mapping for network_speed related fields
                     "network_speed_baseline": None,
                     "network_speed_max": None,

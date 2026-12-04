@@ -914,6 +914,54 @@ def test_gcp_inventory_servers_adds_compatible_storage_ids():
     assert rows[0]["compatible_storage_ids"] == ["40004"]
 
 
+@pytest.mark.parametrize(
+    ("name", "series", "vcpus", "bootable"),
+    [
+        # Extreme, ML and Throughput are never boot disks
+        (
+            "c3-standard-176",
+            "c3",
+            176,
+            [
+                "hyperdisk-balanced",
+                "hyperdisk-balanced-high-availability",
+                "pd-balanced",
+                "pd-ssd",
+            ],
+        ),
+        # older series boot from Persistent Disk only, also the shared-core N1 types
+        ("n2-standard-80", "n2", 80, ["pd-standard", "pd-balanced", "pd-ssd"]),
+        ("f1-micro", "f1", 1, ["pd-standard", "pd-balanced", "pd-ssd"]),
+    ],
+)
+def test_gcp_inventory_servers_adds_bootable_storage_ids(name, series, vcpus, bootable):
+    vendor = Mock(vendor_id="gcp")
+    server = {"name": name, "series": series, "accelerator_model": None, "vcpus": vcpus}
+    # storage ids are the names, to keep the expectations readable
+    names = [
+        "hyperdisk-balanced",
+        "hyperdisk-balanced-high-availability",
+        "hyperdisk-extreme",
+        "hyperdisk-throughput",
+        "hyperdisk-ml",
+        "pd-standard",
+        "pd-balanced",
+        "pd-ssd",
+    ]
+    storages = [{"name": n, "storage_id": n} for n in names]
+    with (
+        patch("sc_crawler.vendors._gcp.parallel_fetch_servers", return_value=[server]),
+        patch(
+            "sc_crawler.vendors._gcp.preprocess_servers",
+            side_effect=lambda s, *a: s,
+        ),
+        patch("sc_crawler.vendors._gcp.inventory_storages", return_value=storages),
+    ):
+        rows = inventory_servers(vendor)
+    assert rows[0]["bootable_storage_ids"] == bootable
+    assert set(bootable) <= set(rows[0]["compatible_storage_ids"])
+
+
 def test_gcp_inventory_servers_keeps_unknown_series_storage_unknown():
     vendor = Mock(vendor_id="gcp")
     server = {
@@ -932,6 +980,7 @@ def test_gcp_inventory_servers_keeps_unknown_series_storage_unknown():
     ):
         rows = inventory_servers(vendor)
     assert rows[0]["compatible_storage_ids"] is None
+    assert rows[0]["bootable_storage_ids"] is None
 
 
 def test_gcp_compatible_storage_names_persistent_disk():
@@ -1800,6 +1849,9 @@ def test_gcp_inventory_storages_maps_pd_and_hyperdisk_performance():
     assert by_name["hyperdisk-balanced"]["max_iops"] == 160_000
     assert by_name["hyperdisk-balanced"]["max_throughput"] == 2_400
     assert by_name["hyperdisk-balanced"]["min_size"] == 4
+    # sizes are GiB in the API ("2048GB-32768GB" = 2 TiB - 32 TiB): stored in GB
+    assert by_name["hyperdisk-throughput"]["min_size"] == 2199
+    assert by_name["hyperdisk-throughput"]["max_size"] == 35184
     assert by_name["hyperdisk-balanced-high-availability"]["storage_id"] == "50001"
     assert by_name["hyperdisk-balanced-high-availability"]["max_iops"] == 100_000
     assert by_name["hyperdisk-ml"]["max_throughput"] == 2_097_152
@@ -1927,9 +1979,11 @@ def test_gcp_inventory_storage_prices_use_capacity_skus():
         prices = inventory_storage_prices(vendor)
 
     by_id = {p["storage_id"]: p for p in prices}
-    assert by_id["40001"]["price"] == pytest.approx(0.08)
+    # per GiB-month SKUs, stored per GB-month as the sizes
+    assert by_id["40001"]["price"] == pytest.approx(0.08 / _GIB_TO_GB)
+    assert by_id["40001"]["price"] == pytest.approx(0.0745, abs=1e-4)
     assert by_id["40001"]["unit"] == PriceUnit.GB_MONTH
-    assert by_id["50001"]["price"] == pytest.approx(0.16)
+    assert by_id["50001"]["price"] == pytest.approx(0.16 / _GIB_TO_GB)
 
 
 @pytest.mark.parametrize(
