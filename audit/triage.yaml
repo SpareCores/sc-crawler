@@ -194,6 +194,14 @@ entries:
     by: claude (cursor)
     evidence: audit-runs/2026-11-04.tar.xz
     date: 2026-11-04
+  - vendor: aws
+    type: STORAGE_IDS_MISSING
+    match: "a1\\..*"
+    verdict: confirmed
+    note: "The API does not return a1 any more, so its rows had no storage ids. Fixed on main by d9fd3ca3 (PR #194, merged 2026-12-04 11:41 UTC, after the audited dump of 10:42 UTC): rows without a series get all EBS volume types (a1 is EBS-only). Delete this entry once a dump crawled with it passes."
+    by: claude (opus, DEV-1155 audit)
+    evidence: audit-runs/2026-12-04.tar.xz
+    date: 2026-12-04
 
   # ---------------------------------------------------------------- gcp
   - vendor: gcp
@@ -535,6 +543,30 @@ entries:
     by: claude (claude-code)
     evidence: audit-runs/2026-11-26.tar.xz
     date: 2026-11-26
+  - vendor: alicloud
+    type: STORAGE_IDS_MISSING
+    match: "ecs\\.(c1\\.large|c1\\.small|c2\\.large|c2\\.medium|d1\\.14xlarge|gn5-c28g1\\.14xlarge|gn5-c4g1\\.2xlarge|gn8te\\.16xlarge|gn8te\\.8xlarge|gn8v-4x\\.24xlarge|gn8v-4x\\.8xlarge|gn8v-8x\\.16xlarge|gn8v-8x\\.48xlarge|gn8v-tee-8x\\.16xlarge|gn8v-tee-8x\\.48xlarge|hpc8ae\\.32xlarge|hpc8i\\.32xlarge|m1\\.medium|m1\\.xlarge|m2\\.medium|s2\\.2xlarge|s2\\.large|s2\\.small|s2\\.xlarge|s3\\.large|s3\\.medium)"
+    verdict: confirmed
+    note: "Fixed on main by PR #194 (DEV-1179, merged 2026-12-04 11:41 UTC, after the audited dump of 10:42 UTC): the per instance type disk lookup and _DOCS_DISK_CATEGORIES fill them, as the dev-1179 crawl of 2026-12-02 shows. Delete this entry once a dump crawled with it passes."
+    by: claude (opus, DEV-1155 audit)
+    evidence: audit-runs/2026-12-04.tar.xz
+    date: 2026-12-04
+  - vendor: alicloud
+    type: STORAGE_IDS_MISSING
+    match: "ecs\\.(hfc5|hfg5|gn9gc(-\\dx)?)\\..*"
+    verdict: confirmed
+    note: "Still NULL in the dev-1179 crawl with the PR #194 fix, but the docs state the disks: hfc5 and hfg5 'Supports standard SSDs and ultra disks' (instance-families page), gn9gc ESSDs and ESSD AutoPL disks (gpu-instance-families page). Add them to _DOCS_DISK_CATEGORIES in _alicloud.py."
+    by: claude (opus, DEV-1155 audit)
+    evidence: audit-runs/2026-12-04.tar.xz
+    date: 2026-12-04
+  - vendor: alicloud
+    type: STORAGE_IDS_MISSING
+    match: "ecs\\.(c2\\.xlarge|d1ne\\..*|ebmg6\\..*|m2\\.xlarge)"
+    verdict: to_verify
+    note: "Still NULL in the dev-1179 crawl with the PR #194 fix (other c2 and m2 sizes are filled), and the audited docs pages do not state their disks: check DescribeAvailableResource and the retired instance types docs."
+    by: claude (opus, DEV-1155 audit)
+    evidence: audit-runs/2026-12-04.tar.xz
+    date: 2026-12-04
 
   # ---------------------------------------------------------------- upcloud
   - vendor: upcloud
