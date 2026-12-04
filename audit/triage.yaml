@@ -333,19 +333,19 @@ entries:
     type: SPEC_MISMATCH
     field: storage_gb
     match: "ecs\\.hpc6id\\..*"
-    verdict: to_verify
-    note: "Docs list 2 x 3840 GB local disks; ours is 0 (INACTIVE type)."
-    by: claude (cursor)
+    verdict: expected
+    note: "Docs list 2 x 3840 GB local disks; ours is 0 (INACTIVE type). Checked on 2026-12-04: DescribeAvailableResource offers it in no region and DescribeInstanceTypes has no local storage for it (LocalStorageAmount empty), so INACTIVE with 0."
+    by: claude (claude-code)
     evidence: audit-runs/2026-11-04.tar.xz
-    date: 2026-11-04
+    date: 2026-12-04
   - vendor: alicloud
     type: MISSING_IN_DB
     match: "ecs\\.(ebmre6-6t\\.52xlarge|gn6e-c12g1\\.6xlarge|re4e\\.40xlarge|re6\\.32xlarge)"
-    verdict: to_verify
-    note: "Documented but neither in our data nor in our local DescribeInstanceTypes dump (2026-05): retired or restricted sizes?"
-    by: claude (cursor)
+    verdict: expected
+    note: "Documented but neither in our data nor in our local DescribeInstanceTypes dump (2026-05): retired or restricted sizes? Checked on 2026-12-04: none of them is in DescribeInstanceTypes (2003 types), so retired or restricted for our account."
+    by: claude (claude-code)
     evidence: audit-runs/2026-11-04.tar.xz
-    date: 2026-11-04
+    date: 2026-12-04
   - vendor: alicloud
     type: STATUS_MISMATCH
     field: status
@@ -358,19 +358,19 @@ entries:
   - vendor: alicloud
     type: NOT_AT_VENDOR
     match: "ecs\\.(c4|ce4|cm4|m2|t1|s6-c1m\\d|gn5i?-c\\d+g1)\\.\\w+|ecs\\.u0\\.c1m\\d\\.\\w+"
-    verdict: to_verify
-    note: "Legacy families (c4, ce4, cm4, m2, t1, s6, u0, gn5, gn5i) ACTIVE in the 2026-11-20 dump but on no instance family docs page (the extracted SKUs did not change since 2026-11-04). Same pattern as the reviewed old-family entry above: check DescribeAvailableResource (still orderable?) and the retired-instance-types page."
+    verdict: expected
+    note: "Legacy families (c4, ce4, cm4, m2, t1, s6, u0, gn5, gn5i) ACTIVE in the 2026-11-20 dump but on no instance family docs page (the extracted SKUs did not change since 2026-11-04). Same pattern as the reviewed old-family entry above: check DescribeAvailableResource (still orderable?) and the retired-instance-types page. Checked on 2026-12-04: 52 of the 61 types are orderable in DescribeAvailableResource (WithStock or WithoutStock) and ACTIVE in our data; the other 9 (gn5i, t1.xsmall, some u0) are offered nowhere and INACTIVE in our data. Only the docs pages leave them out."
     by: claude (claude-code)
     evidence: audit-runs/2026-11-20.tar.xz
-    date: 2026-11-20
+    date: 2026-12-04
   - vendor: alicloud
     type: NOT_AT_VENDOR
     match: "ecs\\.(ebmc8ae|ebmg8ae|ebmgn7ix|ebmgn8te?|ebmgn9t|gn8te|gn8t-\\dx|g7a-nps1)\\.\\w+|ecs\\.i5ge\\.48xlarge"
-    verdict: to_verify
-    note: "Newer, restricted or region-specific types missing from the docs pages (gn8t/gn8te/ebmgn8t*, ebm*8ae, ebmgn9t, g7a-nps1); ecs.i5ge.48xlarge is also missing from the i5ge table and from the block storage performance page (which stops at 24xlarge). Check DescribeAvailableResource."
+    verdict: expected
+    note: "Newer, restricted or region-specific types missing from the docs pages (gn8t/gn8te/ebmgn8t*, ebm*8ae, ebmgn9t, g7a-nps1); ecs.i5ge.48xlarge is also missing from the i5ge table and from the block storage performance page (which stops at 24xlarge). Check DescribeAvailableResource. Checked on 2026-12-04: 15 of the 20 types are orderable in DescribeAvailableResource and ACTIVE in our data; the 5 g7a-nps1 types offered nowhere are INACTIVE in our data. Only the docs pages leave them out."
     by: claude (claude-code)
     evidence: audit-runs/2026-11-20.tar.xz
-    date: 2026-11-20
+    date: 2026-12-04
   - vendor: alicloud
     type: SERIES_SPLIT
     match: "(gn8v and gn8v-tee|xn4, n4, mn4, and e4).*"
@@ -386,22 +386,6 @@ entries:
     page: "^instance-families$"
     verdict: expected
     note: "The docs list the family without a status; DescribeAvailableResource returns ClosedWithStock / ClosedWithoutStock (end of sale) for these types since the 2026-11-26 pull, mapped to PLANNED_FOR_RETIREMENT / RETIRED (_ALICLOUD_STATUS_CATEGORY_TO_SERVER_LIFECYCLE)."
-    by: claude (claude-code)
-    evidence: audit-runs/2026-11-26.tar.xz
-    date: 2026-11-26
-  - vendor: alicloud
-    type: NOT_AT_VENDOR
-    region: cn-fuzhou
-    verdict: confirmed
-    note: "DescribeRegions still returns it with 'Closed Down' in LocalName (no zones, no prices), but inventory_regions stored it ACTIVE. Fixed on the DEV-957 branch: marked INACTIVE; this entry goes stale after the next pull."
-    by: claude (claude-code)
-    evidence: audit-runs/2026-11-26.tar.xz
-    date: 2026-11-26
-  - vendor: alicloud
-    type: NOT_AT_VENDOR
-    region: cn-nanjing
-    verdict: confirmed
-    note: "Same as cn-fuzhou: 'Closed Down' in LocalName, stored ACTIVE. Fixed on the DEV-957 branch."
     by: claude (claude-code)
     evidence: audit-runs/2026-11-26.tar.xz
     date: 2026-11-26
@@ -444,11 +428,11 @@ entries:
     type: MISSING_IN_DB
     match: "pg\\.n2\\.1c\\.1m|pg\\.x[248]\\.(12|16|24)xlarge\\.xc"
     page: "^rds-pg-instance-types$"
-    verdict: to_verify
-    note: "Current types on the docs, missing from all three Alibaba pulls (2026-11-18, -20, -26). Check with the API whether ListClasses returns them (else the pull logs 'No specs for N orderable database instance types'), and whether DescribeAvailableClasses returns them for Postpaid with ESSD PL1 (_fetch_rds_offers probes cloud_essd only, assuming the instance types do not differ by disk type, and the middle engine versions in one zone only)."
+    verdict: expected
+    note: "Current types on the docs, missing from all three Alibaba pulls (2026-11-18, -20, -26). Check with the API whether ListClasses returns them (else the pull logs 'No specs for N orderable database instance types'), and whether DescribeAvailableClasses returns them for Postpaid with ESSD PL1 (_fetch_rds_offers probes cloud_essd only, assuming the instance types do not differ by disk type, and the middle engine versions in one zone only). Checked on 2026-12-04: ListClasses (BUY, PostgreSQL) returns none of them in any of the 32 regions, so the API does not sell them to us; not a filter of _fetch_rds_offers."
     by: claude (claude-code)
     evidence: audit-runs/2026-11-26.tar.xz
-    date: 2026-11-26
+    date: 2026-12-04
   - vendor: alicloud
     type: MISSING_IN_DB
     match: "rds\\.pg\\..*|pg\\.(gn5i-.*|n1\\.micro\\.1|n[248]\\.[a-z0-9]+\\.(1|2c)|x8\\.[a-z0-9]+\\.2)"
