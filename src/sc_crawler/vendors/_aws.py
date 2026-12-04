@@ -3548,18 +3548,26 @@ def inventory_databases(vendor):
                 if any(opt.get("ReadReplicaCapable") for opt in db_instance_options)
                 else 0
             )
-            server_id = next(
+            server = next(
                 (
-                    server.server_id
+                    server
                     for server in vendor.servers
                     if server.api_reference == database_id.removeprefix("db.")
                 ),
                 None,
             )
+            server_id = server.server_id if server is not None else None
             family = product["instanceFamily"]
             vcpus = product["vcpu"]
-            memory_amount_gib = float(product["memory"].removesuffix(" GiB"))
-            memory_amount_mib = int(memory_amount_gib * 1024)
+            # the RDS Price List memory is wrong for some classes (e.g. 256 GiB on
+            # db.m8g.12xlarge, 192 GiB in the RDS docs), so use the memory of the
+            # EC2 instance type when there is one
+            memory_amount_mib = (
+                server.memory_amount
+                if server is not None
+                else int(float(product["memory"].removesuffix(" GiB")) * 1024)
+            )
+            memory_amount_gib = round(memory_amount_mib / 1024, 2)
             storage_size = _extract_rds_bundled_storage_size(product.get("storage"))
             description = (
                 f"{family} ({vcpus} vCPU, {memory_amount_gib} GiB RAM, {storage_size} GB NVMe SSD)"

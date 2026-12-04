@@ -346,12 +346,28 @@ def test_aws_inventory_databases_description_server_id_and_capabilities():
     vendor = _aws_vendor(
         regions=[Mock(region_id="us-east-1", status=Status.ACTIVE)],
         servers=[
-            Mock(server_id="m5.large", api_reference="m5.large"),
-            Mock(server_id="r6gd.xlarge", api_reference="r6gd.xlarge"),
+            Mock(server_id="m5.large", api_reference="m5.large", memory_amount=8192),
+            Mock(
+                server_id="r6gd.xlarge",
+                api_reference="r6gd.xlarge",
+                memory_amount=32768,
+            ),
+            Mock(
+                server_id="m8g.12xlarge",
+                api_reference="m8g.12xlarge",
+                memory_amount=196608,
+            ),
         ],
     )
     prices_by_region = {
         "us-east-1": {
+            # the Price List memory is wrong: 192 GiB in the RDS and EC2 docs
+            "db.m8g.12xlarge": {
+                "instanceFamily": "General purpose",
+                "vcpu": "48",
+                "memory": "256 GiB",
+                "storage": "EBS Only",
+            },
             "db.m5.large": {
                 "instanceFamily": "General purpose",
                 "vcpu": "2",
@@ -400,6 +416,7 @@ def test_aws_inventory_databases_description_server_id_and_capabilities():
             },
         ],
         "db.t1.micro": [],
+        "db.m8g.12xlarge": [],
     }
     with (
         patch(
@@ -410,6 +427,7 @@ def test_aws_inventory_databases_description_server_id_and_capabilities():
                     "db.m5.large": frozenset({"Single-AZ", "Multi-AZ"}),
                     "db.r6gd.xlarge": frozenset({"Single-AZ"}),
                     "db.t1.micro": frozenset({"Single-AZ"}),
+                    "db.m8g.12xlarge": frozenset({"Single-AZ"}),
                 },
             ),
         ),
@@ -424,7 +442,20 @@ def test_aws_inventory_databases_description_server_id_and_capabilities():
     ):
         rows = aws_databases(vendor)
     by_id = {row["database_id"]: row for row in rows}
-    assert set(by_id) == {"db.m5.large", "db.r6gd.xlarge", "db.t1.micro"}
+    assert set(by_id) == {
+        "db.m5.large",
+        "db.r6gd.xlarge",
+        "db.t1.micro",
+        "db.m8g.12xlarge",
+    }
+    # memory of the EC2 instance type, not the wrong Price List value
+    assert by_id["db.m8g.12xlarge"]["memory_amount"] == 192 * 1024
+    assert by_id["db.m8g.12xlarge"]["description"] == (
+        "General purpose (48 vCPU, 192.0 GiB RAM)"
+    )
+    # no EC2 instance type: Price List memory
+    assert by_id["db.t1.micro"]["server_id"] is None
+    assert by_id["db.t1.micro"]["memory_amount"] == 1024
     assert by_id["db.m5.large"]["server_id"] == "m5.large"
     assert by_id["db.m5.large"]["family"] == "General Purpose"
     assert by_id["db.m5.large"]["series"] == "m5"

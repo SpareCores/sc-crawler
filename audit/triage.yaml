@@ -107,7 +107,7 @@ entries:
     field: memory_gib
     match: "db\\.m8g\\.(12|16|24)xlarge"
     verdict: confirmed
-    note: "RDS docs and our EC2 m8g servers say 192/256/384 GiB; ours (256/384/512) come from the RDS Price List 'memory' attribute, which is wrong for these classes (the pricing page feed has the same values). _aws.inventory_databases reads product['memory']; the linked EC2 server's memory would be right."
+    note: "RDS docs and our EC2 m8g servers say 192/256/384 GiB; ours (256/384/512) come from the RDS Price List 'memory' attribute, which is wrong for these classes (the pricing page feed has the same values). _aws.inventory_databases reads product['memory']; the linked EC2 server's memory would be right. Fixed on the resolve-vendor-audit-20261120 branch (memory of the EC2 instance type when there is one; also moves the retired db.m1.medium and db.r3.large to the EC2 API values). Remove when stale."
     by: claude (cursor)
     evidence: audit-runs/2026-11-04.tar.xz
     date: 2026-11-04

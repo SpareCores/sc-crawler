@@ -48,6 +48,9 @@ Fixes:
 - `aws`: the bundled NVMe storage size of the RDS instance classes is in GB as
   in the EC2 instance store specs, e.g. 118 GB on `db.r6gd.large` (was
   converted from GiB, 7.4% too large, e.g. 127).
+- `aws`: the memory of the RDS instance classes is the memory of their EC2
+  instance type, as the RDS Price List is wrong for some classes, e.g. 192 GiB
+  on `db.m8g.12xlarge` (was 256 GiB).
 - `upcloud`: the plan disk size of the servers (`Server.storage_size` column
   and the `storages` entry) is converted from GiB to GB, like the database
   plans, e.g. 27 GB for the 25 GiB disk of `1xCPU-1GB` (was 25).
