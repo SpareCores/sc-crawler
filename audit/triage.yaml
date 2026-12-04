@@ -818,20 +818,20 @@ entries:
   - vendor: azure
     match: "(Standard_)?B2afs_v2"
     page: "^postgresql-compute$"
-    verdict: to_verify
-    note: "Docs row 'B2afs_v2 | 2 | 4 GiB'; ours is 2 GiB and INACTIVE. Check the flexible server capabilities API."
+    verdict: expected
+    note: "Docs row 'B2afs_v2 | 2 | 4 GiB'; ours is 2 GiB and INACTIVE. Checked on 2026-12-04: no longer offered in any region by the flexible server capabilities API, so INACTIVE with the last API value."
     by: claude (claude-code)
     evidence: audit-runs/2026-11-20.tar.xz
-    date: 2026-11-20
+    date: 2026-12-04
   - vendor: azure
     type: NOT_AT_VENDOR
     match: "Standard_(E104is_v5|E112ias_v5)"
     page: "^postgresql-compute$"
-    verdict: to_verify
-    note: "Isolated sizes in our PostgreSQL data but not on the compute page: check the flexible server capabilities API (still offered?)."
+    verdict: expected
+    note: "Isolated sizes in our PostgreSQL data but not on the compute page. Checked on 2026-12-04: still offered by the flexible server capabilities API in 34-35 regions; the docs page lists no isolated sizes."
     by: claude (claude-code)
     evidence: audit-runs/2026-11-20.tar.xz
-    date: 2026-11-20
+    date: 2026-12-04
 
   # ---------------------------------------------------------------- oci
   - vendor: oci
