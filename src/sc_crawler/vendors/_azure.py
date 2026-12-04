@@ -1332,6 +1332,8 @@ def _inventory_server_prices(vendor: Vendor, allocation: Allocation) -> List[dic
     server_locations = _server_locations()
     # region -> sizes with a retail price but not offered there
     not_offered = defaultdict(set)
+    # sizes with a retail price but missing from the resource SKUs
+    unknown_locations = set()
 
     prices = []
     for retail_price in retail_prices:
@@ -1363,10 +1365,12 @@ def _inventory_server_prices(vendor: Vendor, allocation: Allocation) -> List[dic
         # sometimes Azure reports zero price for a server, skip it
         if retail_price["retailPrice"] == 0:
             continue
-        # the Retail Prices API has meters in regions where the size is not offered
-        if retail_price["armRegionName"] not in server_locations.get(
-            retail_price["armSkuName"], ()
-        ):
+        # the Retail Prices API has meters in regions where the size is not offered,
+        # but keep the prices of sizes without location data
+        locations = server_locations.get(retail_price["armSkuName"])
+        if locations is None:
+            unknown_locations.add(retail_price["armSkuName"])
+        elif retail_price["armRegionName"] not in locations:
             not_offered[retail_price["armRegionName"]].add(retail_price["armSkuName"])
             continue
         region = regions.get(retail_price["armRegionName"])
@@ -1399,6 +1403,12 @@ def _inventory_server_prices(vendor: Vendor, allocation: Allocation) -> List[dic
             f"Skipped {allocation.value} prices of "
             f"{sum(len(server_ids) for server_ids in not_offered.values())} "
             f"size(s) in {len(not_offered)} region(s) where not offered"
+        )
+    if unknown_locations:
+        vendor.log(
+            f"Kept {allocation.value} prices of {len(unknown_locations)} size(s) "
+            f"without locations in the resource SKUs: {sorted(unknown_locations)}",
+            logging.WARNING,
         )
     return prices
 

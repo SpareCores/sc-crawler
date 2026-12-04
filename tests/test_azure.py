@@ -2420,8 +2420,13 @@ def test_azure_server_prices_only_in_regions_offering_the_size(inventory, sku_na
         }
         for region in ["westeurope", "eastus", "westindia"]
     ]
+    # a known size without resource SKU locations keeps its prices
+    retail.append({**retail[0], "armSkuName": "Standard_D4s_v5"})
     vendor = Mock(vendor_id="azure")
-    vendor.servers = [Mock(api_reference="Standard_D2s_v5")]
+    vendor.servers = [
+        Mock(api_reference="Standard_D2s_v5"),
+        Mock(api_reference="Standard_D4s_v5"),
+    ]
     vendor.regions = [
         Mock(api_reference=region, region_id=region, zones=[Mock(zone_id="0")])
         for region in ["westeurope", "eastus", "westindia"]
@@ -2435,9 +2440,15 @@ def test_azure_server_prices_only_in_regions_offering_the_size(inventory, sku_na
     ):
         items = inventory(vendor)
     _server_locations.cache_clear()
-    assert sorted(item["region_id"] for item in items) == ["eastus", "westeurope"]
-    # per-region details at debug level, then a summary at the default level
-    assert vendor.log.call_count == 2
-    debug, summary = vendor.log.call_args_list
+    assert sorted((item["server_id"], item["region_id"]) for item in items) == [
+        ("Standard_D2s_v5", "eastus"),
+        ("Standard_D2s_v5", "westeurope"),
+        ("Standard_D4s_v5", "westeurope"),
+    ]
+    # per-region details at debug level, a summary at the default level,
+    # then a warning on sizes without locations
+    assert vendor.log.call_count == 3
+    debug, summary, warning = vendor.log.call_args_list
     assert "westindia" in debug.args[0] and debug.args[1] == logging.DEBUG
     assert "1 size(s) in 1 region(s)" in summary.args[0] and len(summary.args) == 1
+    assert "Standard_D4s_v5" in warning.args[0] and warning.args[1] == logging.WARNING
