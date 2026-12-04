@@ -1,3 +1,10 @@
+## v0.13.x (DEVELOPMENT)
+
+Fixes:
+
+- `upcloud`: the new Piteå region (`se-pit1`) is added to the known
+  locations, as the region inventory failed on it
+
 ## v0.13.1 (December 4, 2026)
 
 New features:
