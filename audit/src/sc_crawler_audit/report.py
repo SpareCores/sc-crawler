@@ -205,7 +205,8 @@ def write_report(
             "## Stale triage entries",
             "",
             "Entries in `triage.yaml` not matching any finding anymore: fixed, or the "
-            "values/pages changed. Review and remove them.",
+            "values, pages, extractions or the scope of the run changed. Delete only "
+            "the entries of fixed issues.",
             "",
             "| vendor | type | field | match | verdict | note |",
             "|---|---|---|---|---|---|",

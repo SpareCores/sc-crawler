@@ -11,6 +11,8 @@ readme = "README.md"
 dependencies = [
   "beautifulsoup4",
   "markdownify",
+  # pages marked `browser: true` in sources.yaml; also run `playwright install chromium`
+  "playwright",
   "pydantic",
   "PyYAML",
   "requests",
