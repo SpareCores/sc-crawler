@@ -143,8 +143,14 @@ def parse(
             if not raw.exists():
                 console.log(f"[yellow]{vendor_id}/{page.id}: not fetched[/yellow]")
                 continue
-            extraction = PARSERS[page.parser](raw.read_bytes(), page, vendor_id)
             target = extracted_dir(out, vendor_id)
+            try:
+                extraction = PARSERS[page.parser](raw.read_bytes(), page, vendor_id)
+            except Exception as e:
+                # e.g. a changed page layout: `compare` reports the page as not extracted
+                console.log(f"[red]{vendor_id}/{page.id}: {page.parser} failed: {e!r}")
+                (target / f"{page_slug(page.id)}.json").unlink(missing_ok=True)
+                continue
             target.mkdir(parents=True, exist_ok=True)
             (target / f"{page_slug(page.id)}.json").write_text(
                 extraction.model_dump_json(indent=2, exclude_defaults=True),

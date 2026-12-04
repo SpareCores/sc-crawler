@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -1481,6 +1481,17 @@ def test_browser_pages_are_fetched_with_the_browser(tmp_path):
     session.get.assert_not_called()
     assert not result.error and not result.js_suspect
     assert "$0.03" in (pages_dir(tmp_path, "oci") / "price-list.md").read_text()
+
+    # a snapshot in the other format is replaced, so `parse` cannot pick it up
+    browser.get.return_value = BrowserResponse(
+        url=page.url,
+        status_code=200,
+        content=b"{}",
+        headers={"content-type": "application/json"},
+    )
+    fetch_page("oci", vendor, page, tmp_path, ttl=timedelta(0), browser=browser)
+    assert (pages_dir(tmp_path, "oci") / "price-list.json").exists()
+    assert not (pages_dir(tmp_path, "oci") / "price-list.html").exists()
 
 
 def test_priced_pages_without_prices_are_reported(tmp_path):

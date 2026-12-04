@@ -116,7 +116,8 @@ class Browser:
                         f"Redirected to a URL disallowed by robots.txt: {final_url}"
                     )
                 headers = response.headers
-                if "json" in headers.get("content-type", ""):
+                # as in fetch_page: a .json URL is saved as JSON whatever its type
+                if "json" in headers.get("content-type", "") or url.endswith(".json"):
                     content = response.body()
                 else:
                     try:
@@ -319,6 +320,8 @@ def fetch_page(
     if error is None:
         raw_path = target / f"{slug}.{'json' if is_json else 'html'}"
         raw_path.write_bytes(response.content)
+        # drop the snapshot of an earlier fetch in the other format
+        raw_path.with_suffix(".html" if is_json else ".json").unlink(missing_ok=True)
     if markdown:
         header = (
             f"<!-- source: {response.url} | fetched_at: {now} | "
