@@ -48,6 +48,11 @@ Fixes:
   sample finds no spot price, the instance type is no longer sold on-demand in
   the zone, or the region is inactive. Before, only the spot prices of the
   latest run stayed active.
+- `azure`: on-demand and spot `server_price` rows exist only in the regions
+  where the Resource SKUs API offers the VM size. The Retail Prices API also
+  has meters in regions where the size cannot be deployed (e.g. `westindia`,
+  `qatarcentral`), which listed about 10% of the active size and region pairs
+  as available by mistake.
 
 ## v0.13.0 (December 1, 2026)
 
