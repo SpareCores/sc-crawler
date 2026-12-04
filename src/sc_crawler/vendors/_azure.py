@@ -1,5 +1,6 @@
 """Inventory of Microsoft Azure via its APIs: servers, storages, traffic, IPv4 addresses and managed PostgreSQL (Flexible Server), with their prices."""
 
+import logging
 from collections import defaultdict
 from datetime import UTC, date, datetime
 from functools import cache
@@ -1380,7 +1381,14 @@ def _inventory_server_prices(vendor: Vendor, allocation: Allocation) -> List[dic
     for region_id, server_ids in sorted(not_offered.items()):
         vendor.log(
             f"Skipped {allocation.value} prices of {len(server_ids)} size(s) "
-            f"not offered in {region_id}"
+            f"not offered in {region_id}",
+            logging.DEBUG,
+        )
+    if not_offered:
+        vendor.log(
+            f"Skipped {allocation.value} prices of "
+            f"{sum(len(server_ids) for server_ids in not_offered.values())} "
+            f"size(s) in {len(not_offered)} region(s) where not offered"
         )
     return prices
 

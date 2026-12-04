@@ -1,3 +1,4 @@
+import logging
 from datetime import date
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -2406,5 +2407,8 @@ def test_azure_server_prices_only_in_regions_offering_the_size(inventory, sku_na
         items = inventory(vendor)
     _server_locations.cache_clear()
     assert sorted(item["region_id"] for item in items) == ["eastus", "westeurope"]
-    vendor.log.assert_called_once()
-    assert "westindia" in vendor.log.call_args.args[0]
+    # per-region details at debug level, then a summary at the default level
+    assert vendor.log.call_count == 2
+    debug, summary = vendor.log.call_args_list
+    assert "westindia" in debug.args[0] and debug.args[1] == logging.DEBUG
+    assert "1 size(s) in 1 region(s)" in summary.args[0] and len(summary.args) == 1
