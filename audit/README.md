@@ -282,10 +282,19 @@ entries:
   pages is a placeholder of a client-side availability check.
 - **OVHcloud**: database prices are per cluster (per-node price × nodes); `-eph` flavors are
   excluded by our ingest by design.
-- **UpCloud, Vultr**: marketing/pricing pages block automated clients; only docs are covered.
-  UpCloud database plans are checked against the docs (all plans listed), but not their prices.
-  Vultr database plans have no usable source at all: the pricing pages block us, the docs have no
-  plan list, and the plans API requires an API key.
+- **OCI**: the pricing pages refuse non-browser clients and render their prices with JavaScript
+  (from `cloud-price-list.json`, prices by part number without names), so they are fetched with
+  the browser (`browser: true`). The compute pricing page redirects to the price list. The
+  PostgreSQL pricing page has two prices only: the fee per OCPU hour and the storage per GB month.
+  The cost estimator feed (`cost-estimator-shapes`) is not independent (see `sources.yaml`).
+- **UpCloud, Vultr**: marketing/pricing pages answer with a Cloudflare bot challenge, also to the
+  browser, so they are saved manually from a browser (see the skill); only the docs are fetched.
+  The UpCloud pricing page is the EUR version (`upcloud.com/pricing/`; `/global/` shows USD).
+  `calc.upcloud.com` is not blocked, but embeds the UpCloud API responses (prices, zones, database
+  plans) that our ingest reads, so it is not an independent source. The Vultr pricing page lists
+  all plans (compute, GPU, bare metal, databases), without API names; the Cloud GPU and Managed
+  Databases product pages only link to it. Vultr's plans API requires an API key for databases,
+  and our ingest reads it anyway.
 
 ## Managed database coverage
 
@@ -294,9 +303,10 @@ entries:
 | AWS | engine support page (PostgreSQL column) | pricing page feed | limits, backups, SLA, versions docs |
 | Azure | PostgreSQL compute page + confidential computing page | pricing page (`azure_pricing_html`): single server, all regions | HA, replicas, backups, versions docs |
 | GCP | machine series docs (current tiers only) | per-vCPU/GiB rates by edition/series | SLA, quotas, PITR, versions docs |
+| OCI | none | cost estimator feed (not independent); PostgreSQL fee on the pricing page | overview, HA, limits docs |
 | OVHcloud | prices page | prices page (same in all regions) | capabilities docs |
-| UpCloud | configurations docs | not checked (pricing page blocked) | backups, HA docs |
-| Vultr | none | none | FAQ docs only |
+| UpCloud | configurations docs | pricing page (saved manually, EUR) | backups, HA docs |
+| Vultr | none | pricing page (saved manually; plans without API names) | FAQ docs only |
 
 ## Extending
 

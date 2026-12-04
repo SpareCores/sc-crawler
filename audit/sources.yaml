@@ -531,24 +531,19 @@ vendors:
           the VM.Standard.E5.Flex shape with 4 OCPUs and 32 GB memory). 1 OCPU is
           2 vCPUs on x86 and on the Arm A2/A4 shapes, and 1 vCPU on A1. Only the
           shapes with a service limit in the crawler's tenancy are collected.
-      - id: compute-pricing
-        url: "https://www.oracle.com/cloud/compute/pricing/"
-        kinds: [server_prices, component_rates, gpu]
-        currency: USD
-        price_region: us-ashburn-1
-        notes: >-
-          Blocks automated clients: save it from a browser and import it with
-          `sc-audit import-page oci compute-pricing FILE`. Prices are per OCPU,
-          GB of memory, TB of local NVMe and GPU hour, and are the same in all
-          regions.
       - id: price-list
         url: "https://www.oracle.com/cloud/price-list/"
         kinds: [component_rates]
         currency: USD
         price_region: us-ashburn-1
+        browser: true
         notes: >-
-          Blocks automated clients: save it from a browser and import it with
-          `sc-audit import-page oci price-list FILE`.
+          Refuses non-browser clients and renders its prices with JavaScript
+          (from www.oracle.com/a/ocom/docs/pricing/cloud-price-list.json, which
+          has prices by part number only), so it is fetched with the browser.
+          The compute pricing page (oracle.com/cloud/compute/pricing/)
+          redirects here. Compute prices are per OCPU, GB of memory, TB of
+          local NVMe and GPU hour, and are the same in all regions.
       - id: preemptible
         url: "https://docs.oracle.com/en-us/iaas/Content/Compute/Concepts/preemptible.htm"
         kinds: [server_prices]
@@ -558,8 +553,9 @@ vendors:
       - id: cost-estimator
         url: "https://www.oracle.com/cloud/costestimator.html"
         kinds: [index]
+        browser: true
         notes: >-
-          Blocks automated clients, and JS-rendered anyway, so nothing to import:
+          JS-rendered, so nothing to extract:
           the "Compute - Virtual Machine", "Compute - Bare Metal"
           and "Database with PostgreSQL" configurations are built from the data
           files below (see cost-estimator-shapes). "Database Management" is a
@@ -573,10 +569,10 @@ vendors:
         implies_availability: false
         independent: false
         parser: oci_cost_estimator
+        browser: true
         notes: >-
-          Blocks automated clients: save it from a browser and import it with
-          `sc-audit import-page oci cost-estimator-shapes FILE`. Data feed of
-          the cost estimator: the VM, bare metal and PostgreSQL shapes with the
+          Refuses non-browser clients, so it is fetched with the browser. Data
+          feed of the cost estimator: the VM, bare metal and PostgreSQL shapes with the
           part numbers billed for each, priced from the public price list (the
           same our ingest reads). Not independent: the shape to part number
           mapping of our ingest was built by matching this feed. Fixed
@@ -589,9 +585,11 @@ vendors:
         kinds: [db_prices, component_rates]
         currency: USD
         price_region: us-ashburn-1
+        browser: true
         notes: >-
-          Blocks automated clients: save it from a browser and import it with
-          `sc-audit import-page oci postgresql-pricing FILE`. The service is
+          Refuses non-browser clients and renders its prices with JavaScript, so
+          it is fetched with the browser. It shows two unit prices only: the
+          PostgreSQL fee per OCPU hour and the storage per GB month. The service is
           billed on top of the standard compute and block storage costs: our
           hourly price of a node is the compute shape (OCPUs and memory) plus
           the PostgreSQL fee per OCPU, and readable cluster prices are for two
@@ -664,16 +662,24 @@ vendors:
     hours_per_month: 672
     pages:
       - id: pricing
-        url: "https://upcloud.com/global/pricing/"
+        url: "https://upcloud.com/pricing/"
         kinds: [server_specs, server_prices, gpu, db_specs, db_prices]
         covers: ".*"
         complete: true
         region: de-fra1
         currency: EUR
+        notes: >-
+          Blocks automated clients (bot challenge): save it from a browser and
+          import it with `sc-audit import-page upcloud pricing FILE`. The EUR
+          version; upcloud.com/global/pricing/ shows USD prices, which are not
+          compared with our EUR prices.
       - id: managed-postgresql
         url: "https://upcloud.com/global/postgresql-managed-databases/"
-        kinds: [db_specs, db_prices, db_features]
-        currency: EUR
+        kinds: [db_specs, db_features]
+        notes: >-
+          Blocks automated clients (bot challenge): save it from a browser and
+          import it with `sc-audit import-page upcloud managed-postgresql FILE`.
+          Prices are in USD here, so they are taken from the pricing page (EUR).
       - id: postgresql-ha
         url: "https://upcloud.com/docs/products/managed-postgresql/high-availability/"
         kinds: [db_features]
@@ -692,6 +698,9 @@ vendors:
         url: "https://upcloud.com/data-centres"
         kinds: [regions]
         complete: true
+        notes: >-
+          Blocks automated clients (bot challenge): save it from a browser and
+          import it with `sc-audit import-page upcloud data-centres FILE`.
 
   vultr:
     allowed_domains: [vultr.com]
@@ -702,20 +711,18 @@ vendors:
         kinds: [server_specs, server_prices, gpu, db_specs, db_prices]
         currency: USD
         notes: >-
-          Blocks automated clients: save it from a browser (incl. the #postgresql
-          section) and import it with `sc-audit import-page vultr pricing FILE`.
+          Blocks automated clients (bot challenge): save it from a browser and
+          import it with `sc-audit import-page vultr pricing FILE`. Holds all
+          plans: Cloud Compute, Optimized Cloud Compute, Cloud GPU, Bare Metal
+          and Databases (the product pages of Cloud GPU and Managed Databases
+          only link here).
       - id: bare-metal
         url: "https://www.vultr.com/products/bare-metal/"
         kinds: [server_specs, server_prices]
         currency: USD
-      - id: cloud-gpu
-        url: "https://www.vultr.com/products/cloud-gpu/"
-        kinds: [server_specs, gpu, server_prices]
-        currency: USD
-      - id: managed-databases
-        url: "https://www.vultr.com/products/managed-databases/"
-        kinds: [db_specs, db_prices, db_features]
-        currency: USD
+        notes: >-
+          Blocks automated clients (bot challenge): save it from a browser and
+          import it with `sc-audit import-page vultr bare-metal FILE`.
       - id: vx1
         url: "https://docs.vultr.com/vultr-vx1-cloud-compute"
         kinds: [server_specs]
@@ -747,3 +754,6 @@ vendors:
         url: "https://www.vultr.com/features/datacenter-locations/"
         kinds: [regions]
         complete: true
+        notes: >-
+          Blocks automated clients (bot challenge): save it from a browser and
+          import it with `sc-audit import-page vultr locations FILE`.
