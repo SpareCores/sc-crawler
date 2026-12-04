@@ -772,14 +772,6 @@ entries:
     evidence: audit-runs/2026-11-04.tar.xz
     date: 2026-11-04
   - vendor: azure
-    type: MISSING_IN_DB
-    page: "^regions$"
-    verdict: to_verify
-    note: "New regions on the docs page (Southeast Asia 3 / southeastasia3, Taiwan North / taiwannorth) not in our data: probably not enabled for our subscription."
-    by: claude (cursor)
-    evidence: audit-runs/2026-11-04.tar.xz
-    date: 2026-11-04
-  - vendor: azure
     type: VALUE_MISSING_IN_DB
     field: network_gbps
     verdict: expected
