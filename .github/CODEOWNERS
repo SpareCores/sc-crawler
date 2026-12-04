@@ -1,0 +1,4 @@
+# Code owners are requested for review when a PR is marked ready for review.
+# An approval from any team member is enough to merge.
+# @adam-toth-at-spare-cores follows PRs for the docs and comments only: no approval of code changes.
+* @bridgend84 @daroczig @adam-toth-at-spare-cores
