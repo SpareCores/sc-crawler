@@ -1,8 +1,9 @@
 """Deterministic parsers for official machine-readable vendor sources.
 
 Some vendor pricing pages are rendered from public JSON files hosted by the
-vendor. These are parsed without an LLM. Each parser takes the raw response
-body and the page definition, and returns an `schema.Extraction`.
+vendor, or carry their prices in machine-readable HTML attributes. These are
+parsed without an LLM. Each parser takes the raw response body (JSON or HTML)
+and the page definition, and returns an `schema.Extraction`.
 """
 
 import json
@@ -465,6 +466,105 @@ def oci_cost_estimator(body: bytes, page: SourcePage, vendor: str) -> Extraction
     )
 
 
+def azure_vm_pricing(body: bytes, page: SourcePage, vendor: str) -> Extraction:
+    """Linux VM prices of one region behind azure.microsoft.com/pricing/details/virtual-machines/linux/.
+
+    The page loads them per region from its own feed, e.g.
+    `azure.microsoft.com/api/v3/pricing/virtual-machines/page/linux/us-east/`:
+
+        {"linux-d2sv5-standard": {"perhour": 0.096, "perhourspot": 0.020266,
+                                  "perhourspotplus": 0.021274, ...}, ...}
+
+    The key holds the size without its separators (`d2sv5`, `e16-4as-v4`),
+    which our SKU matching ignores. Reserved, savings plan and spot-plus
+    prices are skipped. The region (its display name) is set on the page by
+    the `follow` of the region list.
+    """
+    prices = []
+    for key, item in json.loads(body).items():
+        match = re.fullmatch(r"linux-(.+)-standard", key)
+        if not match:
+            continue  # e.g. SQL Server images
+        quote = json.dumps({key: item}, sort_keys=True)
+        for allocation, field in (("ondemand", "perhour"), ("spot", "perhourspot")):
+            if item.get(field):
+                prices.append(
+                    ServerPrice(
+                        sku=match.group(1),
+                        region=page.region,
+                        allocation=allocation,
+                        price=item[field],
+                        unit="hour",
+                        currency="USD",
+                        evidence_quote=quote,
+                    )
+                )
+    return _extraction(page, vendor, "azure_vm_pricing", server_prices=prices)
+
+
+def azure_pricing_html(body: bytes, page: SourcePage, vendor: str) -> Extraction:
+    """Instance prices of an azure.microsoft.com pricing page, e.g. PostgreSQL flexible server.
+
+    The price cells show `$-` until the page's script fills them in, but each
+    holds the hourly USD price of every region in a `data-amount` attribute:
+
+        <span class="price-data" data-amount='{"regional":{"us-east":0.178, ...}}'>
+
+    Instance tables (Instance, vCores, Memory, then the prices) follow a tier
+    heading (Burstable, General Purpose, ...) and, except for Burstable, a
+    series heading (e.g. `Dsv5-series`). Only the "Pay as you go" column is
+    used: the price of a single server without high availability (HA servers
+    are billed for the primary and the standby replica). The region slugs are
+    mapped to the names of the page's region selector (`us-east` -> "East US").
+    """
+    from bs4 import BeautifulSoup
+
+    soup = BeautifulSoup(body, "html.parser")
+    region_names = {
+        option["value"]: option.get_text(strip=True)
+        for option in soup.select("select.region-selector option[value]")
+    }
+    prices, tier, series = [], None, None
+    for tag in soup.find_all(["h2", "h3", "h4", "table"]):
+        if tag.name == "h2":
+            tier, series = tag.get_text(strip=True), None
+            continue
+        if tag.name != "table":
+            text = tag.get_text(strip=True)
+            series = text if text.endswith("-series") else None
+            continue
+        columns = [th.get_text(" ", strip=True) for th in tag.select("thead th")]
+        if columns[:1] != ["Instance"] or "Pay as you go" not in columns:
+            continue  # e.g. storage or backup prices
+        price_column = columns.index("Pay as you go")
+        for row in tag.select("tbody tr"):
+            cells = row.find_all("td")
+            amount = cells[price_column].find(attrs={"data-amount": True})
+            if amount is None:
+                continue
+            sku, vcores, memory = (c.get_text(" ", strip=True) for c in cells[:3])
+            group = " / ".join(filter(None, [tier, series]))
+            for slug, price in json.loads(amount["data-amount"])["regional"].items():
+                prices.append(
+                    DbPrice(
+                        sku=sku,
+                        region=region_names.get(slug, slug),
+                        ha_level="none",
+                        ha_strategy="none",
+                        nodes=1,
+                        deployment="Pay as you go (single server, no HA)",
+                        price=price,
+                        unit="hour",
+                        currency="USD",
+                        evidence_quote=(
+                            f"{group}: {sku} | {vcores} vCores | {memory} | "
+                            f"Pay as you go {slug}: {price}/hour"
+                        ),
+                    )
+                )
+    return _extraction(page, vendor, "azure_pricing_html", db_prices=prices)
+
+
 _AZURE_SIZE_ROW_RE = re.compile(r"^\|\s*(Standard_[A-Za-z0-9_\-]+)[\s\d]*\|")
 _AZURE_HEADING_RE = re.compile(r"^(#{1,4}) (.+)$")
 
@@ -546,6 +646,8 @@ PARSERS: Dict[str, Callable[[bytes, SourcePage, str], Extraction]] = {
     "aws_rds_postgresql": aws_rds_postgresql,
     "alicloud_instance_price": alicloud_instance_price,
     "oci_cost_estimator": oci_cost_estimator,
+    "azure_vm_pricing": azure_vm_pricing,
+    "azure_pricing_html": azure_pricing_html,
 }
 
 # parsers that need to resolve the URL to fetch at run time

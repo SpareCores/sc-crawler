@@ -1,4 +1,5 @@
 from datetime import UTC, datetime
+from pathlib import Path
 
 import pytest
 from sc_crawler_audit.compare import compare_vendor
@@ -1340,6 +1341,60 @@ def test_report_shows_page_without_url_as_plain_text(tmp_path):
     report = path.read_text(encoding="utf-8")
     assert "| our-data |" in report
     assert "[our-data]()" not in report
+
+
+FIXTURES = Path(__file__).parent / "fixtures"
+
+
+def test_azure_vm_pricing_parser():
+    from sc_crawler_audit.parsers import azure_vm_pricing
+
+    page = SourcePage(
+        id="vm-pricing/us-east",
+        url="https://azure.microsoft.com/api/v3/pricing/virtual-machines/page/linux/us-east/",
+        kinds=["server_prices"],
+        region="East US",
+    )
+    body = (FIXTURES / "azure_vm_pricing_us-east.json").read_bytes()
+    prices = azure_vm_pricing(body, page, "azure").server_prices
+    # SQL Server images and sizes without a price are skipped; spot-plus,
+    # reserved and savings plan prices are not used
+    assert [(p.sku, p.allocation, p.price) for p in prices] == [
+        ("d2sv5", "ondemand", 0.096),
+        ("d2sv5", "spot", 0.020266),
+        ("e16-4as-v4", "ondemand", 1.008),
+        ("e16-4as-v4", "spot", 0.212184),
+    ]
+    assert {(p.region, p.unit, p.currency) for p in prices} == {
+        ("East US", "hour", "USD")
+    }
+    assert sku_keys("azure", prices[2].sku) & sku_keys("azure", "Standard_E16-4as_v4")
+
+
+def test_azure_pricing_html_parser():
+    from sc_crawler_audit.parsers import azure_pricing_html
+
+    page = SourcePage(
+        id="postgresql-pricing",
+        url="https://azure.microsoft.com/en-us/pricing/details/postgresql/flexible-server/",
+        kinds=["db_prices"],
+    )
+    body = (FIXTURES / "azure_postgresql_pricing.html").read_bytes()
+    prices = azure_pricing_html(body, page, "azure").db_prices
+    # pay as you go only (not the savings plan and reserved columns), one row
+    # per region named as in the region selector; the storage table is skipped
+    assert [(p.sku, p.region, p.price) for p in prices] == [
+        ("B2ats v2", "East US", 0.036),
+        ("B2ats v2", "West Europe", 0.05148),
+        ("D2s v5", "East US", 0.178),
+        ("D2s v5", "us-east-3", 0.178),  # not in the region selector
+        ("D2s v5", "West Europe", 0.25454),
+    ]
+    assert {(p.ha_level, p.ha_strategy, p.nodes, p.unit) for p in prices} == {
+        ("none", "none", 1, "hour")
+    }
+    assert prices[0].evidence_quote.startswith("Burstable: B2ats v2 | 2 vCores")
+    assert prices[2].evidence_quote.startswith("General Purpose / Dsv5-series: D2s v5")
 
 
 def test_follow_url_template_builds_regional_child_pages(tmp_path):

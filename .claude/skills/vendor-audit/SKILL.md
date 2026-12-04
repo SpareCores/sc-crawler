@@ -260,8 +260,11 @@ triage entries added in this run.
 
 - `sc-audit seed-urls` lists vendor URLs cited in our code and docs that
   are not yet in `sources.yaml`.
-- When a page is JS-rendered or moved, look for an official replacement with
-  WebSearch restricted to the vendor's `allowed_domains`, and propose the
-  `sources.yaml` change to the user.
+- When a page is JS-rendered, first look for the feed it loads its data from
+  (the JSON requests of the page, e.g. with Playwright's `page.on("response")`):
+  if our ingest does not read it, propose it as a page with a parser (as the
+  Azure VM pricing feeds). Otherwise, or when a page moved, look for an
+  official replacement with WebSearch restricted to the vendor's
+  `allowed_domains`, and propose the `sources.yaml` change to the user.
 - Mark pages `complete: true` only if they list every SKU matching `covers`;
   this drives the "not at vendor" (possibly made-up SKU) findings.

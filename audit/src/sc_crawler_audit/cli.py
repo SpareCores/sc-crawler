@@ -139,6 +139,8 @@ def parse(
                 continue
             raw = pages_dir(out, vendor_id) / f"{page_slug(page.id)}.json"
             if not raw.exists():
+                raw = raw.with_suffix(".html")
+            if not raw.exists():
                 console.log(f"[yellow]{vendor_id}/{page.id}: not fetched[/yellow]")
                 continue
             extraction = PARSERS[page.parser](raw.read_bytes(), page, vendor_id)

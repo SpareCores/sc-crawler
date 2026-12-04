@@ -361,10 +361,20 @@ vendors:
       - id: gpu-nvadsv710-v5-accelerators
         url: "https://learn.microsoft.com/en-us/azure/virtual-machines/sizes/gpu-accelerated/nvadsv710-v5-series?tabs=sizeaccelerators"
         kinds: [server_specs, gpu]
-      - id: vm-pricing-linux
-        url: "https://azure.microsoft.com/en-us/pricing/details/virtual-machines/linux/"
-        kinds: [server_prices]
-        region: eastus
+      - id: vm-pricing
+        url: "https://azure.microsoft.com/api/v2/pricing/calculator/regions/?culture=en-us"
+        kinds: [index]
+        notes: >-
+          Regions of the Azure pricing pages. The Linux VM pricing page
+          (azure.microsoft.com/en-us/pricing/details/virtual-machines/linux/)
+          loads its prices per region from the followed feeds (about 340 KB
+          each); our ingest reads prices.azure.com instead.
+        follow:
+          # the region objects of the list, not the geographies holding them
+          pattern: '\{"slug":"(?P<slug>[a-z0-9-]+)","displayName":"(?P<region>[^"]+)"\}'
+          url_template: "https://azure.microsoft.com/api/v3/pricing/virtual-machines/page/linux/{slug}/"
+          kinds: [server_prices]
+          parser: azure_vm_pricing
       - id: postgresql-compute
         url: "https://learn.microsoft.com/en-us/azure/postgresql/flexible-server/concepts-compute"
         kinds: [db_specs]
@@ -379,8 +389,13 @@ vendors:
         notes: Confidential computing SKUs supported by PostgreSQL flexible server.
       - id: postgresql-pricing
         url: "https://azure.microsoft.com/en-us/pricing/details/postgresql/flexible-server/"
-        kinds: [db_prices, component_rates]
-        region: eastus
+        kinds: [db_prices]
+        parser: azure_pricing_html
+        notes: >-
+          Pay-as-you-go compute prices of all regions, from the data-amount
+          attributes of the price cells (the visible cells are filled by
+          JavaScript). Storage, backup and extended support prices are not
+          collected.
       - id: postgresql-ha
         url: "https://learn.microsoft.com/en-us/azure/postgresql/high-availability/concepts-high-availability"
         kinds: [db_features]
