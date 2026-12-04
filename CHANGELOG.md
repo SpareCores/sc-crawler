@@ -52,7 +52,7 @@ Fixes:
   where the Resource SKUs API offers the VM size. The Retail Prices API also
   has meters in regions where the size cannot be deployed (e.g. `westindia`,
   `qatarcentral`), which listed about 10% of the active size and region pairs
-  as available by mistake.
+  as available by mistake (#210)
 
 ## v0.13.0 (December 1, 2026)
 
