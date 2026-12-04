@@ -41,6 +41,14 @@ entries:
     by: bridgend84
     evidence: audit-runs/2026-10-31.tar.xz
     date: 2026-11-02
+  - vendor: hcloud
+    type: NO_PRICES_EXTRACTED
+    page: "^cloud$"
+    verdict: expected
+    note: "Overview page with plan-level 'starting from' prices only; per-SKU prices are on the product pages."
+    by: claude (opus, DEV-1155 audit)
+    evidence: audit-runs/2026-12-04.tar.xz
+    date: 2026-12-04
 
   # ---------------------------------------------------------------- aws
   - vendor: aws
@@ -338,6 +346,31 @@ entries:
     by: claude (claude-code)
     evidence: audit-runs/2026-11-20.tar.xz
     date: 2026-11-20
+  - vendor: gcp
+    type: COMPONENT_PRICE_MISMATCH
+    page: "^sql-pricing$"
+    match: "db-perf-optimized-(C4D|N)-\\d+"
+    verdict: confirmed
+    note: "Enterprise Plus memory rates differ from the pricing page (us-central1), vCPU rates match: C4D memory $0.0081 vs $0.0102 per GiB hour, HA memory C4D $0.0182 vs $0.0204 and N2 $0.0200 vs $0.0182 (looks swapped); non-HA N2 matches. Check the memory SKU mapping per series and HA level in inventory_database_prices."
+    by: claude (opus, DEV-1155 audit)
+    evidence: audit-runs/2026-12-04.tar.xz
+    date: 2026-12-04
+  - vendor: gcp
+    type: NO_PRICES_EXTRACTED
+    page: "^sku-group-g4$"
+    verdict: expected
+    note: "Lists billing SKU names and ids only, no prices."
+    by: claude (opus, DEV-1155 audit)
+    evidence: audit-runs/2026-12-04.tar.xz
+    date: 2026-12-04
+  - vendor: gcp
+    type: NO_PRICES_EXTRACTED
+    page: "^(pricing-overview|all-pricing)$"
+    verdict: to_verify
+    note: "The price tables of this page are rendered client-side; the per-family pricing pages hold the same prices. Consider dropping its price kinds, or fetching it with browser: true."
+    by: claude (opus, DEV-1155 audit)
+    evidence: audit-runs/2026-12-04.tar.xz
+    date: 2026-12-04
 
   # ---------------------------------------------------------------- alicloud
   - vendor: alicloud
@@ -573,6 +606,23 @@ entries:
     by: claude (claude-code)
     evidence: audit-runs/2026-11-20.tar.xz
     date: 2026-11-20
+  - vendor: upcloud
+    type: PRICE_MISMATCH
+    page: "^pricing$"
+    match: "(Developer|General Purpose|High CPU|High Memory) \\d+ CPU \\d+ GB"
+    verdict: false_positive
+    note: "Legacy plans of the pricing page, shown without API names, are matched by specs to the current STARTER/PREMIUM sizes (e.g. 'Developer 1 CPU 1 GB' to STARTER-1xCPU-1GB), so the prices of different plans are compared."
+    by: claude (opus, DEV-1155 audit)
+    evidence: audit-runs/2026-12-04.tar.xz
+    date: 2026-12-04
+  - vendor: upcloud
+    type: MISSING_IN_DB
+    page: "^managed-postgresql$"
+    verdict: false_positive
+    note: "The marketing page shows the plans without API names (labels made up by the extraction, e.g. 'PostgreSQL Standard 2 CPU 4 GB'); the configurations docs list the same plans with their API names and match ours."
+    by: claude (opus, DEV-1155 audit)
+    evidence: audit-runs/2026-12-04.tar.xz
+    date: 2026-12-04
 
   # ---------------------------------------------------------------- ovh
   - vendor: ovh
@@ -635,6 +685,14 @@ entries:
     by: claude (claude-code)
     evidence: audit-runs/2026-11-20.tar.xz
     date: 2026-11-20
+  - vendor: ovh
+    type: NO_PRICES_EXTRACTED
+    page: "^postgresql$"
+    verdict: expected
+    note: "Marketing page with 'from' prices per plan, without SKUs; per-SKU prices are on the prices page."
+    by: claude (opus, DEV-1155 audit)
+    evidence: audit-runs/2026-12-04.tar.xz
+    date: 2026-12-04
 
   - vendor: ovh
     type: STORAGE_IDS_EMPTY
@@ -907,6 +965,78 @@ entries:
     by: claude (claude-code)
     evidence: audit-runs/2026-11-20.tar.xz
     date: 2026-11-20
+  - vendor: azure
+    type: PRICE_MISMATCH
+    page: "^postgresql-pricing$"
+    match: "Standard_D\\d+s_v5"
+    verdict: confirmed
+    note: "The pricing page and the Retail Prices API agree on Dsv5 at $0.089 per vCore hour (eastus D2s_v5 $0.178, meter 'General Purpose Dsv5 Ser Comp', effective 2026-11-01); we store $0.125 per vCore (D2s_v5 $0.25), while Ddsv5 matches. Likely _pg_lookup_retail_price in _azure.py: the '<series> Series Compute' match misses the abbreviated 'Dsv5 Ser Comp' product name and a fallback picks another meter."
+    by: claude (opus, DEV-1155 audit)
+    evidence: audit-runs/2026-12-04.tar.xz
+    date: 2026-12-04
+  - vendor: azure
+    type: PRICE_MISSING_IN_DB
+    page: "^postgresql-pricing$"
+    verdict: to_verify
+    note: "The page prices all 215 active PostgreSQL SKUs in regions where we have no price (e.g. Standard_B16as_v2 has no price at all). Check the regions of _pg_database_regions and the per-region Retail lookup in inventory_database_prices."
+    by: claude (opus, DEV-1155 audit)
+    evidence: audit-runs/2026-12-04.tar.xz
+    date: 2026-12-04
+  - vendor: azure
+    type: PRICE_MISMATCH
+    page: "^vm-pricing/"
+    match: "Standard_[DEM]\\d+pl?s_v\\d"
+    verdict: to_verify
+    note: "Two official sources disagree: our price equals the Retail Prices API (D4ps_v7 eastus $0.196, effective 2026-11-01), the pricing page feed shows about 16% more ($0.228) for the Arm ps/pls sizes. Re-check on the next run."
+    by: claude (opus, DEV-1155 audit)
+    evidence: audit-runs/2026-12-04.tar.xz
+    date: 2026-12-04
+  - vendor: azure
+    type: PRICE_MISMATCH
+    page: "^vm-pricing/"
+    match: "Standard_E\\d+-\\d+s_v\\d"
+    verdict: to_verify
+    note: "Constrained vCPU sizes: the Retail Prices API (and our data) bill them like the base size (E96-48s_v6 = E96s_v6 = $6.35 in eastus), the pricing page feed shows a third of it ($2.117)."
+    by: claude (opus, DEV-1155 audit)
+    evidence: audit-runs/2026-12-04.tar.xz
+    date: 2026-12-04
+  - vendor: azure
+    type: PRICE_MISMATCH
+    field: "spot hourly price"
+    page: "^vm-pricing/"
+    match: "Standard_FX\\d+(-\\d+)?m(d)?s_v2"
+    verdict: to_verify
+    note: "Our spot price equals the Retail Prices API (FX24mds_v2 australiacentral2 $0.4825, 10% of on-demand); the pricing page feed shows 20% ($0.965), above its own spot-plus price."
+    by: claude (opus, DEV-1155 audit)
+    evidence: audit-runs/2026-12-04.tar.xz
+    date: 2026-12-04
+  - vendor: azure
+    type: PRICE_MISMATCH
+    page: "^vm-pricing/"
+    match: "Standard_F\\d+ams_v6"
+    verdict: to_verify
+    note: "Our price equals the Retail Prices API (F16ams_v6 newzealandnorth $2.105, effective 2026-12-01); the pricing page feed shows $0.18, below eastus ($1.432)."
+    by: claude (opus, DEV-1155 audit)
+    evidence: audit-runs/2026-12-04.tar.xz
+    date: 2026-12-04
+  - vendor: azure
+    type: PRICE_MISMATCH
+    page: "^vm-pricing/"
+    match: "Standard_M(32|64)ls_v4"
+    verdict: to_verify
+    note: "Our price equals the Retail Prices API, changed on 2026-12-01 (M32ls_v4 eastus2 $4.1705); the pricing page feed still shows the old price ($3.9098)."
+    by: claude (opus, DEV-1155 audit)
+    evidence: audit-runs/2026-12-04.tar.xz
+    date: 2026-12-04
+  - vendor: azure
+    type: PRICE_MISSING_IN_DB
+    page: "^vm-pricing/"
+    match: "Standard_NG32adms_V620_v1"
+    verdict: to_verify
+    note: "The Retail Prices API has no Consumption price for this active size (so neither do we); the pricing page feed lists it (eastus2 $3.302)."
+    by: claude (opus, DEV-1155 audit)
+    evidence: audit-runs/2026-12-04.tar.xz
+    date: 2026-12-04
 
   # ---------------------------------------------------------------- oci
   - vendor: oci
@@ -918,6 +1048,14 @@ entries:
     by: claude (claude-code)
     evidence: audit-runs/2026-11-20.tar.xz
     date: 2026-11-20
+  - vendor: oci
+    type: NO_PRICES_EXTRACTED
+    page: "^preemptible$"
+    verdict: expected
+    note: "States the 50% preemptible discount only, no prices."
+    by: claude (opus, DEV-1155 audit)
+    evidence: audit-runs/2026-12-04.tar.xz
+    date: 2026-12-04
 
   # ---------------------------------------------------------------- vultr
   - vendor: vultr
@@ -942,3 +1080,47 @@ entries:
     note: "Database storage is bundled in the plan and only changes with a plan change (docs.vultr.com/products/storage/databases/postgresql/management/resize-databases), so the empty list is by design (_vultr.py inventory_databases). Confirmed by Gergely on Slack, 2026-11-24 (DEV-1179)."
     by: claude (claude-code)
     date: 2026-11-24
+  - vendor: vultr
+    type: NOT_AT_VENDOR
+    page: "^locations$"
+    region: ewr
+    verdict: false_positive
+    note: "Naming only: the location table calls our New Jersey 'New York Area' (the page's ping test list uses our name)."
+    by: claude (opus, DEV-1155 audit)
+    evidence: audit-runs/2026-12-04.tar.xz
+    date: 2026-12-04
+  - vendor: vultr
+    type: NOT_AT_VENDOR
+    page: "^locations$"
+    region: sjc
+    verdict: false_positive
+    note: "Naming only: the location table calls our Silicon Valley 'San Francisco Bay Area' (the page's ping test list uses our name)."
+    by: claude (opus, DEV-1155 audit)
+    evidence: audit-runs/2026-12-04.tar.xz
+    date: 2026-12-04
+  - vendor: vultr
+    type: NOT_AT_VENDOR
+    page: "^locations$"
+    region: tlv
+    verdict: false_positive
+    note: "Naming only: the location table calls our Tel Aviv 'Tel Aviv-Yafo' (the page's ping test list uses our name)."
+    by: claude (opus, DEV-1155 audit)
+    evidence: audit-runs/2026-12-04.tar.xz
+    date: 2026-12-04
+  - vendor: vultr
+    type: FEATURE_MISMATCH
+    page: "^db-backups$"
+    field: continuous_backups_days
+    verdict: to_verify
+    note: "The page says Hobbyist plans have no backups ('None'); we store NULL instead of 0 for the hobbyist plans. Decide whether 0 should be stored."
+    by: claude (opus, DEV-1155 audit)
+    evidence: audit-runs/2026-12-04.tar.xz
+    date: 2026-12-04
+  - vendor: vultr
+    type: SERIES_MERGED
+    page: "^vx1$"
+    verdict: false_positive
+    note: "The same series is spelled 'General Purpose (`vx1-g-`)' on the VX1 docs and 'VX1 General Purpose' on the pricing page."
+    by: claude (opus, DEV-1155 audit)
+    evidence: audit-runs/2026-12-04.tar.xz
+    date: 2026-12-04
