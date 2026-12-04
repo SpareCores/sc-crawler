@@ -21,6 +21,7 @@ from .parsers import URL_RESOLVERS
 from .schema import PageKind, SourcePage, VendorSources
 from .sources import (
     child_page,
+    discovered_children,
     discovered_path,
     is_allowed,
     page_slug,
@@ -214,21 +215,33 @@ def fetch_page(
 
     if page.follow and error is None:
         pattern = re.compile(page.follow.pattern)
-        if is_json:
-            # e.g. a docs table of contents with (relative) "href" values
-            links = [
-                urldefrag(urljoin(response.url, href))[0]
-                for href in re.findall(r'"href"\s*:\s*"([^"]+)"', response.text)
-            ]
+        if page.follow.url_template:
+            # e.g. one price feed per region of a region list
+            children = {}
+            for match in pattern.finditer(response.text):
+                url = page.follow.url_template.format(**match.groupdict())
+                children[url] = {"url": url, "region": match.groupdict().get("region")}
+            children = [
+                child
+                for child in children.values()
+                if is_allowed(child["url"], vendor.allowed_domains)
+            ][: page.follow.max_pages]
         else:
-            links = extract_links(response.text, response.url)
-        children = list(
-            dict.fromkeys(
-                url
-                for url in links
-                if pattern.search(url) and is_allowed(url, vendor.allowed_domains)
-            )
-        )[: page.follow.max_pages]
+            if is_json:
+                # e.g. a docs table of contents with (relative) "href" values
+                links = [
+                    urldefrag(urljoin(response.url, href))[0]
+                    for href in re.findall(r'"href"\s*:\s*"([^"]+)"', response.text)
+                ]
+            else:
+                links = extract_links(response.text, response.url)
+            children = list(
+                dict.fromkeys(
+                    url
+                    for url in links
+                    if pattern.search(url) and is_allowed(url, vendor.allowed_domains)
+                )
+            )[: page.follow.max_pages]
         path = discovered_path(out_dir, vendor_id)
         discovered = json.loads(path.read_text()) if path.exists() else {}
         discovered[page.id] = children
@@ -262,10 +275,11 @@ def fetch_vendor(
             progress(result)
         path = discovered_path(out_dir, vendor_id)
         if page.follow and not dry_run and not result.error and path.exists():
-            for url in json.loads(path.read_text()).get(page.id, []):
-                if url not in seen:
-                    seen.add(url)
-                    queue.append(child_page(page, url))
+            discovered = json.loads(path.read_text())
+            for child in discovered_children(discovered, page.id):
+                if child["url"] not in seen:
+                    seen.add(child["url"])
+                    queue.append(child_page(page, **child))
     return results
 
 

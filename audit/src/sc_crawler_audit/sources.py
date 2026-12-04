@@ -64,7 +64,9 @@ def discovered_path(out_dir: Path, vendor_id: str) -> Path:
     return pages_dir(out_dir, vendor_id) / "_discovered.json"
 
 
-def child_page(parent: SourcePage, url: str) -> SourcePage:
+def child_page(
+    parent: SourcePage, url: str, region: Optional[str] = None
+) -> SourcePage:
     """Build a page definition for a link discovered on a `follow` page."""
     slug = urlparse(url).path.rstrip("/").rsplit("/", 1)[-1] or "index"
     query = urlparse(url).query
@@ -76,12 +78,21 @@ def child_page(parent: SourcePage, url: str) -> SourcePage:
         kinds=parent.follow.kinds,
         covers=parent.follow.covers,
         complete=parent.follow.complete,
+        parser=parent.follow.parser,
         listing_parser=parent.follow.listing_parser,
-        region=parent.region,
+        region=region or parent.region,
         currency=parent.currency,
         independent=parent.independent,
         follow=parent.follow if parent.follow.recursive else None,
     )
+
+
+def discovered_children(discovered: dict, page_id: str) -> List[dict]:
+    """Child pages found by `fetch` on a page: `url` and optional `region`."""
+    return [
+        child if isinstance(child, dict) else {"url": child}
+        for child in discovered.get(page_id, [])
+    ]
 
 
 def iter_pages(
@@ -102,10 +113,10 @@ def iter_pages(
         page = queue.pop(0)
         yield page
         if page.follow:
-            for url in discovered.get(page.id, []):
-                if url not in seen:
-                    seen.add(url)
-                    queue.append(child_page(page, url))
+            for child in discovered_children(discovered, page.id):
+                if child["url"] not in seen:
+                    seen.add(child["url"])
+                    queue.append(child_page(page, **child))
 
 
 def selected_vendors(

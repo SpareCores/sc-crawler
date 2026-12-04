@@ -40,10 +40,24 @@ class FollowLinks(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    pattern: str = Field(description="Regex the absolute child URL must match.")
+    pattern: str = Field(
+        description=(
+            "Regex the absolute child URL must match; with `url_template`, regex on "
+            "the raw response whose named groups fill the template."
+        )
+    )
+    url_template: Optional[str] = Field(
+        default=None,
+        description=(
+            "Build the child URLs from the matches of `pattern` (e.g. one price feed "
+            "per region of a region list) instead of following links. A `region` "
+            "group sets the region of the child page."
+        ),
+    )
     kinds: List[PageKind]
     covers: Optional[str] = None
     complete: bool = False
+    parser: Optional[str] = None
     listing_parser: Optional[str] = None
     max_pages: int = 300
     recursive: bool = Field(

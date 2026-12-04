@@ -1340,3 +1340,55 @@ def test_report_shows_page_without_url_as_plain_text(tmp_path):
     report = path.read_text(encoding="utf-8")
     assert "| our-data |" in report
     assert "[our-data]()" not in report
+
+
+def test_follow_url_template_builds_regional_child_pages(tmp_path):
+    from unittest.mock import Mock
+
+    from sc_crawler_audit.fetch import fetch_page
+    from sc_crawler_audit.sources import iter_pages
+
+    regions = (
+        '[{"slug":"united-states","displayName":"United States","regions":['
+        '{"slug":"us-east","displayName":"East US"},'
+        '{"slug":"us-west","displayName":"West US"}]}]'
+    )
+    page = SourcePage(
+        id="vm-pricing",
+        url="https://azure.microsoft.com/api/v2/pricing/calculator/regions/",
+        kinds=["index"],
+        follow={
+            "pattern": r'\{"slug":"(?P<slug>[a-z0-9-]+)","displayName":"(?P<region>[^"]+)"\}',
+            "url_template": "https://azure.microsoft.com/api/v3/linux/{slug}/",
+            "kinds": ["server_prices"],
+            "parser": "azure_vm_pricing",
+        },
+    )
+    vendor = VendorSources(allowed_domains=["azure.microsoft.com"], pages=[page])
+    session = Mock()
+    session.get.return_value = Mock(
+        url=page.url,
+        status_code=200,
+        content=regions.encode(),
+        text=regions,
+        headers={"content-type": "application/json"},
+    )
+    fetch_page("azure", vendor, page, tmp_path, session=session)
+    children = [
+        (p.id, p.url, p.region, p.parser) for p in iter_pages(vendor, "azure", tmp_path)
+    ][1:]
+    # the geography holding the regions is not a region
+    assert children == [
+        (
+            "vm-pricing/us-east",
+            "https://azure.microsoft.com/api/v3/linux/us-east/",
+            "East US",
+            "azure_vm_pricing",
+        ),
+        (
+            "vm-pricing/us-west",
+            "https://azure.microsoft.com/api/v3/linux/us-west/",
+            "West US",
+            "azure_vm_pricing",
+        ),
+    ]

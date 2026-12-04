@@ -127,7 +127,7 @@ Per page:
 | `implies_availability` | `false` for generic price lists that cover SKU/region pairs which may not be sold |
 | `parser` | name of a deterministic parser in `parsers.PARSERS` |
 | `listing_parser` | name of a deterministic parser in `parsers.LISTING_PARSERS` for the exact SKU and series list of the page, run on its Markdown in addition to the LLM extraction |
-| `follow` | discover child pages: `pattern` (regex on absolute URLs), `kinds`, `covers`, `complete`, `listing_parser`, `max_pages`, `recursive` |
+| `follow` | discover child pages: `pattern` (regex on absolute URLs), `kinds`, `covers`, `complete`, `parser`, `listing_parser`, `max_pages`, `recursive`; with `url_template`, `pattern` is a regex on the raw response whose named groups fill the template, and a `region` group sets the child page's region (e.g. one Azure VM price feed per region of a region list) |
 
 Child pages get ids like `<parent id>/<url slug>`. Pages are visited breadth-first, in the same
 order in `fetch` and `iter_pages`, so a page linked from several parents always gets the same id.
