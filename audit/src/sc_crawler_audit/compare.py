@@ -82,6 +82,8 @@ class Finding:
             # a SKU missing in our data is one finding, whatever each page shows
             # of it (e.g. the specs from the LLM, the series from a listing parser)
             None if self.type == "MISSING_IN_DB" else str(self.theirs),
+            # a finding about the page itself, not about a resource of ours
+            self.page_id if self.type == "NO_PRICES_EXTRACTED" else None,
         )
 
     def to_dict(self) -> dict:

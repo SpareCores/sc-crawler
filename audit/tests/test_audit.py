@@ -1393,8 +1393,14 @@ def test_azure_pricing_html_parser():
     assert {(p.ha_level, p.ha_strategy, p.nodes, p.unit) for p in prices} == {
         ("none", "none", 1, "hour")
     }
-    assert prices[0].evidence_quote.startswith("Burstable: B2ats v2 | 2 vCores")
-    assert prices[2].evidence_quote.startswith("General Purpose / Dsv5-series: D2s v5")
+    # verbatim headings, cells and the region's entry of the data-amount attribute
+    assert prices[0].evidence_quote == (
+        'Burstable | B2ats v2 | 2 | 1 GiB | data-amount: "us-east":0.036'
+    )
+    assert prices[2].evidence_quote == (
+        "General Purpose / Dsv5-series | D2s v5 | 2 | 8 GiB | "
+        'data-amount: "us-east":0.178'
+    )
 
 
 def test_follow_url_template_builds_regional_child_pages(tmp_path):
@@ -1529,3 +1535,67 @@ def test_priced_pages_without_prices_are_reported(tmp_path):
     )
     assert empty["not-fetched"].note.startswith("Not extracted")
     assert empty["feeds"].field == "child pages"
+
+
+def test_no_prices_findings_of_pages_are_not_merged(tmp_path):
+    pages = [
+        SourcePage(id=page_id, url=f"https://www.hetzner.com/{page_id}", kinds=["server_prices"])
+        for page_id in ("overview", "all-prices")
+    ]  # fmt: skip
+    vendor = VendorSources(allowed_domains=["hetzner.com"], pages=pages)
+    findings, _ = compare_vendor("hcloud", vendor, _ours(), tmp_path)
+    empty = _by(findings, "NO_PRICES_EXTRACTED")
+    assert sorted(f.page_id for f in empty) == ["all-prices", "overview"]
+    assert all(not f.also_on_pages for f in empty)
+
+
+def test_browser_follows_robots_txt():
+    from unittest.mock import Mock
+
+    from sc_crawler_audit.fetch import Browser
+
+    robots = {
+        "https://www.oracle.com": (
+            200,
+            "User-agent: *\nDisallow: /splash/\nAllow: /\n",
+        ),
+        "https://missing.example.com": (404, ""),
+        "https://refused.example.com": (403, ""),
+    }
+    visited = []
+
+    def new_page():
+        def goto(url, timeout):
+            visited.append(url)
+            status, text = robots[url.removesuffix("/robots.txt")]
+            return Mock(status=status, text=Mock(return_value=text))
+
+        return Mock(goto=goto)
+
+    context = Mock(new_page=new_page)
+    browser = Browser()
+    assert browser.allowed(context, "https://www.oracle.com/cloud/price-list/")
+    assert not browser.allowed(context, "https://www.oracle.com/splash/x")
+    assert visited == ["https://www.oracle.com/robots.txt"]  # read once per site
+    assert browser.allowed(context, "https://missing.example.com/a")
+    assert not browser.allowed(context, "https://refused.example.com/a")
+
+
+def test_browser_restarts_after_disconnect():
+    from unittest.mock import Mock
+
+    from playwright.sync_api import Error
+    from sc_crawler_audit.fetch import Browser
+
+    browser = Browser()
+    playwright = Mock()
+    browser._playwright = playwright
+    browser._browser = Mock(
+        new_context=Mock(side_effect=Error("Browser has been closed")),
+        is_connected=Mock(return_value=False),
+    )
+    with pytest.raises(ValueError, match="Browser has been closed"):
+        browser.get("https://www.oracle.com/cloud/price-list/")
+    # the next page launches a new browser
+    assert browser._browser is None
+    playwright.stop.assert_called_once()

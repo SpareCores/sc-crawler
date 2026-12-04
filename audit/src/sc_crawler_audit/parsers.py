@@ -545,6 +545,10 @@ def azure_pricing_html(body: bytes, page: SourcePage, vendor: str) -> Extraction
             sku, vcores, memory = (c.get_text(" ", strip=True) for c in cells[:3])
             group = " / ".join(filter(None, [tier, series]))
             for slug, price in json.loads(amount["data-amount"])["regional"].items():
+                # the region's entry as written in the attribute, e.g. "us-east":0.178
+                raw = re.search(
+                    rf'"{re.escape(slug)}"\s*:\s*[^,}}]+', amount["data-amount"]
+                ).group()
                 prices.append(
                     DbPrice(
                         sku=sku,
@@ -556,9 +560,11 @@ def azure_pricing_html(body: bytes, page: SourcePage, vendor: str) -> Extraction
                         price=price,
                         unit="hour",
                         currency="USD",
+                        # verbatim headings and cells, and the region's entry
+                        # of the "Pay as you go" cell's data-amount attribute
                         evidence_quote=(
-                            f"{group}: {sku} | {vcores} vCores | {memory} | "
-                            f"Pay as you go {slug}: {price}/hour"
+                            f"{group} | {sku} | {vcores} | {memory} | "
+                            f"data-amount: {raw}"
                         ),
                     )
                 )

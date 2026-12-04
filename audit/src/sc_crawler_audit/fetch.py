@@ -12,7 +12,7 @@ from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import List, Optional
-from urllib.parse import urldefrag, urljoin
+from urllib.parse import urldefrag, urljoin, urlsplit
 
 import requests
 
@@ -50,13 +50,49 @@ class Browser:
 
     Runs unmodified, with its default user agent (HeadlessChrome), without
     stealth patches, and never solves bot challenges: a page answering with a
-    challenge stays an error, to be saved manually (see `import_page`).
-    Started on first use; needs `playwright install chromium` once.
+    challenge stays an error, to be saved manually (see `import_page`). Pages
+    (and their redirect targets) disallowed by the site's robots.txt for
+    `ROBOTS_AGENT` are refused; the page's own subrequests are not checked, as
+    in any browser. Started on first use; needs `playwright install chromium`
+    once.
     """
+
+    ROBOTS_AGENT = "HeadlessChrome"
 
     def __init__(self):
         self._playwright = None
         self._browser = None
+        # robots.txt parser per site, e.g. "https://www.oracle.com"
+        self._robots = {}
+
+    def allowed(self, context, url: str) -> bool:
+        """Whether the robots.txt of the URL's site allows fetching it.
+
+        robots.txt is read with the browser too, as some sites refuse it to
+        non-browser clients. Missing (4xx): all allowed; refused (401/403) or
+        unavailable: nothing allowed, as `urllib.robotparser` does.
+        """
+        from urllib.robotparser import RobotFileParser
+
+        parts = urlsplit(url)
+        site = f"{parts.scheme}://{parts.netloc}"
+        if site not in self._robots:
+            parser = RobotFileParser()
+            tab = context.new_page()
+            try:
+                response = tab.goto(f"{site}/robots.txt", timeout=60_000)
+                status = response.status if response else 0
+                robots = response.text() if status == 200 else None
+            finally:
+                tab.close()
+            if robots is not None:
+                parser.parse(robots.splitlines())
+            elif 400 <= status < 500 and status not in (401, 403):
+                parser.allow_all = True
+            else:
+                parser.disallow_all = True
+            self._robots[site] = parser
+        return self._robots[site].can_fetch(self.ROBOTS_AGENT, url)
 
     def get(self, url: str, timeout: float = 120) -> BrowserResponse:
         from playwright.sync_api import Error, sync_playwright
@@ -68,10 +104,17 @@ class Browser:
                 self._browser = self._playwright.chromium.launch()
             context = self._browser.new_context()
             try:
+                if not self.allowed(context, url):
+                    raise ValueError(f"Disallowed by robots.txt: {url}")
                 tab = context.new_page()
                 response = tab.goto(url, wait_until="load", timeout=timeout * 1000)
                 if response is None:
                     raise ValueError(f"No response from {url}")
+                final_url = urldefrag(tab.url)[0]
+                if not self.allowed(context, final_url):
+                    raise ValueError(
+                        f"Redirected to a URL disallowed by robots.txt: {final_url}"
+                    )
                 headers = response.headers
                 if "json" in headers.get("content-type", ""):
                     content = response.body()
@@ -82,17 +125,19 @@ class Browser:
                     except PlaywrightTimeout:
                         pass  # e.g. analytics keep the network busy
                     content = tab.content().encode("utf-8")
-                return BrowserResponse(
-                    urldefrag(tab.url)[0], response.status, content, headers
-                )
+                return BrowserResponse(final_url, response.status, content, headers)
             finally:
                 context.close()
         except Error as e:
+            if self._browser is not None and not self._browser.is_connected():
+                # e.g. crashed: start a new one for the next page
+                self.close()
             raise ValueError(f"Browser: {e}") from e
 
     def close(self):
         if self._browser is not None:
-            self._browser.close()
+            if self._browser.is_connected():
+                self._browser.close()
             self._playwright.stop()
             self._browser = self._playwright = None
 
