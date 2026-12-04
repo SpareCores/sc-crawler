@@ -1,4 +1,4 @@
-## v0.13.x (DEVELOPMENT)
+## v0.13.1 (December 4, 2026)
 
 New features:
 
