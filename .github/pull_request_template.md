@@ -10,7 +10,7 @@
 
 <!--
 Tick only what was done. Leave a check that starts with "If …" unticked when its
-condition doesn't hold. Where a check has options below it, also tick the ones you did.
+condition doesn't hold. Where a line lists options below it, tick the ones you did.
 Explain any other unticked check in the description.
 The AI review and reading checks can't be skipped: without them, the PR isn't ready for review.
 -->
@@ -23,23 +23,25 @@ AI review:
 
 Manual testing:
 
-- [ ] If the change affects the crawl or the data: ran `sc-crawler pull` locally for
+- If the change affects the crawl or the data, ran `sc-crawler pull` locally for:
   - [ ] the affected vendors and records only (`--include-vendor`, `--include-records`)
   - [ ] all vendors and records
-- [ ] If the data changed: compared the result with the previous data (e.g. `sc-crawler dump` and `diff -r` against the `data/` folder of `sc-data-dumps`), and checked the changed values against the vendors' own pages or APIs with
+- [ ] If the data changed: compared the result with the previous data (e.g. `sc-crawler dump` and `diff -r` against the `data/` folder of `sc-data-dumps`)
+- If the data changed, checked the changed values against the vendors' own pages or APIs with:
   - [ ] spot checks
   - [ ] a review of every changed value
-- [ ] If the data changed a lot: attached the output of an example run (e.g. the SQLite file or the dump diff), so the reviewer can spot-check it
+- [ ] If the data changed a lot: attached or linked the output of an example run (e.g. the SQLite file or the dump diff), so the reviewer can spot-check it
 - [ ] If the change affects `sc-crawler sync`: ran it twice in a row with the same source and target, and the second run reported no new, updated or deleted rows
+- [ ] If the change affects other CLI commands (e.g. `copy`, `dump`, `hash`): ran them on a local database and checked the output
 
 Database:
 
 - [ ] If the database schema changed: added an Alembic migration following `src/sc_crawler/alembic/README.md`, and noted in the description that the PR waits for the coordinated production rollout
-- [ ] If the database schema changed: tested the migration on
+- If the database schema changed, tested the migration on:
   - [ ] SQLite
   - [ ] PostgreSQL
   - [ ] a PostgreSQL clone of the production database, followed by `sc-crawler pull`
-- [ ] If the database schema changed: attached the SQL of the offline PostgreSQL migration (`sc-crawler schemas upgrade --scd --sql`), to be applied on the production database
+- [ ] If the database schema changed: attached or linked the SQL of the offline PostgreSQL migration (`sc-crawler schemas upgrade --connection-string postgresql://… --scd --sql --revision <prod revision>:heads`), to be applied on the production database
 
 Documentation:
 
