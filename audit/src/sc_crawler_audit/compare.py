@@ -4,6 +4,7 @@ Everything here is deterministic: the LLM only extracts rows from vendor
 pages, and all unit conversions, matching and tolerances are applied here.
 """
 
+import json
 import re
 from collections import Counter, defaultdict
 from dataclasses import asdict, dataclass
@@ -14,9 +15,18 @@ from typing import Dict, List, Optional, Tuple
 from .export import Ours, norm
 from .parsers import LISTING_PARSERS
 from .schema import Extraction, PageKind, SourcePage, VendorSources
-from .sources import extracted_dir, iter_pages, listing_path, page_slug
+from .sources import (
+    discovered_children,
+    discovered_path,
+    extracted_dir,
+    iter_pages,
+    listing_path,
+    page_slug,
+)
 
 MIB_PER_GIB = 1024
+
+PRICE_KINDS = {PageKind.SERVER_PRICES, PageKind.DB_PRICES, PageKind.COMPONENT_RATES}
 
 # where to look first in our ingest code for each finding type
 CODE_HINTS = {
@@ -149,7 +159,9 @@ class Comparer:
     # ##########################################################################
     # helpers
 
-    def add(self, page: SourcePage, type_: str, severity: str, hint: str, **kwargs):
+    def add(
+        self, page: SourcePage, type_: str, severity: str, hint: Optional[str], **kwargs
+    ):
         if type_ in ("STATUS_MISMATCH", "PRICE_MISSING_IN_DB", "NOT_AT_VENDOR"):
             # our status is aggregated over all regions, while the vendor page may
             # only cover some: show where we have prices to help the triage
@@ -168,7 +180,7 @@ class Comparer:
                 independent=page.independent,
                 feed=bool(page.parser),
                 spec_authority=page.spec_authority,
-                code_hint=f"vendors/_{self.vendor_id}.py:{CODE_HINTS[hint]}",
+                code_hint=hint and f"vendors/_{self.vendor_id}.py:{CODE_HINTS[hint]}",
                 **kwargs,
             )
         )
@@ -935,6 +947,46 @@ class Comparer:
                         note="Active region in our data, not on the vendor's region list.",
                     )  # fmt: skip
 
+    def price_coverage(self, out_dir: Path, pages: List[Tuple[SourcePage, Extraction]]):
+        """Report priced pages without any extracted price.
+
+        Otherwise a page whose prices could not be fetched or extracted (e.g.
+        JS-rendered, blocked, or a changed layout) would pass as a clean result.
+        """
+        rows, notes = Counter(), {}
+        for page, extraction in pages:
+            rows[page.id] += (
+                len(extraction.server_prices)
+                + len(extraction.db_prices)
+                + len(extraction.component_rates)
+            )
+            if extraction.notes:
+                notes[page.id] = extraction.notes
+        path = discovered_path(out_dir, self.vendor_id)
+        discovered = json.loads(path.read_text()) if path.exists() else {}
+        for page in iter_pages(self.vendor, self.vendor_id, out_dir):
+            if (
+                page.follow
+                and set(page.follow.kinds) & PRICE_KINDS
+                and not discovered_children(discovered, page.id)
+            ):
+                self.add(
+                    page, "NO_PRICES_EXTRACTED", "medium", None, field="child pages",
+                    note="No priced child pages discovered: not fetched, the fetch "
+                    "failed, or the page changed.",
+                )  # fmt: skip
+            if not set(page.kinds) & PRICE_KINDS or rows[page.id]:
+                continue
+            if page.id in rows:
+                reason = "Extracted, but without any price."
+            else:
+                reason = "Not extracted: not fetched, the fetch failed, or pending."
+            self.add(
+                page, "NO_PRICES_EXTRACTED", "medium", None,
+                field=", ".join(k.value for k in page.kinds if k in PRICE_KINDS),
+                note=" ".join(filter(None, [reason, notes.get(page.id)])),
+            )  # fmt: skip
+
     # ##########################################################################
     # series
 
@@ -1148,6 +1200,7 @@ def compare_vendor(
         if extraction.regions:
             comparer.compare_regions(page, extraction.regions)
     comparer.completeness(pages)
+    comparer.price_coverage(out_dir, pages)
     comparer.compare_series(pages)
     comparer.check_storage_ids()
     comparer.flag_source_conflicts()

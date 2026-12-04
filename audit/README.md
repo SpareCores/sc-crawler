@@ -180,6 +180,7 @@ in our data are skipped.
 | `STORAGE_IDS_MISSING` | an active server or database of ours has no `compatible_storage_ids` (NULL): unknown, the crawler could not fill it (a gap, or a SKU that neither the vendor API nor the docs describe). Checks our data only (page `our-data`), for every vendor, even without extractions |
 | `STORAGE_IDS_EMPTY` | the same with an empty list: no storage can be attached, which is right for some SKUs (e.g. bare metal; triaged as `expected` per pattern) |
 | `BOOTABLE_NOT_COMPATIBLE` | an active server of ours lists a boot storage (`bootable_storage_ids`) that is not in its `compatible_storage_ids`: a bug in the vendor module. Checks our data only (page `our-data`) |
+| `NO_PRICES_EXTRACTED` | a page with `server_prices`, `db_prices` or `component_rates` has no price row: not fetched (e.g. blocked and not imported), not extracted yet, or nothing found (e.g. JS-rendered prices); also a `follow` page without the priced child pages it should have. So a page we could not read does not pass as a clean result |
 
 Severity: `high` for vCPUs, memory, GPUs, made-up SKUs and price differences >5%; `medium` for
 other price, status and storage issues (incl. missing storage IDs); `low` for network, storage type, CPU

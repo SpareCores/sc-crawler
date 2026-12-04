@@ -257,6 +257,12 @@ manifest and verifies it. Tell the user to upload both the archive and
 the README). Do not upload yourself. Set `evidence: audit-runs/<run>.tar.xz` on the
 triage entries added in this run.
 
+`NO_PRICES_EXTRACTED` findings mark priced pages without any price row (not
+fetched or imported, not extracted, or the page has no readable prices). Report
+them to the user. Triage one as `expected` (pinned with `page:`) only when the
+page has no per-SKU or per-unit prices at all (e.g. OCI `preemptible`, which only
+states a discount), never when the fetch or the extraction failed.
+
 ## Maintaining the sources
 
 - `sc-audit seed-urls` lists vendor URLs cited in our code and docs that

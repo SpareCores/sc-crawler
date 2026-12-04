@@ -1475,3 +1475,57 @@ def test_browser_pages_are_fetched_with_the_browser(tmp_path):
     session.get.assert_not_called()
     assert not result.error and not result.js_suspect
     assert "$0.03" in (pages_dir(tmp_path, "oci") / "price-list.md").read_text()
+
+
+def test_priced_pages_without_prices_are_reported(tmp_path):
+    import json
+
+    from sc_crawler_audit.sources import discovered_path
+
+    pages = [
+        SourcePage(id="specs-only", url="https://www.hetzner.com/a", kinds=["server_specs"]),
+        SourcePage(id="empty", url="https://www.hetzner.com/b", kinds=["server_specs", "server_prices"]),
+        SourcePage(id="priced", url="https://www.hetzner.com/c", kinds=["server_prices"]),
+        SourcePage(id="not-fetched", url="https://www.hetzner.com/d", kinds=["db_prices"]),
+        SourcePage(
+            id="feeds", url="https://www.hetzner.com/e", kinds=["index"],
+            follow={"pattern": "x", "kinds": ["server_prices"]},
+        ),
+    ]  # fmt: skip
+    target = extracted_dir(tmp_path, "hcloud")
+    target.mkdir(parents=True)
+    rows = {
+        "specs-only": dict(servers=SPECS),
+        "empty": dict(servers=SPECS, notes="Prices are rendered by JavaScript."),
+        "priced": dict(
+            server_prices=[
+                {
+                    "sku": "CX23",
+                    "price": 1,
+                    "unit": "month",
+                    "currency": "EUR",
+                    "evidence_quote": "CX23 1 EUR",
+                },
+            ]  # fmt: skip
+        ),
+    }
+    for page_id, extracted in rows.items():
+        extraction = Extraction(
+            vendor="hcloud",
+            page_id=page_id,
+            extracted_at=datetime.now(UTC),
+            extracted_by="test",
+            **extracted,
+        )
+        (target / f"{page_id}.json").write_text(extraction.model_dump_json())
+    pages_dir(tmp_path, "hcloud").mkdir(parents=True)
+    discovered_path(tmp_path, "hcloud").write_text(json.dumps({"feeds": []}))
+    vendor = VendorSources(allowed_domains=["hetzner.com"], pages=pages)
+    findings, _ = compare_vendor("hcloud", vendor, _ours(), tmp_path)
+    empty = {f.page_id: f for f in _by(findings, "NO_PRICES_EXTRACTED")}
+    assert sorted(empty) == ["empty", "feeds", "not-fetched"]
+    assert empty["empty"].note == (
+        "Extracted, but without any price. Prices are rendered by JavaScript."
+    )
+    assert empty["not-fetched"].note.startswith("Not extracted")
+    assert empty["feeds"].field == "child pages"
