@@ -22,6 +22,7 @@ From the repo root, in the crawler's virtualenv:
 
 ```sh
 pip install -e "audit[testing]"   # or: uv pip install -e "audit[testing]"
+playwright install chromium       # once: browser for the pages marked `browser: true`
 sc-audit --help
 cd audit && pytest                # tests
 ```
@@ -41,7 +42,8 @@ sources.yaml ──► audit fetch ──► <out>/pages/<vendor>/<page>.{html|j
      triage.yaml ─► audit compare ─► <out>/findings.{jsonl,csv}, <out>/report.md
 ```
 
-1. **Fetch** (`fetch.py`): downloads each page in `sources.yaml`, rejects hosts outside the
+1. **Fetch** (`fetch.py`): downloads each page in `sources.yaml` (pages marked `browser` with a
+   headless browser, see [Design decisions](#design-decisions)), rejects hosts outside the
    vendor's `allowed_domains`, stores the raw response, a Markdown rendering and metadata
    (final URL, status, sha256, timestamp), and discovers child pages (`follow`).
 2. **Extract**: deterministic parsers (`parsers.py`) for JSON feeds and machine-readable HTML
@@ -128,6 +130,7 @@ Per page:
 | `implies_availability` | `false` for generic price lists that cover SKU/region pairs which may not be sold |
 | `parser` | name of a deterministic parser in `parsers.PARSERS`, run on the raw JSON or HTML |
 | `listing_parser` | name of a deterministic parser in `parsers.LISTING_PARSERS` for the exact SKU and series list of the page, run on its Markdown in addition to the LLM extraction |
+| `browser` | fetch with a headless browser (see [Design decisions](#design-decisions)) |
 | `follow` | discover child pages: `pattern` (regex on absolute URLs), `kinds`, `covers`, `complete`, `parser`, `listing_parser`, `max_pages`, `recursive`; with `url_template`, `pattern` is a regex on the raw response whose named groups fill the template, and a `region` group sets the child page's region (e.g. one Azure VM price feed per region of a region list) |
 
 Child pages get ids like `<parent id>/<url slug>`. Pages are visited breadth-first, in the same
@@ -232,10 +235,14 @@ entries:
   which can silently drop or alter table rows. Raw snapshots (with hashes) also make every finding
   reproducible.
 - **Official sources only, honest client.** The user agent identifies as `sc-crawler-audit`.
-  Pages that block automated clients (UpCloud and Vultr marketing pages at the time of writing)
-  are reported as errors; **no bot-protection workarounds** (spoofed user agents, headless browsers).
-  Instead, a person can open such a page in a browser, save it once it fully loaded ("Save page
-  as", HTML), and import it with `sc-audit import-page`.
+  Pages that render their data with JavaScript or refuse non-browser clients (OCI pricing pages)
+  are marked `browser: true` and fetched with Playwright's headless Chromium, unmodified: its
+  default user agent (`HeadlessChrome`), no stealth patches, only paths the site's `robots.txt`
+  allows. **No bot-protection workarounds**: no spoofed or tuned user agents, no stealth or
+  anti-detection tools, no solving of bot challenges (e.g. Cloudflare's "Performing security
+  verification" on UpCloud and Vultr marketing pages). Such pages are reported as errors; a
+  person can open them in a browser, save them once fully loaded ("Save page as", HTML), and
+  import them with `sc-audit import-page` (see the skill for the list and the steps).
 - **Independence.** JSON feeds behind vendor pricing pages (AWS `b0.p.awsstatic.com`, the Alibaba
   price list, the Azure VM pricing page feeds) are official and *not* what our ingest reads, so
   they are independent checks. Sources

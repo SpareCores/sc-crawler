@@ -128,6 +128,14 @@ class SourcePage(BaseModel):
             "the page, run in addition to the LLM extraction of the other values."
         ),
     )
+    browser: bool = Field(
+        default=False,
+        description=(
+            "Fetch with a headless browser (Playwright Chromium, unmodified), for "
+            "official pages that render their data with JavaScript or refuse "
+            "non-browser clients. Never used to get past bot challenges."
+        ),
+    )
     follow: Optional[FollowLinks] = None
     notes: Optional[str] = None
 

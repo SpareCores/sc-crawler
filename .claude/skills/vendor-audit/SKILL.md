@@ -28,6 +28,7 @@ may name vendors (e.g. `hcloud gcp`); default to all vendors.
 cd ~/projects/sc-data && source .venv/bin/activate && sc-data download ~/downloads/sc-data-all.db
 cd ~/projects/sc-crawler && source .venv/bin/activate
 pip install -q -e "audit[testing]"   # once: installs the sc-audit command
+playwright install chromium          # once: browser for the pages marked `browser: true`
 
 OUT=audit-out/$(date +%F)
 sc-audit fetch --out $OUT [--vendor X ...]   # official pages -> $OUT/pages/

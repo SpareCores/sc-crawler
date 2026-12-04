@@ -83,6 +83,7 @@ def child_page(
         region=region or parent.region,
         currency=parent.currency,
         independent=parent.independent,
+        browser=parent.browser,
         follow=parent.follow if parent.follow.recursive else None,
     )
 

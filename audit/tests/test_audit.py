@@ -1447,3 +1447,31 @@ def test_follow_url_template_builds_regional_child_pages(tmp_path):
             "azure_vm_pricing",
         ),
     ]
+
+
+def test_browser_pages_are_fetched_with_the_browser(tmp_path):
+    from unittest.mock import Mock
+
+    from sc_crawler_audit.fetch import BrowserResponse, fetch_page
+
+    page = SourcePage(
+        id="price-list",
+        url="https://www.oracle.com/cloud/price-list/",
+        kinds=["component_rates"],
+        browser=True,
+    )
+    vendor = VendorSources(allowed_domains=["oracle.com"], pages=[page])
+    html = "<html><body><main>" + "<p>Compute - E5 - OCPU $0.03</p>" * 60
+    browser = Mock()
+    browser.get.return_value = BrowserResponse(
+        url=page.url,
+        status_code=200,
+        content=(html + "</main></body></html>").encode(),
+        headers={"content-type": "text/html; charset=utf-8"},
+    )
+    session = Mock()
+    result = fetch_page("oci", vendor, page, tmp_path, session=session, browser=browser)
+    browser.get.assert_called_once_with(page.url)
+    session.get.assert_not_called()
+    assert not result.error and not result.js_suspect
+    assert "$0.03" in (pages_dir(tmp_path, "oci") / "price-list.md").read_text()

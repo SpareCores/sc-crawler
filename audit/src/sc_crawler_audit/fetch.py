@@ -30,6 +30,73 @@ from .sources import (
 
 USER_AGENT = f"sc-crawler-audit/{__version__} (+https://sparecores.com)"
 
+
+@dataclass
+class BrowserResponse:
+    """The parts of a `requests.Response` used by `fetch_page`."""
+
+    url: str
+    status_code: int
+    content: bytes
+    headers: dict
+
+    @property
+    def text(self) -> str:
+        return self.content.decode("utf-8", errors="replace")
+
+
+class Browser:
+    """Headless Chromium (Playwright) for pages marked `browser` in sources.yaml.
+
+    Runs unmodified, with its default user agent (HeadlessChrome), without
+    stealth patches, and never solves bot challenges: a page answering with a
+    challenge stays an error, to be saved manually (see `import_page`).
+    Started on first use; needs `playwright install chromium` once.
+    """
+
+    def __init__(self):
+        self._playwright = None
+        self._browser = None
+
+    def get(self, url: str, timeout: float = 120) -> BrowserResponse:
+        from playwright.sync_api import Error, sync_playwright
+        from playwright.sync_api import TimeoutError as PlaywrightTimeout
+
+        try:
+            if self._browser is None:
+                self._playwright = sync_playwright().start()
+                self._browser = self._playwright.chromium.launch()
+            context = self._browser.new_context()
+            try:
+                tab = context.new_page()
+                response = tab.goto(url, wait_until="load", timeout=timeout * 1000)
+                if response is None:
+                    raise ValueError(f"No response from {url}")
+                headers = response.headers
+                if "json" in headers.get("content-type", ""):
+                    content = response.body()
+                else:
+                    try:
+                        # prices are often loaded after the load event
+                        tab.wait_for_load_state("networkidle", timeout=20_000)
+                    except PlaywrightTimeout:
+                        pass  # e.g. analytics keep the network busy
+                    content = tab.content().encode("utf-8")
+                return BrowserResponse(
+                    urldefrag(tab.url)[0], response.status, content, headers
+                )
+            finally:
+                context.close()
+        except Error as e:
+            raise ValueError(f"Browser: {e}") from e
+
+    def close(self):
+        if self._browser is not None:
+            self._browser.close()
+            self._playwright.stop()
+            self._browser = self._playwright = None
+
+
 # page kinds expected to contain tabular data
 TABULAR_KINDS = {
     PageKind.SERVER_SPECS,
@@ -124,6 +191,7 @@ def fetch_page(
     ttl: timedelta = timedelta(hours=24),
     dry_run: bool = False,
     session: Optional[requests.Session] = None,
+    browser: Optional[Browser] = None,
 ) -> FetchResult:
     """Fetch a single page (or reuse a fresh cached copy) and store it."""
     target = pages_dir(out_dir, vendor_id)
@@ -141,13 +209,21 @@ def fetch_page(
         url = page.url
         if page.parser in URL_RESOLVERS:
             url = URL_RESOLVERS[page.parser]()
-        headers = {"User-Agent": USER_AGENT}
-        try:
-            response = session.get(url, headers=headers, timeout=120)
-        except requests.exceptions.ChunkedEncodingError:
-            # some large pages break with compressed transfer
-            headers["Accept-Encoding"] = "identity"
-            response = session.get(url, headers=headers, timeout=300)
+        if page.browser:
+            own_browser = Browser() if browser is None else None
+            try:
+                response = (browser or own_browser).get(url)
+            finally:
+                if own_browser:
+                    own_browser.close()
+        else:
+            headers = {"User-Agent": USER_AGENT}
+            try:
+                response = session.get(url, headers=headers, timeout=120)
+            except requests.exceptions.ChunkedEncodingError:
+                # some large pages break with compressed transfer
+                headers["Accept-Encoding"] = "identity"
+                response = session.get(url, headers=headers, timeout=300)
     except (requests.RequestException, ValueError) as e:
         return FetchResult(
             vendor_id, page.id, page.url, page.url, 0, "", "", now, 0, 0, 0, True,
@@ -260,6 +336,7 @@ def fetch_vendor(
 ) -> List[FetchResult]:
     """Fetch all pages of a vendor, including child pages linked from `follow` pages."""
     session = requests.Session()
+    browser = Browser()
     results = []
     queue = [
         page
@@ -267,19 +344,24 @@ def fetch_vendor(
         if not page_filter or re.search(page_filter, page.id)
     ]
     seen = {page.url for page in queue}
-    while queue:
-        page = queue.pop(0)
-        result = fetch_page(vendor_id, vendor, page, out_dir, ttl, dry_run, session)
-        results.append(result)
-        if progress:
-            progress(result)
-        path = discovered_path(out_dir, vendor_id)
-        if page.follow and not dry_run and not result.error and path.exists():
-            discovered = json.loads(path.read_text())
-            for child in discovered_children(discovered, page.id):
-                if child["url"] not in seen:
-                    seen.add(child["url"])
-                    queue.append(child_page(page, **child))
+    try:
+        while queue:
+            page = queue.pop(0)
+            result = fetch_page(
+                vendor_id, vendor, page, out_dir, ttl, dry_run, session, browser
+            )
+            results.append(result)
+            if progress:
+                progress(result)
+            path = discovered_path(out_dir, vendor_id)
+            if page.follow and not dry_run and not result.error and path.exists():
+                discovered = json.loads(path.read_text())
+                for child in discovered_children(discovered, page.id):
+                    if child["url"] not in seen:
+                        seen.add(child["url"])
+                        queue.append(child_page(page, **child))
+    finally:
+        browser.close()
     return results
 
 
