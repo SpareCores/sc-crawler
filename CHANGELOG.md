@@ -2,6 +2,8 @@
 
 Fixes:
 
+- `upcloud`: the new Piteå region (`se-pit1`) is added to the known
+  locations (#213)
 - `pull`: only runs with `SENTRY_ENVIRONMENT=production` check in to the
   `crawler-pull-<vendor_id>` Sentry Crons monitors, so development runs no
   longer create monitors that then alert on missed check-ins
