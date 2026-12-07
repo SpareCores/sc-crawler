@@ -378,6 +378,8 @@ entries:
     type: SPEC_MISMATCH
     field: storage_gb
     match: "ecs\\.hpc6id\\..*"
+    ours: "0"
+    theirs: "7680"
     verdict: expected
     note: "Docs list 2 x 3840 GB local disks; ours is 0 (INACTIVE type). Checked on 2026-12-04: DescribeAvailableResource offers it in no region and DescribeInstanceTypes has no local storage for it (LocalStorageAmount empty), so INACTIVE with 0."
     by: claude (claude-code)
@@ -549,8 +551,8 @@ entries:
     type: SPEC_MISMATCH
     field: storage_gb
     page: "^pricing$"
-    verdict: false_positive
-    note: "Server plans stored the raw API storage_size (GiB) as GB in server.storage_size and in the bundled Disk entry (_upcloud.inventory_servers), e.g. 25 instead of ~27 GB for a 25 GiB disk; the database plans convert with _GIB_TO_GB. Follow-up of PR #182 (review thread r4635269768), fixed on the resolve-vendor-audit-20261120 branch (sc-inspector-data lsblk: a 30 GiB plan disk is 32,212,254,720 bytes). Remaining ~7.4% vs the pricing page's 'GB' labels is the intentional GiB to GB conversion, like the postgresql-configurations entry above."
+    verdict: confirmed
+    note: "Server plans stored the raw API storage_size (GiB) as GB in server.storage_size and in the bundled Disk entry (_upcloud.inventory_servers), e.g. 25 instead of ~27 GB for a 25 GiB disk; the database plans convert with _GIB_TO_GB. Follow-up of PR #182 (review thread r4635269768), fixed on the resolve-vendor-audit-20261120 branch (sc-inspector-data lsblk: a 30 GiB plan disk is 32,212,254,720 bytes). After the fix reaches the data, the remaining ~7.4% vs the pricing page's 'GB' labels is the intentional GiB to GB conversion (like the postgresql-configurations entry above): re-triage it then, pinned to the remaining values."
     by: claude (claude-code)
     evidence: audit-runs/2026-11-20.tar.xz
     date: 2026-12-04
@@ -568,6 +570,7 @@ entries:
   - vendor: upcloud
     type: PRICE_MISSING_IN_DB
     page: "^pricing$"
+    match: "GPU-.*x(L4|H100)"
     verdict: expected
     note: "GPU plans priced on the pricing page (browser save, USD 'Global Price') but without an ACTIVE price for us, e.g. all L4 plans and 1x H100 (INACTIVE in our data). Checked on 2026-12-04: /device/availability lists no L4 or H100 stock in any zone (fi-hel2, se-pit1); GPU plans are ACTIVE and priced only where in stock, by design."
     by: claude (claude-code)
@@ -908,8 +911,24 @@ entries:
     evidence: audit-runs/2026-11-20.tar.xz
     date: 2026-11-20
   - vendor: azure
+    type: SPEC_MISMATCH
+    field: memory_gib
     match: "(Standard_)?B2afs_v2"
     page: "^postgresql-compute$"
+    ours: "2"
+    theirs: "4"
+    verdict: expected
+    note: "Docs row 'B2afs_v2 | 2 | 4 GiB'; ours is 2 GiB and INACTIVE. Checked on 2026-12-04: no longer offered in any region by the flexible server capabilities API, so INACTIVE with the last API value."
+    by: claude (claude-code)
+    evidence: audit-runs/2026-11-20.tar.xz
+    date: 2026-12-04
+  - vendor: azure
+    type: STATUS_MISMATCH
+    field: status
+    match: "(Standard_)?B2afs_v2"
+    page: "^postgresql-compute$"
+    ours: "INACTIVE"
+    theirs: "listed"
     verdict: expected
     note: "Docs row 'B2afs_v2 | 2 | 4 GiB'; ours is 2 GiB and INACTIVE. Checked on 2026-12-04: no longer offered in any region by the flexible server capabilities API, so INACTIVE with the last API value."
     by: claude (claude-code)
