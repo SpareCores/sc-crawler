@@ -790,6 +790,18 @@ def inventory_regions(vendor):
             "lon": 20.9192823,
             "lat": 52.1905901,
         },
+        # https://upcloud.com/docs/changelog/2026-12-04-pitea-dc/
+        "se-pit1": {
+            "country_id": "SE",
+            "state": "Norrbotten",
+            "city": "Piteå",
+            "founding_year": 2026,
+            # TODO update when data shared on homepage
+            "green_energy": False,
+            # approximation based on city - TODO update when info becomes available on the homepage
+            "lon": 21.4794,
+            "lat": 65.3172,
+        },
         "se-sto1": {
             "country_id": "SE",
             "state": "Stockholm",
