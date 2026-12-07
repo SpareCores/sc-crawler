@@ -1,5 +1,6 @@
 """Inventory of Microsoft Azure via its APIs: servers, storages, traffic, IPv4 addresses and managed PostgreSQL (Flexible Server), with their prices."""
 
+import logging
 from collections import defaultdict
 from datetime import UTC, date, datetime
 from functools import cache
@@ -309,6 +310,21 @@ def _servers() -> List[dict]:
     servers = {s["name"]: s for s in servers}
     servers = list(servers.values())
     return servers
+
+
+@cache
+def _server_locations() -> dict[str, set[str]]:
+    """Lowercase locations where each VM size is offered, from the Compute resource SKUs.
+
+    The subscription-specific `restrictions` are ignored on purpose.
+    """
+    locations = defaultdict(set)
+    for resource in _compute_resources():
+        if resource["resourceType"] == "virtualMachines":
+            locations[resource["name"]].update(
+                location.lower() for location in resource["locations"]
+            )
+    return dict(locations)
 
 
 @cache
@@ -1313,6 +1329,11 @@ def _inventory_server_prices(vendor: Vendor, allocation: Allocation) -> List[dic
     server_ids = [n.api_reference for n in vendor.servers]
     region_ids = [n.api_reference for n in vendor.regions]
     regions = scmodels_to_dict(vendor.regions, keys=["api_reference"])
+    server_locations = _server_locations()
+    # region -> sizes with a retail price but not offered there
+    not_offered = defaultdict(set)
+    # sizes with a retail price but missing from the resource SKUs
+    unknown_locations = set()
 
     prices = []
     for retail_price in retail_prices:
@@ -1344,6 +1365,14 @@ def _inventory_server_prices(vendor: Vendor, allocation: Allocation) -> List[dic
         # sometimes Azure reports zero price for a server, skip it
         if retail_price["retailPrice"] == 0:
             continue
+        # the Retail Prices API has meters in regions where the size is not offered,
+        # but keep the prices of sizes without location data
+        locations = server_locations.get(retail_price["armSkuName"])
+        if not locations:
+            unknown_locations.add(retail_price["armSkuName"])
+        elif retail_price["armRegionName"] not in locations:
+            not_offered[retail_price["armRegionName"]].add(retail_price["armSkuName"])
+            continue
         region = regions.get(retail_price["armRegionName"])
         for zone in region.zones:
             prices.append(
@@ -1363,6 +1392,24 @@ def _inventory_server_prices(vendor: Vendor, allocation: Allocation) -> List[dic
             )
         vendor.progress_tracker.advance_task()
     vendor.progress_tracker.hide_task()
+    for region_id, server_ids in sorted(not_offered.items()):
+        vendor.log(
+            f"Skipped {allocation.value} prices of {len(server_ids)} size(s) "
+            f"not offered in {region_id}",
+            logging.DEBUG,
+        )
+    if not_offered:
+        vendor.log(
+            f"Skipped {allocation.value} prices of "
+            f"{sum(len(server_ids) for server_ids in not_offered.values())} "
+            f"size(s) in {len(not_offered)} region(s) where not offered"
+        )
+    if unknown_locations:
+        vendor.log(
+            f"Kept {allocation.value} prices of {len(unknown_locations)} size(s) "
+            f"without locations in the resource SKUs: {sorted(unknown_locations)}",
+            logging.WARNING,
+        )
     return prices
 
 

@@ -1,3 +1,4 @@
+import logging
 from datetime import date
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -25,6 +26,7 @@ from sc_crawler.vendors._azure import (
     _pg_engine_versions,
     _pg_hourly_compute_price,
     _pg_lookup_retail_price,
+    _server_locations,
     _standardize_server,
     _storage_meter_mapping,
     _ultra_disk_vm_sizes,
@@ -32,6 +34,8 @@ from sc_crawler.vendors._azure import (
     _vm_retirement_dates,
     _vm_series,
     _warn_unknown_disk,
+    inventory_server_prices,
+    inventory_server_prices_spot,
     inventory_storage_prices,
     inventory_storages,
 )
@@ -2377,3 +2381,74 @@ def test_np_series_stored_as_fpga():
     assert row["accelerator_type"] == AcceleratorType.FPGA
     assert row["accelerator_count"] == 2
     assert row["accelerator_memory_total"] == 2 * 64 * 1024
+
+
+@pytest.mark.parametrize(
+    "inventory,sku_name",
+    [
+        (inventory_server_prices, "Standard_D2s_v5"),
+        (inventory_server_prices_spot, "Standard_D2s_v5 Spot"),
+    ],
+)
+def test_azure_server_prices_only_in_regions_offering_the_size(inventory, sku_name):
+    """Retail meters in regions missing from the size's resource SKU locations are dropped."""
+    resources = [
+        # one resource SKU per location, with mixed-case location names
+        {
+            "resourceType": "virtualMachines",
+            "name": "Standard_D2s_v5",
+            "locations": ["WestEurope"],
+        },
+        {
+            "resourceType": "virtualMachines",
+            "name": "Standard_D2s_v5",
+            "locations": ["eastus"],
+            # subscription-specific, so the size is still offered here
+            "restrictions": [{"reasonCode": "NotAvailableForSubscription"}],
+        },
+        {"resourceType": "disks", "name": "Premium_LRS", "locations": ["westindia"]},
+    ]
+    retail = [
+        {
+            "meterName": "D2s v5",
+            "productName": "Virtual Machines Dsv5 Series",
+            "skuName": sku_name,
+            "armSkuName": "Standard_D2s_v5",
+            "armRegionName": region,
+            "retailPrice": 0.1,
+            "currencyCode": "USD",
+        }
+        for region in ["westeurope", "eastus", "westindia"]
+    ]
+    # a known size without resource SKU locations keeps its prices
+    retail.append({**retail[0], "armSkuName": "Standard_D4s_v5"})
+    vendor = Mock(vendor_id="azure")
+    vendor.servers = [
+        Mock(api_reference="Standard_D2s_v5"),
+        Mock(api_reference="Standard_D4s_v5"),
+    ]
+    vendor.regions = [
+        Mock(api_reference=region, region_id=region, zones=[Mock(zone_id="0")])
+        for region in ["westeurope", "eastus", "westindia"]
+    ]
+    _server_locations.cache_clear()
+    with (
+        patch("sc_crawler.vendors._azure._compute_resources", return_value=resources),
+        patch(
+            "sc_crawler.vendors._azure._get_server_retail_prices", return_value=retail
+        ),
+    ):
+        items = inventory(vendor)
+    _server_locations.cache_clear()
+    assert sorted((item["server_id"], item["region_id"]) for item in items) == [
+        ("Standard_D2s_v5", "eastus"),
+        ("Standard_D2s_v5", "westeurope"),
+        ("Standard_D4s_v5", "westeurope"),
+    ]
+    # per-region details at debug level, a summary at the default level,
+    # then a warning on sizes without locations
+    assert vendor.log.call_count == 3
+    debug, summary, warning = vendor.log.call_args_list
+    assert "westindia" in debug.args[0] and debug.args[1] == logging.DEBUG
+    assert "1 size(s) in 1 region(s)" in summary.args[0] and len(summary.args) == 1
+    assert "Standard_D4s_v5" in warning.args[0] and warning.args[1] == logging.WARNING

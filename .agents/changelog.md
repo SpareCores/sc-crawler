@@ -84,6 +84,9 @@ what changed in the tables, columns, records, CLI and Python API they depend on.
   `` `Server.retirement_date` ``.
 - Write in plain English, not in the order of column or field names: e.g. `the amount
   of free RAM`, not `the amount of RAM free`.
+- Leave out when a data change shows up (e.g. `on the next inventory refresh` or
+  `after the next crawl`): every data change reaches the data on the next crawl. The
+  only exception is the note on the backfill of a migration (see "Subsections").
 - Say briefly what a `Fixes:` entry fixed: what was wrong or what works now, not only
   the area (e.g. `` the `hash` and `sync` commands no longer fail on date values ``,
   not `Hashing of date columns`).
