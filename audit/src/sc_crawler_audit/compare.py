@@ -4,6 +4,7 @@ Everything here is deterministic: the LLM only extracts rows from vendor
 pages, and all unit conversions, matching and tolerances are applied here.
 """
 
+import json
 import re
 from collections import Counter, defaultdict
 from dataclasses import asdict, dataclass
@@ -14,9 +15,18 @@ from typing import Dict, List, Optional, Tuple
 from .export import Ours, norm
 from .parsers import LISTING_PARSERS
 from .schema import Extraction, PageKind, SourcePage, VendorSources
-from .sources import extracted_dir, iter_pages, listing_path, page_slug
+from .sources import (
+    discovered_children,
+    discovered_path,
+    extracted_dir,
+    iter_pages,
+    listing_path,
+    page_slug,
+)
 
 MIB_PER_GIB = 1024
+
+PRICE_KINDS = {PageKind.SERVER_PRICES, PageKind.DB_PRICES, PageKind.COMPONENT_RATES}
 
 # where to look first in our ingest code for each finding type
 CODE_HINTS = {
@@ -27,6 +37,9 @@ CODE_HINTS = {
     "database_price": "inventory_database_prices",
     "region": "inventory_regions",
 }
+
+# page id of findings from checks of our own data, without a vendor page
+OUR_DATA_PAGE = "our-data"
 
 
 @dataclass
@@ -69,6 +82,8 @@ class Finding:
             # a SKU missing in our data is one finding, whatever each page shows
             # of it (e.g. the specs from the LLM, the series from a listing parser)
             None if self.type == "MISSING_IN_DB" else str(self.theirs),
+            # a finding about the page itself, not about a resource of ours
+            self.page_id if self.type == "NO_PRICES_EXTRACTED" else None,
         )
 
     def to_dict(self) -> dict:
@@ -146,7 +161,9 @@ class Comparer:
     # ##########################################################################
     # helpers
 
-    def add(self, page: SourcePage, type_: str, severity: str, hint: str, **kwargs):
+    def add(
+        self, page: SourcePage, type_: str, severity: str, hint: Optional[str], **kwargs
+    ):
         if type_ in ("STATUS_MISMATCH", "PRICE_MISSING_IN_DB", "NOT_AT_VENDOR"):
             # our status is aggregated over all regions, while the vendor page may
             # only cover some: show where we have prices to help the triage
@@ -165,7 +182,7 @@ class Comparer:
                 independent=page.independent,
                 feed=bool(page.parser),
                 spec_authority=page.spec_authority,
-                code_hint=f"vendors/_{self.vendor_id}.py:{CODE_HINTS[hint]}",
+                code_hint=hint and f"vendors/_{self.vendor_id}.py:{CODE_HINTS[hint]}",
                 **kwargs,
             )
         )
@@ -932,6 +949,46 @@ class Comparer:
                         note="Active region in our data, not on the vendor's region list.",
                     )  # fmt: skip
 
+    def price_coverage(self, out_dir: Path, pages: List[Tuple[SourcePage, Extraction]]):
+        """Report priced pages without any extracted price.
+
+        Otherwise a page whose prices could not be fetched or extracted (e.g.
+        JS-rendered, blocked, or a changed layout) would pass as a clean result.
+        """
+        rows, notes = Counter(), {}
+        for page, extraction in pages:
+            rows[page.id] += (
+                len(extraction.server_prices)
+                + len(extraction.db_prices)
+                + len(extraction.component_rates)
+            )
+            if extraction.notes:
+                notes[page.id] = extraction.notes
+        path = discovered_path(out_dir, self.vendor_id)
+        discovered = json.loads(path.read_text()) if path.exists() else {}
+        for page in iter_pages(self.vendor, self.vendor_id, out_dir):
+            if (
+                page.follow
+                and set(page.follow.kinds) & PRICE_KINDS
+                and not discovered_children(discovered, page.id)
+            ):
+                self.add(
+                    page, "NO_PRICES_EXTRACTED", "medium", None, field="child pages",
+                    note="No priced child pages discovered: not fetched, the fetch "
+                    "failed, or the page changed.",
+                )  # fmt: skip
+            if not set(page.kinds) & PRICE_KINDS or rows[page.id]:
+                continue
+            if page.id in rows:
+                reason = "Extracted, but without any price."
+            else:
+                reason = "Not extracted: not fetched, the fetch failed, or pending."
+            self.add(
+                page, "NO_PRICES_EXTRACTED", "medium", None,
+                field=", ".join(k.value for k in page.kinds if k in PRICE_KINDS),
+                note=" ".join(filter(None, [reason, notes.get(page.id)])),
+            )  # fmt: skip
+
     # ##########################################################################
     # series
 
@@ -1003,6 +1060,61 @@ class Comparer:
                     sku=their_name[key], our_id=series, ours=series,
                     theirs=their_name[key],
                     note=f"Same SKUs, different name. {examples(ours)}",
+                )  # fmt: skip
+
+    def check_storage_ids(self):
+        """Active servers and databases with missing, empty or inconsistent storage IDs.
+
+        Checks our data only (no vendor page), so it runs for every vendor.
+        NULL means the crawler could not fill the field (unknown: a gap, or a SKU
+        that neither the vendor API nor the docs describe); an empty list
+        means that no storage can be attached, which is right for some SKUs
+        (e.g. bare metal), so it is reported with a lower severity. Boot
+        storages of a server must also be attachable to it.
+        """
+        for row in self.ours.servers:
+            compatible = row["compatible_storage_ids"]
+            bootable = row.get("bootable_storage_ids")
+            if row["status"] != "ACTIVE" or bootable is None:
+                continue
+            extra = sorted(set(bootable) - set(compatible or []))
+            if extra:
+                self.findings.append(
+                    Finding(
+                        vendor=self.vendor_id, type="BOOTABLE_NOT_COMPATIBLE",
+                        severity="medium", page_id=OUR_DATA_PAGE, url="",
+                        independent=True, our_id=row["server_id"],
+                        field="bootable_storage_ids", ours=bootable,
+                        note=f"Boot storages not in compatible_storage_ids: {extra}",
+                        code_hint=f"vendors/_{self.vendor_id}.py:{CODE_HINTS['server']}",
+                    )
+                )  # fmt: skip
+        resources = [
+            ("server", "server_id", self.ours.servers),
+            ("database", "database_id", self.ours.databases),
+        ]
+        for hint, id_field, rows in resources:
+            for row in rows:
+                if row["status"] != "ACTIVE":
+                    continue
+                self.stats["storage_ids_checked"] += 1
+                ids = row["compatible_storage_ids"]
+                if ids is None:
+                    type_, severity = "STORAGE_IDS_MISSING", "medium"
+                    note = "Unknown: the crawler could not fill it."
+                elif ids == []:
+                    type_, severity = "STORAGE_IDS_EMPTY", "low"
+                    note = "No storage can be attached; check if that is right."
+                else:
+                    continue
+                self.findings.append(
+                    Finding(
+                        vendor=self.vendor_id, type=type_, severity=severity,
+                        page_id=OUR_DATA_PAGE, url="", independent=True,
+                        our_id=row[id_field], field="compatible_storage_ids",
+                        ours=ids, note=note,
+                        code_hint=f"vendors/_{self.vendor_id}.py:{CODE_HINTS[hint]}",
+                    )
                 )  # fmt: skip
 
     def flag_source_conflicts(self):
@@ -1090,7 +1202,9 @@ def compare_vendor(
         if extraction.regions:
             comparer.compare_regions(page, extraction.regions)
     comparer.completeness(pages)
+    comparer.price_coverage(out_dir, pages)
     comparer.compare_series(pages)
+    comparer.check_storage_ids()
     comparer.flag_source_conflicts()
     comparer.dedupe()
     return comparer.findings, dict(comparer.stats)

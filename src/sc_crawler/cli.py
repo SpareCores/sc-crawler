@@ -947,6 +947,8 @@ def pull(
 
     # filter reocrds
     records = [r for r in include_records if r not in exclude_records]
+    # spot runs pull each vendor too, so only full runs report to Sentry Crons
+    full_run = len(set(records)) == len(supported_records)
 
     pbars = ProgressPanel()
     with Live(pbars.panels):
@@ -997,12 +999,15 @@ def pull(
             # TODO each vendor should open its own session and run in parallel
             failed_vendors = []
             for vendor in vendors:
+                # the merged vendor's columns cannot be read after a failed flush,
+                # nor after the rollback when it was new, so on_error uses this one
+                unmerged_vendor = vendor
 
                 def on_error():
                     session.rollback()
-                    failed_vendors.append(vendor.vendor_id)
-                    vendor.log(
-                        f"Skipping vendor {vendor.vendor_id} due to vendor API error.",
+                    failed_vendors.append(unmerged_vendor.vendor_id)
+                    unmerged_vendor.log(
+                        f"Skipping vendor {unmerged_vendor.vendor_id} due to vendor API error.",
                         logging.ERROR,
                     )
                     # remove the stale progress bars and stop the vendor's timer
@@ -1055,6 +1060,27 @@ def pull(
                     vendor.progress_tracker.update_vendor(step="✔")
                     session.merge(vendor)
                     session.commit()
+                    # Sentry alerts if a vendor had no successful full pull for 3+6 hours
+                    if (
+                        full_run
+                        and environ.get("SENTRY_DSN")
+                        and environ.get("SENTRY_ENVIRONMENT") == "production"
+                    ):
+                        from sentry_sdk.crons import MonitorStatus, capture_checkin
+
+                        capture_checkin(
+                            monitor_slug=f"crawler-pull-{vendor.vendor_id}",
+                            status=MonitorStatus.OK,
+                            monitor_config={
+                                "schedule": {
+                                    "type": "interval",
+                                    "value": 3,
+                                    "unit": "hour",
+                                },
+                                # minutes
+                                "checkin_margin": 6 * 60,
+                            },
+                        )
 
             if vendors and len(failed_vendors) == len(vendors):
                 raise RuntimeError(

@@ -28,6 +28,7 @@ may name vendors (e.g. `hcloud gcp`); default to all vendors.
 cd ~/projects/sc-data && source .venv/bin/activate && sc-data download ~/downloads/sc-data-all.db
 cd ~/projects/sc-crawler && source .venv/bin/activate
 pip install -q -e "audit[testing]"   # once: installs the sc-audit command
+playwright install chromium          # once: browser for the pages marked `browser: true`
 
 OUT=audit-out/$(date +%F)
 sc-audit fetch --out $OUT [--vendor X ...]   # official pages -> $OUT/pages/
@@ -42,11 +43,47 @@ the parsers) so `pending` lists them again for extraction. Leave all other
 extractions alone.
 
 Check the `fetch` summary table: report pages with HTTP errors or flagged as
-likely JS-rendered to the user. Some vendors (UpCloud, Vultr marketing pages)
-block automated clients: **do not try to work around bot protection** (no
-spoofed user agents, no headless browsers). Instead, ask the user to open the
-page in a browser, save it once fully loaded ("Save page as", HTML), and import it
-with `sc-audit import-page <vendor> <page id> <file> --out $OUT`.
+likely JS-rendered to the user. Pages marked `browser: true` in `sources.yaml`
+(OCI pricing pages) are fetched with Playwright's headless Chromium, as it is:
+default user agent, no stealth patches. **Do not try to work around bot
+protection**: no spoofed or tuned user agents, no stealth or anti-detection
+tools, no attempts to pass bot challenges (e.g. Cloudflare's "Performing
+security verification"), and do not switch a blocked page to `browser: true`
+when the browser gets the same challenge. Those pages are saved by the user
+instead (see below).
+
+### Pages saved manually
+
+These official pages answer every automated client with a Cloudflare bot
+challenge (HTTP 403 in the `fetch` table), so the user saves them from their own
+browser. At the start of the run, ask the user to save all of them in one go:
+
+| vendor | page id | URL | what to check before saving |
+| --- | --- | --- | --- |
+| upcloud | pricing | <https://upcloud.com/pricing/> | prices in EUR (€); not the `/global/` (USD) page |
+| upcloud | managed-postgresql | <https://upcloud.com/global/postgresql-managed-databases/> | plan tables loaded (only specs and features are used) |
+| upcloud | data-centres | <https://upcloud.com/data-centres> | the location list (no prices) |
+| vultr | pricing | <https://www.vultr.com/pricing/> | all sections down to Databases (MySQL, PostgreSQL) rendered |
+| vultr | bare-metal | <https://www.vultr.com/products/bare-metal/> | the plan cards with prices |
+| vultr | locations | <https://www.vultr.com/features/datacenter-locations/> | the location list (no prices) |
+
+Steps for each page:
+
+1. Open the URL in Chrome and wait until the page has fully loaded (pass the
+   security check if shown).
+2. Scroll to the bottom, so that lazily rendered sections are in the page. No
+   tabs or selectors need changing: the hidden category tabs are in the saved
+   HTML too.
+3. File → Save Page As… → "Webpage, Complete" (it saves the rendered page;
+   "HTML Only" saves the page as first downloaded). Only the `.html` file is
+   imported, not the `_files` folder.
+4. Import it:
+   `sc-audit import-page <vendor> <page id> ~/Downloads/<file>.html --out $OUT`.
+   A "little content" warning means the page was saved before it loaded.
+
+`fetch` keeps imported pages (marked `manual` in their metadata). If the user
+cannot save some of them, go on: `compare` reports the missing priced pages as
+`NO_PRICES_EXTRACTED`.
 
 ## 2. Extract (subagents)
 
@@ -202,11 +239,35 @@ sample of `medium` ones), open the cached Markdown page
 - `to_verify`: needs a check against the vendor API/console, e.g. two official
   sources disagree; say which.
 
+`NO_PRICES_EXTRACTED` findings mark priced pages without any price row (not
+fetched or imported, not extracted, or the page has no readable prices). Report
+them to the user. Triage one as `expected` (pinned with `page:`) only when the
+page has no per-SKU or per-unit prices at all (e.g. OCI `preemptible`, which only
+states a discount), never when the fetch or the extraction failed.
+
 Series findings compare how SKUs are grouped: `SERIES_SPLIT` (one vendor series
 in several of ours) and `SERIES_MERGED` (several vendor series in one of ours) are
 usually real bugs in the series rules of the vendor module; `SERIES_NAME` is a
 spelling difference only, triaged as `expected` (one entry per pattern) once the
 naming is accepted.
+
+Storage findings (`STORAGE_IDS_MISSING`, `STORAGE_IDS_EMPTY`) check our data
+only, so there is no page to open: `STORAGE_IDS_MISSING` (NULL) is usually a gap
+in `inventory_servers` / `inventory_databases` (e.g. rows the vendor API no
+longer returns); for `STORAGE_IDS_EMPTY`, check the comment next to
+`compatible_storage_ids` in the vendor module: some SKUs cannot attach storage by
+design (bare metal), others are gaps. Alibaba only answers the disk categories
+of instance types that are in stock somewhere: types sold out everywhere stay
+NULL unless the docs list their disks (`_DOCS_DISK_CATEGORIES` in
+`_alicloud.py`); when a vendor page states the supported disks of such a family,
+propose adding it there.
+
+`BOOTABLE_NOT_COMPATIBLE` (a boot storage in `bootable_storage_ids` that cannot
+be attached to the server) is always a bug in the vendor module.
+`bootable_storage_ids` itself is not compared against vendor pages: its rules are
+documented next to the field in each vendor module (e.g. AWS st1/sc1, Azure Ultra
+and Premium SSD v2, GCP older series, UpCloud plan tier, Vultr VX1); check those
+docs links when a vendor changes its boot disk options.
 
 For confirmed findings, look at the `code_hint` function in
 `src/sc_crawler/vendors/_<vendor>.py` and name the likely cause (hardcoded table,
@@ -217,8 +278,10 @@ Add one entry per pattern (not per SKU when a regex covers them), with
 `by: claude (...)` and today's `date`. Pin `ours`/`theirs` for false positives
 tied to specific values, so they expire when the data changes. Put specific
 entries before general ones (first match wins). Re-run `compare`, then review the
-"Stale triage entries" section of `report.md`: stale entries usually mean a fix
-landed or a page changed; propose removing them.
+"Stale triage entries" section of `report.md`: stale entries mean a fix landed,
+or a page, an extraction or the scope of the run changed. Propose deleting an
+entry only when the issue it records is fixed (e.g. a fix in our code has reached
+the audited data); keep all other stale entries.
 
 Free-form notes for a single run can go to `$OUT/notes.md` (included in
 `report.md`). Finally, summarize the new confirmed issues for the user, most severe
@@ -240,8 +303,11 @@ triage entries added in this run.
 
 - `sc-audit seed-urls` lists vendor URLs cited in our code and docs that
   are not yet in `sources.yaml`.
-- When a page is JS-rendered or moved, look for an official replacement with
-  WebSearch restricted to the vendor's `allowed_domains`, and propose the
-  `sources.yaml` change to the user.
+- When a page is JS-rendered, first look for the feed it loads its data from
+  (the JSON requests of the page, e.g. with Playwright's `page.on("response")`):
+  if our ingest does not read it, propose it as a page with a parser (as the
+  Azure VM pricing feeds). Otherwise, or when a page moved, look for an
+  official replacement with WebSearch restricted to the vendor's
+  `allowed_domains`, and propose the `sources.yaml` change to the user.
 - Mark pages `complete: true` only if they list every SKU matching `covers`;
   this drives the "not at vendor" (possibly made-up SKU) findings.

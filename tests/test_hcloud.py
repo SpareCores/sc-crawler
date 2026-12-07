@@ -189,6 +189,8 @@ def test_hcloud_inventory_servers_maps_compatible_storage_ids():
 
     assert len(rows) == 1
     assert rows[0]["compatible_storage_ids"] == ["block"]
+    # servers boot from their local disk, never from a Volume
+    assert rows[0]["bootable_storage_ids"] == []
 
 
 @pytest.mark.parametrize(

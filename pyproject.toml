@@ -1,11 +1,12 @@
 [build-system]
-requires = ["setuptools>=61.0"]
+requires = ["setuptools>=77.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "sparecores-crawler"
 dynamic = ["version"]
 requires-python = ">= 3.11"
+license = "MPL-2.0"
 dependencies = [
   "alembic",
   "cachier>=3.1.1",
@@ -30,7 +31,6 @@ readme = "README.md"
 keywords = ["cloud", "compute", "etl", "sqlite", "spot-instances", "cost-optimization"]
 classifiers = [
   "Programming Language :: Python :: 3",
-  "License :: OSI Approved :: Mozilla Public License 2.0 (MPL 2.0)",
   "Operating System :: OS Independent",
   "Development Status :: 5 - Production/Stable",
 ]

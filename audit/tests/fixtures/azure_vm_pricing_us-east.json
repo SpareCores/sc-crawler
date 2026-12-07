@@ -1,0 +1,24 @@
+{
+  "linux-d2sv5-standard": {
+    "perhour": 0.096,
+    "perhouroneyearreserved": 0.0592465753,
+    "perhourthreeyearreserved": 0.0379375951,
+    "perunitoneyearsavings": 0.06584,
+    "perunitthreeyearsavings": 0.04418,
+    "perhourspot": 0.020266,
+    "perhourspotplus": 0.021274
+  },
+  "linux-e16-4as-v4-standard": {
+    "perhour": 1.008,
+    "perhouroneyearreserved": 0.5926940639,
+    "perhourthreeyearreserved": 0.3789954338,
+    "perunitoneyearsavings": 0.68161,
+    "perunitthreeyearsavings": 0.47709,
+    "perhourspot": 0.212184,
+    "perhourspotplus": 0.22297
+  },
+  "sql-server-enterprise": {
+    "perhour": 0.74
+  },
+  "linux-d372idsv7-standard": {}
+}
