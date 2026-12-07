@@ -2402,6 +2402,7 @@ def inventory_server_prices_spot(vendor):
             server_price.allocation == Allocation.ONDEMAND
             and server_price.status == Status.ACTIVE
             and server_price.region_id in active_regions
+            and (server_price.region_id, server_price.zone_id) in active_zones
         ):
             instances[server_price.region_id].append(
                 (server_price.zone_id, server_price.server_id)
@@ -2423,6 +2424,11 @@ def inventory_server_prices_spot(vendor):
 
     if not instances:
         logger.error("No active on-demand or spot prices found")
+        if previous:
+            # not marked inactive by the caller without records to return
+            vendor.set_table_rows_inactive(
+                ServerPrice, ServerPrice.allocation == Allocation.SPOT
+            )
         return []
 
     for region_id in instances:
@@ -2566,7 +2572,7 @@ def inventory_server_prices_spot(vendor):
     vendor.log(
         f"Sampled {len(items)} spot prices, kept {len(kept)} previous ones not "
         f"sampled now, and dropped {not_offered} not sold on-demand in an active "
-        f"region and {no_spot_now} sampled without a spot price."
+        f"region and zone, and {no_spot_now} sampled without a spot price."
     )
     if previous and not items and not kept:
         # all the previous ones were dropped, but with no records to return,

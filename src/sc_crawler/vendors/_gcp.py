@@ -2210,6 +2210,8 @@ def inventory_storages(vendor):
     ha_name = "hyperdisk-balanced-high-availability"
     by_name: dict[str, dict] = {}
     for zone in vendor.zones:
+        if zone.status != Status.ACTIVE:
+            continue
         for storage in _storages(zone.name):
             if storage.name not in STORAGE_ALLOWLIST or storage.name == ha_name:
                 continue
@@ -2220,6 +2222,8 @@ def inventory_storages(vendor):
 
     # Hyperdisk Balanced HA is regional-only (regionDiskTypes).
     for region in vendor.regions:
+        if region.status != Status.ACTIVE:
+            continue
         for storage in _region_storages(region.name):
             if storage.name != ha_name:
                 continue

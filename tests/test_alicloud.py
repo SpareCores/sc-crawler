@@ -2546,21 +2546,25 @@ def test_alicloud_inventory_server_prices_spot_without_ondemand_prices():
         ("r4", "ecs.a", Allocation.SPOT, 0.5),
         # inactive zone in an active region without on-demand prices: dropped
         ("r5", "ecs.a", Allocation.SPOT, 0.5),
+        # on-demand price left active in an inactive zone: not sampled, dropped
+        ("r6", "ecs.a", Allocation.ONDEMAND),
+        ("r6", "ecs.a", Allocation.SPOT, 0.5),
         inactive_regions={"r3", "r4"},
-        inactive_zones={"r5a"},
+        inactive_zones={"r5a", "r6a"},
     )
     spot_prices = {
         ("r1", "ecs.a"): 0.1,
         ("r2", "ecs.a"): 0.2,
         ("r2", "ecs.c"): 0,
         ("r5", "ecs.a"): 0.3,
+        ("r6", "ecs.a"): 0.4,
     }
     with (
         patch(
             "sc_crawler.vendors._alicloud._ecs_clients",
             # clients are created for all regions, also the inactive ones
             return_value={
-                region_id: Mock() for region_id in ("r1", "r2", "r3", "r4", "r5")
+                region_id: Mock() for region_id in ("r1", "r2", "r3", "r4", "r5", "r6")
             },
         ),
         patch(
@@ -2605,6 +2609,22 @@ def test_alicloud_inventory_server_prices_spot_none_found():
     vendor.set_table_rows_inactive.assert_called_once()
     # all spot prices, also the ones of the regions not sampled
     assert len(vendor.set_table_rows_inactive.call_args.args) == 2
+
+
+def test_alicloud_inventory_server_prices_spot_nothing_to_sample():
+    """With nothing to sample, the previous spot prices are marked inactive."""
+    from sc_crawler.table_fields import Allocation
+
+    vendor = _spot_vendor(
+        ("r1", "ecs.a", Allocation.ONDEMAND),
+        ("r1", "ecs.a", Allocation.SPOT, 0.5),
+        inactive_zones={"r1a"},
+    )
+    with patch(
+        "sc_crawler.vendors._alicloud._ecs_clients", return_value={"r1": Mock()}
+    ):
+        assert inventory_server_prices_spot(vendor) == []
+    vendor.set_table_rows_inactive.assert_called_once()
 
 
 def test_alicloud_inventory_database_storage_prices_none_for_failed_quotes():
