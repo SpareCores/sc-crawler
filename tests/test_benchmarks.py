@@ -2,12 +2,14 @@ import json
 from datetime import datetime, timezone
 
 import pytest
+from requests.exceptions import ConnectionError, Timeout
 
 from sc_crawler.inspector import (
     _duration,
     _measured_at,
     _pgbench_benchmark_scores,
     inspect_server_benchmarks,
+    inspector_task_images,
 )
 from sc_crawler.lookup import (
     _BENCHMARK_FAMILY_INDEPENDENT_NOTE,
@@ -24,6 +26,29 @@ from sc_crawler.table_fields import Parallelism, Status
 
 def _bench(benchmark_id: str):
     return next(b for b in benchmarks if b.benchmark_id == benchmark_id)
+
+
+def test_measured_benchmarks_name_inspector_tasks():
+    for benchmark in benchmarks:
+        if benchmark.source.kind == "measured":
+            assert benchmark.source.inspector_tasks, benchmark.benchmark_id
+
+
+def test_benchmark_inspector_tasks_in_catalogue():
+    """Check the manual task mapping against the production task catalogue."""
+    try:
+        task_images = inspector_task_images()
+    except (ConnectionError, Timeout) as e:
+        pytest.skip(f"k8s-inspector task catalogue is not reachable: {e}")
+    tasks = {
+        task
+        for benchmark in benchmarks
+        if benchmark.source.kind == "measured"
+        for task in benchmark.source.inspector_tasks
+    }
+    assert tasks - task_images.keys() == set()
+    for task, images in task_images.items():
+        assert images and all(images), task
 
 
 def test_geekbench_scaling_notes():

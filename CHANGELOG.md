@@ -1,5 +1,16 @@
 ## v0.13.x (DEVELOPMENT)
 
+New features:
+
+- `inspector_tasks` and `images` fields in the `Benchmark.source` column of
+  measured benchmarks: the Inspector task(s) producing the scores (e.g.
+  `stressngfull` for `stress_ng:div16`, `llm` for `llm_speed:*`) and their
+  container image(s) from the k8s-inspector task catalogue, without digests
+  (e.g. `ghcr.io/sparecores/stress-ng:main`). The `pull` command reads the
+  catalogue from GitHub, or from a local copy set in the
+  `SC_CRAWLER_INSPECTOR_TASKS_PATH` environment variable, and fails if the
+  catalogue is not available
+
 Fixes:
 
 - `azure`: on-demand and spot `server_price` rows are active only in the

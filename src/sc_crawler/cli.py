@@ -39,6 +39,7 @@ from . import __version__
 from . import vendors as vendors_module
 from .alembic_helpers import alembic_cfg, get_revision
 from .insert import _primary_key_tuple, insert_items
+from .inspector import inspector_task_images
 from .logger import ProgressPanel, ScRichHandler, VendorProgressTracker, logger
 from .lookup import benchmarks, compliance_frameworks, countries
 from .sentry import before_send, sentry_capture_or_raise
@@ -992,6 +993,28 @@ def pull(
             for country in countries.values():
                 session.merge(country)
             logger.info("%d Countries synced." % len(countries))
+            task_images = inspector_task_images()
+            measured_benchmarks = [b for b in benchmarks if b.source.kind == "measured"]
+            missing_tasks = {
+                task for b in measured_benchmarks for task in b.source.inspector_tasks
+            } - task_images.keys()
+            if missing_tasks:
+                logger.warning(
+                    "Inspector tasks not found in the task catalogue: %s"
+                    % ", ".join(sorted(missing_tasks))
+                )
+            for benchmark in measured_benchmarks:
+                # dedupe, as tasks can share an image
+                benchmark.source.images = (
+                    list(
+                        dict.fromkeys(
+                            image
+                            for task in benchmark.source.inspector_tasks
+                            for image in task_images.get(task, [])
+                        )
+                    )
+                    or None
+                )
             for benchmark in benchmarks:
                 session.merge(benchmark)
             logger.info("%d Benchmarks synced." % len(benchmarks))

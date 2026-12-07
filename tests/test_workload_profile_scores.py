@@ -1,3 +1,4 @@
+import json
 import math
 
 import pytest
@@ -499,7 +500,9 @@ def test_benchmark_merge_backfills_null_measured_source(tmp_path):
         source = conn.execute(
             text("SELECT source FROM benchmark WHERE benchmark_id='bogomips'")
         ).scalar()
-        assert source == '{"kind": "measured"}'
+        source = json.loads(source)
+        assert source["kind"] == "measured"
+        assert source["inspector_tasks"] == ["lscpu"]
 
 
 def test_llm_workload_missing_policies():

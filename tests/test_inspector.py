@@ -12,6 +12,7 @@ from sc_crawler.inspector import (
     _standardize_gpu_count,
     _standardize_gpu_model,
     inspect_update_server_dict,
+    inspector_task_images,
 )
 from sc_crawler.table_bases import ServerBase
 from sc_crawler.table_fields import CpuAllocation, CpuArchitecture, Status, StorageType
@@ -393,3 +394,42 @@ def test_server_framework_path_keeps_failed_run_without_alternative(
 def test_standardize_accelerator_model_and_manufacturer(raw, model, manufacturer):
     assert _standardize_gpu_model(raw) == model
     assert _ACCELERATOR_MANUFACTURERS.get(model) == manufacturer
+
+
+def test_inspector_task_images(tmp_path, monkeypatch):
+    catalogue = tmp_path / "tasks.yaml"
+    catalogue.write_text(
+        """
+tasks:
+  - name: stressngfull
+    image: ghcr.io/sparecores/stress-ng:main
+    digest: sha256:3d11
+    timeout: 30m
+  - name: llm
+    image: ghcr.io/sparecores/benchmark-llm:main
+    timeout: 90m
+    subtasks:
+      - name: gemma_2b
+        command: --model-urls https://example.com/gemma-2b.gguf
+  - name: vllm
+    images:
+      - ghcr.io/sparecores/benchmark-vllm-gpu:main
+      - ghcr.io/sparecores/benchmark-vllm-cpu:main
+    digests:
+      ghcr.io/sparecores/benchmark-vllm-gpu:main: sha256:33b9
+      ghcr.io/sparecores/benchmark-vllm-cpu:main: sha256:85b6
+    timeout: 3h
+services:
+  - name: fetcher
+    image: ghcr.io/sparecores/fetcher:main
+"""
+    )
+    monkeypatch.setenv("SC_CRAWLER_INSPECTOR_TASKS_PATH", str(catalogue))
+    assert inspector_task_images() == {
+        "stressngfull": ["ghcr.io/sparecores/stress-ng:main"],
+        "llm": ["ghcr.io/sparecores/benchmark-llm:main"],
+        "vllm": [
+            "ghcr.io/sparecores/benchmark-vllm-gpu:main",
+            "ghcr.io/sparecores/benchmark-vllm-cpu:main",
+        ],
+    }
