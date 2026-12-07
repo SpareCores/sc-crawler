@@ -19,7 +19,9 @@ def _flush_error(self):
     self.session.flush()
 
 
-def _pull(tmp_path, monkeypatch, *args, failing_inventory=None):
+def _pull(
+    tmp_path, monkeypatch, *args, failing_inventory=None, environment="production"
+):
     """Pull hcloud with stubbed inventories; return the result and Sentry mock."""
     for record in supported_records:
         name = f"inventory_{record}"
@@ -28,6 +30,10 @@ def _pull(tmp_path, monkeypatch, *args, failing_inventory=None):
         else:
             monkeypatch.setattr(Vendor, name, lambda self: None)
     monkeypatch.setenv("SENTRY_DSN", "https://key@sentry.example.com/1")
+    if environment:
+        monkeypatch.setenv("SENTRY_ENVIRONMENT", environment)
+    else:
+        monkeypatch.delenv("SENTRY_ENVIRONMENT", raising=False)
     connection_string = f"sqlite:///{tmp_path / 'db.sqlite'}"
     vendor_args = []
     for vendor in supported_vendors:
@@ -52,6 +58,13 @@ def test_pull_full_run_checks_in_to_sentry_crons(tmp_path, monkeypatch):
     kwargs = sentry_sdk.crons.capture_checkin.call_args.kwargs
     assert kwargs["monitor_slug"] == "crawler-pull-hcloud"
     assert kwargs["status"] == sentry_sdk.crons.MonitorStatus.OK
+
+
+@pytest.mark.parametrize("environment", ["development", None])
+def test_pull_non_production_run_does_not_check_in(tmp_path, monkeypatch, environment):
+    result, sentry_sdk = _pull(tmp_path, monkeypatch, environment=environment)
+    assert result.exit_code == 0, result.output
+    sentry_sdk.crons.capture_checkin.assert_not_called()
 
 
 def test_pull_spot_run_does_not_check_in(tmp_path, monkeypatch):
