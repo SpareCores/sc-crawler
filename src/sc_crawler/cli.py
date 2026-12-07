@@ -1061,7 +1061,11 @@ def pull(
                     session.merge(vendor)
                     session.commit()
                     # Sentry alerts if a vendor had no successful full pull for 3+6 hours
-                    if full_run and environ.get("SENTRY_DSN"):
+                    if (
+                        full_run
+                        and environ.get("SENTRY_DSN")
+                        and environ.get("SENTRY_ENVIRONMENT") == "production"
+                    ):
                         from sentry_sdk.crons import MonitorStatus, capture_checkin
 
                         capture_checkin(
