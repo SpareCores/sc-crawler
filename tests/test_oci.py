@@ -1043,7 +1043,10 @@ def database_api():
 
 
 def _database_vendor():
-    """A vendor with a multi-zone, a single-zone and an inactive region."""
+    """A vendor with a multi-zone, a single-zone and an inactive region.
+
+    The single-zone region has an inactive zone as well.
+    """
     vendor = Mock(vendor_id="oci")
     vendor.regions = [
         Mock(
@@ -1056,7 +1059,8 @@ def _database_vendor():
             region_id="eu-amsterdam-1",
             api_reference="eu-amsterdam-1",
             status=Status.ACTIVE,
-            zones=[Mock(status=Status.ACTIVE)],
+            # a single active zone: the inactive one is not counted
+            zones=[Mock(status=Status.ACTIVE), Mock(status=Status.INACTIVE)],
         ),
         Mock(
             region_id="ap-tokyo-1",
