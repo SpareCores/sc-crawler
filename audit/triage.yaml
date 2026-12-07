@@ -825,12 +825,20 @@ entries:
     date: 2026-11-04
   - vendor: azure
     type: MISSING_IN_DB
-    match: "Standard_(M(896|1792)ixds_\\d+_v3|ND128isrG5_GB300_v6|NV28adms_V710_v5)"
+    match: "Standard_(M(896|1792)ixds_\\d+_v3|ND128isrG5_GB300_v6)"
+    verdict: expected
+    note: "Not in our subscription's Resource SKUs API (checked on 2026-12-07, also not as NotAvailableForSubscription). The Mdsv3 VHM sizes are 'Isolated to a specific hardware type and dedicated to a single customer' (learn.microsoft.com .../sizes/memory-optimized/mdsv3-vhm-series); M1792ixds_32_v3 and ND128isrG5_GB300_v6 have no Retail Prices API price yet."
+    by: claude (claude-code)
+    evidence: audit-runs/2026-11-20.tar.xz
+    date: 2026-12-07
+  - vendor: azure
+    type: MISSING_IN_DB
+    match: "Standard_NV28adms_V710_v5"
     verdict: to_verify
-    note: "Documented but not in our data. NV28adms_V710_v5 was in our Resource SKUs dump of 2026-04 (1 location); check whether these are restricted for our subscription."
-    by: claude (cursor)
-    evidence: audit-runs/2026-11-04.tar.xz
-    date: 2026-11-04
+    note: "INACTIVE in our data: documented and priced, and the other NVads V710 v5 sizes are ACTIVE with the same quota family (eastus limit 0), but our Resource SKUs API no longer returns it (checked on 2026-12-07; it was there in 2026-04 with 1 location). Unknown why; ask Azure support if needed."
+    by: claude (claude-code)
+    evidence: audit-runs/2026-11-20.tar.xz
+    date: 2026-12-07
   - vendor: azure
     type: STATUS_MISMATCH
     page: "^sizes-toc/(dcadsccv5|dcasccv5|ecasccv5-ecadsccv5|av2|fsv2|lsv2)-series$"
