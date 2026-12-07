@@ -2310,6 +2310,8 @@ def inventory_server_prices(vendor):
             unsupported_regions.add(sku_region_id)
             continue
         for zone in region.zones:
+            if zone.status != Status.ACTIVE:
+                continue
             server_id = sku.get("SkuFactorMap", {}).get("instance_type")
             category = _get_resource_status_category(
                 region_availability_info,

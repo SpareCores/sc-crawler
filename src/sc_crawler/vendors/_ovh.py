@@ -1647,7 +1647,7 @@ def inventory_storage_prices(vendor) -> list[dict]:
             if storage.storage_id not in _get_region_storage_ids(region.api_reference):
                 continue
             addon_name = f"volume.{storage.storage_id}.consumption"
-            if len(region.zones) > 1:
+            if sum(zone.status == Status.ACTIVE for zone in region.zones) > 1:
                 addon_name += ".3AZ"
             addon = addons[addon_name]
             price = addon["pricings"][0]["price"] / _MICROCENTS_PER_CURRENCY_UNIT
@@ -1770,7 +1770,7 @@ def _catalog_suffixes(region) -> tuple[str, ...]:
     """Return catalog addon suffixes to try for a database region."""
     if region.region_id in _APAC_DATABASE_REGIONS:
         return (".apac", ".APAC", "")
-    if len(region.zones) > 1:
+    if sum(zone.status == Status.ACTIVE for zone in region.zones) > 1:
         return (".3az", ".3AZ", "")
     return ("",)
 
@@ -1871,7 +1871,9 @@ def inventory_databases(vendor):
             offer_statuses.add(offer_status)
 
             region = regions.get(offer.get("region"))
-            multi_az = region is not None and len(region.zones) > 1
+            multi_az = region is not None and (
+                sum(zone.status == Status.ACTIVE for zone in region.zones) > 1
+            )
             nodes = offer.get("specifications", {}).get("nodes", {})
             min_nodes = nodes.get("minimum", 1)
             max_nodes = nodes.get("maximum", min_nodes)
@@ -2052,7 +2054,7 @@ def inventory_database_prices(vendor):
         database_id = f"{offer['engine']}-{plan}-{flavor_name}"
         if databases and database_id not in databases:
             continue
-        multi_az = len(region.zones) > 1
+        multi_az = sum(zone.status == Status.ACTIVE for zone in region.zones) > 1
         suffixes = _catalog_suffixes(region)
         plan_code = offer.get("planCode", "")
         catalog_key = (

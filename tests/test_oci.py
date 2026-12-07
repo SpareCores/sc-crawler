@@ -1050,13 +1050,13 @@ def _database_vendor():
             region_id="eu-frankfurt-1",
             api_reference="eu-frankfurt-1",
             status=Status.ACTIVE,
-            zones=[Mock(), Mock(), Mock()],
+            zones=[Mock(status=Status.ACTIVE) for _ in range(3)],
         ),
         Mock(
             region_id="eu-amsterdam-1",
             api_reference="eu-amsterdam-1",
             status=Status.ACTIVE,
-            zones=[Mock()],
+            zones=[Mock(status=Status.ACTIVE)],
         ),
         Mock(
             region_id="ap-tokyo-1",

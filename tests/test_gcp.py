@@ -181,7 +181,11 @@ def _gcp_vendor(*, servers):
         SimpleNamespace(
             name="us-central1",
             region_id="us-central1",
-            zones=[SimpleNamespace(name="us-central1-a", zone_id="us-central1-a")],
+            zones=[
+                SimpleNamespace(
+                    name="us-central1-a", zone_id="us-central1-a", status=Status.ACTIVE
+                )
+            ],
         )
     ]
     vendor.servers = servers
@@ -1758,7 +1762,9 @@ def test_gcp_skus_dict_indexes_hyperdisk_capacity_skus():
 
 
 def test_gcp_inventory_storages_maps_pd_and_hyperdisk_performance():
-    zone = SimpleNamespace(name="us-central1-a", zone_id="us-central1-a")
+    zone = SimpleNamespace(
+        name="us-central1-a", zone_id="us-central1-a", status=Status.ACTIVE
+    )
     region = SimpleNamespace(name="us-central1", region_id="us-central1", zones=[zone])
     vendor = Mock(vendor_id="gcp")
     vendor.zones = [zone]
@@ -1860,8 +1866,12 @@ def test_gcp_inventory_storages_maps_pd_and_hyperdisk_performance():
 
 
 def test_gcp_inventory_storages_stops_after_first_zone_and_region():
-    zone_a = SimpleNamespace(name="us-central1-a", zone_id="us-central1-a")
-    zone_b = SimpleNamespace(name="us-central1-b", zone_id="us-central1-b")
+    zone_a = SimpleNamespace(
+        name="us-central1-a", zone_id="us-central1-a", status=Status.ACTIVE
+    )
+    zone_b = SimpleNamespace(
+        name="us-central1-b", zone_id="us-central1-b", status=Status.ACTIVE
+    )
     region_a = SimpleNamespace(
         name="us-central1", region_id="us-central1", zones=[zone_a]
     )

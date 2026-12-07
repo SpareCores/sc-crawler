@@ -2070,7 +2070,7 @@ def inventory_database_prices(vendor):
                 _DATABASE_HA_NODES,
             ),
         ]
-        if len(region.zones) > 1:
+        if sum(zone.status == Status.ACTIVE for zone in region.zones) > 1:
             deployments.append(
                 (
                     DatabaseHaLevel.MULTI_ZONE,

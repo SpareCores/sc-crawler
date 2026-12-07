@@ -1636,7 +1636,9 @@ def _inventory_server_prices(vendor: Vendor, allocation: Allocation) -> List[dic
 
             for zone in region.zones:
                 # server might not be actually available in the the region
-                if _server_in_zone(server.name, zone.name):
+                if zone.status == Status.ACTIVE and _server_in_zone(
+                    server.name, zone.name
+                ):
                     items.append(
                         {
                             "vendor_id": vendor.vendor_id,
@@ -2256,19 +2258,18 @@ def inventory_storage_prices(vendor):
                 continue
 
             price, currency = storage_skus[storage_region]["ondemand"]
-            for zone in region.zones:
-                items.append(
-                    {
-                        "vendor_id": vendor.vendor_id,
-                        "region_id": region.region_id,
-                        "storage_id": storage.storage_id,
-                        "unit": PriceUnit.GB_MONTH,
-                        # capacity SKUs are per GiB-month (GiBy.mo), as are the
-                        # sizes (converted to GB in inventory_storages)
-                        "price": float(price) / _GIB_TO_GB,
-                        "currency": currency,
-                    }
-                )
+            items.append(
+                {
+                    "vendor_id": vendor.vendor_id,
+                    "region_id": region.region_id,
+                    "storage_id": storage.storage_id,
+                    "unit": PriceUnit.GB_MONTH,
+                    # capacity SKUs are per GiB-month (GiBy.mo), as are the
+                    # sizes (converted to GB in inventory_storages)
+                    "price": float(price) / _GIB_TO_GB,
+                    "currency": currency,
+                }
+            )
     return items
 
 
