@@ -39,21 +39,21 @@ Fixes:
   the zone, or the region is inactive. Before, only the spot prices of the
   latest run stayed active.
 - `gcp`: the shared-core `f1-micro` and `g1-small` servers are in the `n1`
-  series, as in the Google docs (was `f1` and `g1`).
+  series, as in the Google docs (was `f1` and `g1`) (#216)
 - `gcp`: the shared-core `db-f1-micro` and `db-g1-small` databases support up
   to 10 read replicas, like the other tiers (`Database.max_read_replicas`
-  column, was 0).
+  column, was 0) (#216)
 - `gcp`: the bare metal `z4d-highmem-384-standardlssd-metal` server has
-  prices (was skipped, as its billing SKUs were not found).
+  prices (was skipped, as its billing SKUs were not found) (#216)
 - `aws`: the bundled NVMe storage size of the RDS instance classes is in GB as
   in the EC2 instance store specs, e.g. 118 GB on `db.r6gd.large` (was
-  converted from GiB, 7.4% too large, e.g. 127).
+  converted from GiB, 7.4% too large, e.g. 127) (#216)
 - `aws`: the memory of the RDS instance classes is the memory of their EC2
   instance type, as the RDS Price List is wrong for some classes, e.g. 192 GiB
-  on `db.m8g.12xlarge` (was 256 GiB).
+  on `db.m8g.12xlarge` (was 256 GiB) (#216)
 - `upcloud`: the plan disk size of the servers (`Server.storage_size` column
   and the `storages` entry) is converted from GiB to GB, like the database
-  plans, e.g. 27 GB for the 25 GiB disk of `1xCPU-1GB` (was 25).
+  plans, e.g. 27 GB for the 25 GiB disk of `1xCPU-1GB` (was 25) (#216)
 
 ## v0.13.0 (December 1, 2026)
 

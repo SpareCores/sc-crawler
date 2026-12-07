@@ -1253,6 +1253,7 @@ _SERIES_FAMILY = {
         "c3 c3d c4 c4a c4d e2 n1 n2 n2d n4 n4a n4d t2a t2d "
         # f1-micro and g1-small are the shared-core machine types of the N1 series
         # https://docs.cloud.google.com/compute/docs/machine-resource#shared-core-types
+        # (name prefixes, not series: _search_servers maps them to n1)
         "f1 g1"
     ),
     "Compute Optimized": "c2 c2d h3 h4d",
@@ -1295,6 +1296,7 @@ def _machine_family(server_name: str) -> Optional[str]:
 def _search_servers(zone_name: str) -> List[dict]:
     zone_servers = []
     for server in _servers(zone_name):
+        name_prefix = server.name.split("-")[0]
         zone_servers.append(
             {
                 "server_id": str(server.id),
@@ -1307,9 +1309,7 @@ def _search_servers(zone_name: str) -> List[dict]:
                 "family": _machine_family(server.name),
                 # f1-micro and g1-small are the shared-core machine types of the N1 series
                 # https://docs.cloud.google.com/compute/docs/machine-resource#shared-core-types
-                "series": {"f1": "n1", "g1": "n1"}.get(
-                    server.name.split("-")[0], server.name.split("-")[0]
-                ),
+                "series": {"f1": "n1", "g1": "n1"}.get(name_prefix, name_prefix),
                 "vcpus": server.guest_cpus,
                 # bare metal machine types end with -metal, VMs run on a KVM-based hypervisor:
                 # https://docs.cloud.google.com/compute/docs/instances/bare-metal-instances

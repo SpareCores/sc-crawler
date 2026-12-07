@@ -3561,7 +3561,8 @@ def inventory_databases(vendor):
             vcpus = product["vcpu"]
             # the RDS Price List memory is wrong for some classes (e.g. 256 GiB on
             # db.m8g.12xlarge, 192 GiB in the RDS docs), so use the memory of the
-            # EC2 instance type when there is one
+            # EC2 instance type when there is one (needs the servers in vendor.servers,
+            # e.g. from the same pull or the database, else the Price List value is kept)
             memory_amount_mib = (
                 server.memory_amount
                 if server is not None
