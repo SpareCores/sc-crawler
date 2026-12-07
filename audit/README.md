@@ -22,6 +22,7 @@ From the repo root, in the crawler's virtualenv:
 
 ```sh
 pip install -e "audit[testing]"   # or: uv pip install -e "audit[testing]"
+playwright install chromium       # once: browser for the pages marked `browser: true`
 sc-audit --help
 cd audit && pytest                # tests
 ```
@@ -41,10 +42,12 @@ sources.yaml ──► audit fetch ──► <out>/pages/<vendor>/<page>.{html|j
      triage.yaml ─► audit compare ─► <out>/findings.{jsonl,csv}, <out>/report.md
 ```
 
-1. **Fetch** (`fetch.py`): downloads each page in `sources.yaml`, rejects hosts outside the
+1. **Fetch** (`fetch.py`): downloads each page in `sources.yaml` (pages marked `browser` with a
+   headless browser, see [Design decisions](#design-decisions)), rejects hosts outside the
    vendor's `allowed_domains`, stores the raw response, a Markdown rendering and metadata
    (final URL, status, sha256, timestamp), and discovers child pages (`follow`).
-2. **Extract**: deterministic parsers (`parsers.py`) for JSON feeds; for everything else,
+2. **Extract**: deterministic parsers (`parsers.py`) for JSON feeds and machine-readable HTML
+   (e.g. price attributes); for everything else,
    Claude Code subagents read the cached Markdown and write JSON matching `schema.Extraction`
    (see the skill at `.claude/skills/vendor-audit/SKILL.md`, which holds the extraction brief).
    Pages with a `listing_parser` also get an exact, deterministic list of their SKUs and series
@@ -91,7 +94,7 @@ All `sc-audit` commands take `--out` (default `audit-out/<today>`), `--vendor`/`
 | `schema.py` | pydantic models: source list and extraction rows (fixed units) |
 | `sources.py` | load/validate sources, domain allowlist, page ids, page traversal |
 | `fetch.py` | download, HTML to Markdown, link discovery |
-| `parsers.py` | parsers for AWS EC2/RDS/spot pricing feeds and the Alibaba ECS price list |
+| `parsers.py` | parsers for the AWS EC2/RDS/spot pricing feeds, the Alibaba ECS price list, the OCI cost estimator, the Azure VM pricing feeds and Azure pricing pages, and the Azure series listing |
 | `export.py` | read our records from SQLite, name/region indexes |
 | `compare.py` | all checks, finding types, severities |
 | `report.py` | JSONL/CSV/Markdown output |
@@ -125,9 +128,10 @@ Per page:
 | `spec_authority` | `false` for secondary spec sources (e.g. pricing feeds); their spec mismatches need confirmation by an authoritative page |
 | `prices_include_ipv4` | listed prices include a public IPv4 (our IPv4 price is added before comparing) |
 | `implies_availability` | `false` for generic price lists that cover SKU/region pairs which may not be sold |
-| `parser` | name of a deterministic parser in `parsers.PARSERS` |
+| `parser` | name of a deterministic parser in `parsers.PARSERS`, run on the raw JSON or HTML |
 | `listing_parser` | name of a deterministic parser in `parsers.LISTING_PARSERS` for the exact SKU and series list of the page, run on its Markdown in addition to the LLM extraction |
-| `follow` | discover child pages: `pattern` (regex on absolute URLs), `kinds`, `covers`, `complete`, `listing_parser`, `max_pages`, `recursive` |
+| `browser` | fetch with a headless browser (see [Design decisions](#design-decisions)) |
+| `follow` | discover child pages: `pattern` (regex on absolute URLs), `kinds`, `covers`, `complete`, `parser`, `listing_parser`, `max_pages`, `recursive`; with `url_template`, `pattern` is a regex on the raw response whose named groups fill the template, and a `region` group sets the child page's region (e.g. one Azure VM price feed per region of a region list) |
 
 Child pages get ids like `<parent id>/<url slug>`. Pages are visited breadth-first, in the same
 order in `fetch` and `iter_pages`, so a page linked from several parents always gets the same id.
@@ -176,6 +180,7 @@ in our data are skipped.
 | `STORAGE_IDS_MISSING` | an active server or database of ours has no `compatible_storage_ids` (NULL): unknown, the crawler could not fill it (a gap, or a SKU that neither the vendor API nor the docs describe). Checks our data only (page `our-data`), for every vendor, even without extractions |
 | `STORAGE_IDS_EMPTY` | the same with an empty list: no storage can be attached, which is right for some SKUs (e.g. bare metal; triaged as `expected` per pattern) |
 | `BOOTABLE_NOT_COMPATIBLE` | an active server of ours lists a boot storage (`bootable_storage_ids`) that is not in its `compatible_storage_ids`: a bug in the vendor module. Checks our data only (page `our-data`) |
+| `NO_PRICES_EXTRACTED` | a page with `server_prices`, `db_prices` or `component_rates` has no price row: not fetched (e.g. blocked and not imported), not extracted yet, or nothing found (e.g. JS-rendered prices); also a `follow` page without the priced child pages it should have. So a page we could not read does not pass as a clean result |
 
 Severity: `high` for vCPUs, memory, GPUs, made-up SKUs and price differences >5%; `medium` for
 other price, status and storage issues (incl. missing storage IDs); `low` for network, storage type, CPU
@@ -214,8 +219,10 @@ entries:
   column; untriaged findings are listed first.
 - Pin `ours`/`theirs` when a verdict only holds for specific values: when either value changes,
   the entry stops matching and the finding is reported again.
-- Entries not matching any finding are listed as **stale** in the report: usually a fix landed
-  or a page changed. Review and remove them.
+- Entries not matching any finding are listed as **stale** in the report: a fix landed, or a
+  page, an extraction or the scope of the run changed. Delete an entry only when the issue it
+  records is fixed (e.g. a fix in our code has reached the audited data); keep stale entries
+  otherwise.
 - Put specific entries before general ones; the first match wins.
 
 ## Design decisions
@@ -229,12 +236,17 @@ entries:
   which can silently drop or alter table rows. Raw snapshots (with hashes) also make every finding
   reproducible.
 - **Official sources only, honest client.** The user agent identifies as `sc-crawler-audit`.
-  Pages that block automated clients (UpCloud and Vultr marketing pages at the time of writing)
-  are reported as errors; **no bot-protection workarounds** (spoofed user agents, headless browsers).
-  Instead, a person can open such a page in a browser, save it once it fully loaded ("Save page
-  as", HTML), and import it with `sc-audit import-page`.
+  Pages that render their data with JavaScript or refuse non-browser clients (OCI pricing pages)
+  are marked `browser: true` and fetched with Playwright's headless Chromium, unmodified: its
+  default user agent (`HeadlessChrome`), no stealth patches, only paths the site's `robots.txt`
+  allows. **No bot-protection workarounds**: no spoofed or tuned user agents, no stealth or
+  anti-detection tools, no solving of bot challenges (e.g. Cloudflare's "Performing security
+  verification" on UpCloud and Vultr marketing pages). Such pages are reported as errors; a
+  person can open them in a browser, save them once fully loaded ("Save page as", HTML), and
+  import them with `sc-audit import-page` (see the skill for the list and the steps).
 - **Independence.** JSON feeds behind vendor pricing pages (AWS `b0.p.awsstatic.com`, the Alibaba
-  price list) are official and *not* what our ingest reads, so they are independent checks. Sources
+  price list, the Azure VM pricing page feeds) are official and *not* what our ingest reads, so
+  they are independent checks. Sources
   our ingest uses (e.g. `prices.azure.com`, vendor APIs) are kept out, or marked `independent: false`.
 - **Feeds are secondary for specs.** The AWS pricing feed has outdated specs (e.g. `i3.metal`
   64 vs 72 vCPUs, `c5.9xlarge` 10 vs 12 Gbps); the docs pages are authoritative.
@@ -251,8 +263,17 @@ entries:
 - **Azure**: per-series pages are discovered from the docs `toc.json`, as many (e.g. the "d"
   variants) are not linked from overview pages. Their sizes and series are also parsed exactly
   (`azure_size_series`): the first sizes table after each series heading (the "Basics" tab)
-  lists every size of the series; names only in later tables are docs typos and go to the notes. VM and PostgreSQL pricing pages are JS-only, so
-  Azure prices are not checked.
+  lists every size of the series; names only in later tables are docs typos and go to the notes.
+  The Linux VM pricing page is JS-rendered and shows one region at a time, so its own feeds are
+  used instead: the region list (`api/v2/pricing/calculator/regions`) is expanded into one feed
+  per region (`api/v3/pricing/virtual-machines/page/linux/<region>/`, about 340 KB each), parsed
+  by `azure_vm_pricing` (`perhour` on-demand, `perhourspot` spot). Its keys drop the separators
+  (`linux-e16-4as-v4-standard`), which our SKU matching ignores; GPU sizes keyed without their GPU
+  model (`nv36adsv5` for `Standard_NV36ads_A10_v5`) stay unmatched (`server_prices_unmatched_sku`).
+  The PostgreSQL pricing page shows `$-` in its Markdown, but every price cell holds the prices of
+  all regions in a `data-amount` attribute, parsed by `azure_pricing_html` ("Pay as you go" only:
+  a single server without HA; the region slugs are named by the page's region selector). Storage,
+  backup and extended support prices are not collected yet.
 - **Alibaba**: the price list (`g.alicdn.com/.../instancePrice.json`) is republished about weekly
   under an increasing version; the latest version is found by probing. `originalPrice` is the
   list price; `price` may include promotions. The list covers SKU/region pairs that may not be sold.
@@ -261,21 +282,31 @@ entries:
   pages is a placeholder of a client-side availability check.
 - **OVHcloud**: database prices are per cluster (per-node price × nodes); `-eph` flavors are
   excluded by our ingest by design.
-- **UpCloud, Vultr**: marketing/pricing pages block automated clients; only docs are covered.
-  UpCloud database plans are checked against the docs (all plans listed), but not their prices.
-  Vultr database plans have no usable source at all: the pricing pages block us, the docs have no
-  plan list, and the plans API requires an API key.
+- **OCI**: the pricing pages refuse non-browser clients and render their prices with JavaScript
+  (from `cloud-price-list.json`, prices by part number without names), so they are fetched with
+  the browser (`browser: true`). The compute pricing page redirects to the price list. The
+  PostgreSQL pricing page has two prices only: the fee per OCPU hour and the storage per GB month.
+  The cost estimator feed (`cost-estimator-shapes`) is not independent (see `sources.yaml`).
+- **UpCloud, Vultr**: marketing/pricing pages answer with a Cloudflare bot challenge, also to the
+  browser, so they are saved manually from a browser (see the skill); only the docs are fetched.
+  The UpCloud pricing page is the EUR version (`upcloud.com/pricing/`; `/global/` shows USD).
+  `calc.upcloud.com` is not blocked, but embeds the UpCloud API responses (prices, zones, database
+  plans) that our ingest reads, so it is not an independent source. The Vultr pricing page lists
+  all plans (compute, GPU, bare metal, databases), without API names; the Cloud GPU and Managed
+  Databases product pages only link to it. Vultr's plans API requires an API key for databases,
+  and our ingest reads it anyway.
 
 ## Managed database coverage
 
 | vendor | SKUs listed (complete source) | prices | features |
 |---|---|---|---|
 | AWS | engine support page (PostgreSQL column) | pricing page feed | limits, backups, SLA, versions docs |
-| Azure | PostgreSQL compute page + confidential computing page | not checked (JS-only pricing page) | HA, replicas, backups, versions docs |
+| Azure | PostgreSQL compute page + confidential computing page | pricing page (`azure_pricing_html`): single server, all regions | HA, replicas, backups, versions docs |
 | GCP | machine series docs (current tiers only) | per-vCPU/GiB rates by edition/series | SLA, quotas, PITR, versions docs |
+| OCI | none | cost estimator feed (not independent); PostgreSQL fee on the pricing page | overview, HA, limits docs |
 | OVHcloud | prices page | prices page (same in all regions) | capabilities docs |
-| UpCloud | configurations docs | not checked (pricing page blocked) | backups, HA docs |
-| Vultr | none | none | FAQ docs only |
+| UpCloud | configurations docs | pricing page (saved manually, EUR) | backups, HA docs |
+| Vultr | none | pricing page (saved manually; plans without API names) | FAQ docs only |
 
 ## Extending
 
@@ -283,7 +314,9 @@ entries:
   if the page really lists every SKU of that pattern. Run `sc-audit fetch --vendor X --page ID`,
   then extract it with the skill.
 - **New machine-readable source:** add a parser to `parsers.PARSERS` (and to `URL_RESOLVERS` if
-  the URL changes over time), set `parser:` on the page, and add parser tests.
+  the URL changes over time), set `parser:` on the page, and add parser tests with a trimmed
+  fixture of the source in `tests/fixtures/`. Before adding a JS-rendered page, check its
+  network requests (browser dev tools) for a JSON feed our ingest does not read.
 - **New vendor:** add a block to `sources.yaml` and, if its SKU names have optional prefixes, an
   entry in `export.SKU_PREFIXES`.
 - **New check:** add it to `Comparer` in `compare.py`, give it a finding type and severity, and add
