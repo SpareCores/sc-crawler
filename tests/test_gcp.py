@@ -683,6 +683,18 @@ def test_gcp_inventory_server_prices_includes_gpus_and_bundled_local_ssd():
     assert prices[0]["price"] > 5 * cpu_and_ram
 
 
+def test_gcp_inventory_server_prices_skip_inactive_zones():
+    vendor = _gcp_vendor(servers=[_a3_highgpu_4g()])
+    vendor.regions[0].zones.append(
+        SimpleNamespace(
+            name="us-central1-x", zone_id="us-central1-x", status=Status.INACTIVE
+        )
+    )
+    with _a3_price_patches(_a3_highgpu_4g_skus()):
+        prices = inventory_server_prices(vendor)
+    assert [price["zone_id"] for price in prices] == ["us-central1-a"]
+
+
 def test_gcp_inventory_server_prices_spot_includes_gpus_and_bundled_local_ssd():
     vendor = _gcp_vendor(servers=[_a3_highgpu_4g()])
     with _a3_price_patches(_a3_highgpu_4g_skus("Preemptible")):

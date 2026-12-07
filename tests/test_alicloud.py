@@ -2406,6 +2406,7 @@ def test_alicloud_inventory_server_prices_spot_keeps_the_ones_not_sampled():
     vendor = Mock(
         vendor_id="alicloud",
         regions=[Mock(region_id="r1", status=Status.ACTIVE)],
+        zones=[Mock(region_id="r1", zone_id="r1a", status=Status.ACTIVE)],
         server_prices=[
             *(
                 server_price(server_id, Allocation.ONDEMAND)
@@ -2470,7 +2471,7 @@ def test_alicloud_inventory_server_prices_spot_keeps_the_ones_not_sampled():
     assert "2 sampled without a spot price" in logs[1]
 
 
-def _spot_vendor(*rows, inactive_regions=()):
+def _spot_vendor(*rows, inactive_regions=(), inactive_zones=()):
     def server_price(region_id, server_id, allocation, price=None):
         row = {
             "region_id": region_id,
@@ -2489,9 +2490,20 @@ def _spot_vendor(*rows, inactive_regions=()):
         )
         for region_id in sorted({row[0] for row in rows})
     ]
+    zones = [
+        Mock(
+            region_id=region.region_id,
+            zone_id=f"{region.region_id}a",
+            status=Status.INACTIVE
+            if f"{region.region_id}a" in inactive_zones
+            else Status.ACTIVE,
+        )
+        for region in regions
+    ]
     return Mock(
         vendor_id="alicloud",
         regions=regions,
+        zones=zones,
         server_prices=[server_price(*row) for row in rows],
     )
 
@@ -2532,14 +2544,24 @@ def test_alicloud_inventory_server_prices_spot_without_ondemand_prices():
         ("r3", "ecs.a", Allocation.ONDEMAND),
         ("r3", "ecs.a", Allocation.SPOT, 0.5),
         ("r4", "ecs.a", Allocation.SPOT, 0.5),
+        # inactive zone in an active region without on-demand prices: dropped
+        ("r5", "ecs.a", Allocation.SPOT, 0.5),
         inactive_regions={"r3", "r4"},
+        inactive_zones={"r5a"},
     )
-    spot_prices = {("r1", "ecs.a"): 0.1, ("r2", "ecs.a"): 0.2, ("r2", "ecs.c"): 0}
+    spot_prices = {
+        ("r1", "ecs.a"): 0.1,
+        ("r2", "ecs.a"): 0.2,
+        ("r2", "ecs.c"): 0,
+        ("r5", "ecs.a"): 0.3,
+    }
     with (
         patch(
             "sc_crawler.vendors._alicloud._ecs_clients",
             # clients are created for all regions, also the inactive ones
-            return_value={region_id: Mock() for region_id in ("r1", "r2", "r3", "r4")},
+            return_value={
+                region_id: Mock() for region_id in ("r1", "r2", "r3", "r4", "r5")
+            },
         ),
         patch(
             "sc_crawler.vendors._alicloud._get_instance_price",

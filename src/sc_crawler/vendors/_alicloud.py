@@ -2380,8 +2380,8 @@ def inventory_server_prices_spot(vendor):
     previous active spot prices are sampled instead: e.g. when the on-demand
     prices of a region were not found in the last full run, the spot-only runs
     until the next full run would drop all the spot prices of the region. Only
-    the active regions are sampled, so the spot prices of the inactive (e.g.
-    closed down) regions are dropped.
+    the active regions and zones are sampled, so the spot prices of the inactive
+    (e.g. closed down) regions and zones are dropped.
     """
     sample_time = 120  # seconds
     _logged_error_codes.clear()
@@ -2390,6 +2390,11 @@ def inventory_server_prices_spot(vendor):
 
     active_regions = {
         region.region_id for region in vendor.regions if region.status == Status.ACTIVE
+    }
+    active_zones = {
+        (zone.region_id, zone.zone_id)
+        for zone in vendor.zones
+        if zone.status == Status.ACTIVE
     }
     instances = defaultdict(list)
     for server_price in vendor.server_prices:
@@ -2412,6 +2417,7 @@ def inventory_server_prices_spot(vendor):
         if (
             item["region_id"] in active_regions
             and item["region_id"] not in ondemand_regions
+            and (item["region_id"], item["zone_id"]) in active_zones
         ):
             instances[item["region_id"]].append((item["zone_id"], item["server_id"]))
 
