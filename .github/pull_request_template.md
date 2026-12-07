@@ -33,6 +33,7 @@ Manual testing:
 - [ ] If the data changed a lot: attached or linked the output of an example run (e.g. the SQLite file or the dump diff), so the reviewer can spot-check it
 - [ ] If the change affects `sc-crawler sync`: ran it twice in a row with the same source and target, and the second run reported no new, updated or deleted rows
 - [ ] If the change affects other CLI commands (e.g. `copy`, `dump`, `hash`): ran them on a local database and checked the output
+- [ ] If `__version__` changed, even for a patch release that only adds a field: tested `sc-keeper` with this crawler version, its tests pass and the API serves the data
 
 Database:
 
