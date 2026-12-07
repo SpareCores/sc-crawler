@@ -3,7 +3,7 @@
 Fixes:
 
 - `upcloud`: the new Piteå region (`se-pit1`) is added to the known
-  locations, as the region inventory failed on it (#213)
+  locations (#213)
 
 ## v0.13.1 (December 4, 2026)
 
