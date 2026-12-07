@@ -1368,7 +1368,7 @@ def _inventory_server_prices(vendor: Vendor, allocation: Allocation) -> List[dic
         # the Retail Prices API has meters in regions where the size is not offered,
         # but keep the prices of sizes without location data
         locations = server_locations.get(retail_price["armSkuName"])
-        if locations is None:
+        if not locations:
             unknown_locations.add(retail_price["armSkuName"])
         elif retail_price["armRegionName"] not in locations:
             not_offered[retail_price["armRegionName"]].add(retail_price["armSkuName"])
