@@ -44,6 +44,7 @@ flycheck_*
 *.json
 *.sql
 *.log
+!audit/tests/fixtures/*.json
 
 # Documentation
 site/

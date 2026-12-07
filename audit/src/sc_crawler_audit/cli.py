@@ -139,10 +139,18 @@ def parse(
                 continue
             raw = pages_dir(out, vendor_id) / f"{page_slug(page.id)}.json"
             if not raw.exists():
+                raw = raw.with_suffix(".html")
+            if not raw.exists():
                 console.log(f"[yellow]{vendor_id}/{page.id}: not fetched[/yellow]")
                 continue
-            extraction = PARSERS[page.parser](raw.read_bytes(), page, vendor_id)
             target = extracted_dir(out, vendor_id)
+            try:
+                extraction = PARSERS[page.parser](raw.read_bytes(), page, vendor_id)
+            except Exception as e:
+                # e.g. a changed page layout: `compare` reports the page as not extracted
+                console.log(f"[red]{vendor_id}/{page.id}: {page.parser} failed: {e!r}")
+                (target / f"{page_slug(page.id)}.json").unlink(missing_ok=True)
+                continue
             target.mkdir(parents=True, exist_ok=True)
             (target / f"{page_slug(page.id)}.json").write_text(
                 extraction.model_dump_json(indent=2, exclude_defaults=True),
@@ -165,6 +173,7 @@ def pending(
     as_json: Annotated[bool, typer.Option("--json", help="Print JSON.")] = False,
 ):
     """List fetched pages that still need LLM extraction."""
+    from .schema import PageKind
     from .sources import extracted_dir, iter_pages, page_slug, pages_dir
 
     rows = []
@@ -175,7 +184,8 @@ def pending(
             slug = page_slug(page.id)
             md = pages_dir(out, vendor_id) / f"{slug}.md"
             done = (extracted_dir(out, vendor_id) / f"{slug}.json").exists()
-            if page.parser or not md.exists() or done:
+            navigation_only = set(page.kinds) == {PageKind.INDEX}
+            if page.parser or navigation_only or not md.exists() or done:
                 continue
             rows.append(
                 {
