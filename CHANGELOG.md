@@ -12,7 +12,7 @@ Fixes:
   Before, the prices were also stored in inactive zones, e.g. the dummy `0`
   zone of the Azure regions that got availability zones since (`japanwest`,
   `austriaeast`, ...), and two inactive GCP zones. `ovh` and `oci` count only
-  the active zones of a region to decide if it is multi-AZ
+  the active zones of a region to decide if it is multi-AZ (#215)
 - `upcloud`: the new Piteå region (`se-pit1`) is added to the known
   locations (#213)
 - `pull`: only runs with `SENTRY_ENVIRONMENT=production` check in to the
