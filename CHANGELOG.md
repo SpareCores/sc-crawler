@@ -2,6 +2,11 @@
 
 New features:
 
+- `Inspector`: LLM benchmark scores are also loaded from the per-model
+  `llm__<subtask>` result folders (falling back to the single `llm` folder),
+  and the task rules (`block_reasons`) treat `<task>__<subtask>` names as their
+  parent task. The `environment.duration` of LLM scores is now the duration of
+  the model's own run instead of the whole LLM task (#209)
 - `inspector_tasks` and `images` fields in the `Benchmark.source` column of
   measured benchmarks: the Inspector task(s) producing the scores (e.g.
   `stressngfull` for `stress_ng:div16`, `llm` for `llm_speed:*`) and their
