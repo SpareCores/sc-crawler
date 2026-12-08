@@ -426,7 +426,7 @@ WORKLOADS: dict[str, Workload] = {
     ),
     "cicd": Workload(
         name="CI/CD Build",
-        version="2.0",
+        version="2.1",
         rationale="Build performance is mainly driven by multi-core compilation throughput, but also bundles single-core compilation speed and general CPU performance, multi-core compression and text/scripting processing.",
         benchmarks=[
             # compiling software
@@ -466,7 +466,7 @@ WORKLOADS: dict[str, Workload] = {
                 config_filter={
                     "algo": "brotli",
                     "compression_level": 0,
-                    "cores": "single",
+                    "cores": "multi",
                 },
             ),
             # text processing/scripting
