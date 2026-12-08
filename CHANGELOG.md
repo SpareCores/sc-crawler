@@ -8,6 +8,12 @@ Fixes:
   `westindia`, `qatarcentral`), which listed about 10% of the active size and
   region pairs as available by mistake. Sizes missing from the Resource SKUs
   API keep their prices in all regions (#210)
+- `azure`, `gcp`, `alicloud`, `aws`: server prices are active only in active
+  zones. Before, the prices were also stored in inactive zones, e.g. the dummy
+  `0` zone of the Azure regions that got availability zones since
+  (`japanwest`, `austriaeast`, ...), two inactive GCP zones, and the AWS spot
+  prices still reported for inactive zones. `ovh` and `oci` count only
+  the active zones of a region to decide if it is multi-AZ (#215)
 - `upcloud`: the new Piteå region (`se-pit1`) is added to the known
   locations (#213)
 - `pull`: only runs with `SENTRY_ENVIRONMENT=production` check in to the
