@@ -1,5 +1,16 @@
 ## v0.13.x (DEVELOPMENT)
 
+New features:
+
+- `inspector_tasks` and `images` fields in the `Benchmark.source` column of
+  measured benchmarks: the Inspector task(s) producing the scores (e.g.
+  `stressngfull` for `stress_ng:div16`, `llm` for `llm_speed:*`) and their
+  container image(s) from the k8s-inspector task catalogue, without digests
+  (e.g. `ghcr.io/sparecores/stress-ng:main`). The `pull` command reads the
+  catalogue from GitHub, or from a local copy set in the
+  `SC_CRAWLER_INSPECTOR_TASKS_PATH` environment variable, and fails if the
+  catalogue is not available
+
 Fixes:
 
 - `azure`: on-demand and spot `server_price` rows are active only in the
@@ -8,6 +19,12 @@ Fixes:
   `westindia`, `qatarcentral`), which listed about 10% of the active size and
   region pairs as available by mistake. Sizes missing from the Resource SKUs
   API keep their prices in all regions (#210)
+- `azure`, `gcp`, `alicloud`, `aws`: server prices are active only in active
+  zones. Before, the prices were also stored in inactive zones, e.g. the dummy
+  `0` zone of the Azure regions that got availability zones since
+  (`japanwest`, `austriaeast`, ...), two inactive GCP zones, and the AWS spot
+  prices still reported for inactive zones. `ovh` and `oci` count only
+  the active zones of a region to decide if it is multi-AZ (#215)
 - `upcloud`: the new Piteå region (`se-pit1`) is added to the known
   locations (#213)
 - `pull`: only runs with `SENTRY_ENVIRONMENT=production` check in to the

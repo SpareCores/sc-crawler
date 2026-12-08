@@ -1,9 +1,10 @@
 import logging
 from datetime import date
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 import pytest
+from sqlmodel import Session, SQLModel, create_engine, select
 
 from sc_crawler.table_fields import (
     AcceleratorType,
@@ -13,7 +14,9 @@ from sc_crawler.table_fields import (
     Status,
     StorageType,
 )
+from sc_crawler.tables import Region, Server, ServerPrice, Zone
 from sc_crawler.vendor_helpers import disk_speed_totals, status_from_retirement_date
+from sc_crawler.vendors import azure
 from sc_crawler.vendors._azure import (
     _PG_PRODUCT_SERIES_RE,
     _azure_sku_retirement_date,
@@ -2428,7 +2431,11 @@ def test_azure_server_prices_only_in_regions_offering_the_size(inventory, sku_na
         Mock(api_reference="Standard_D4s_v5"),
     ]
     vendor.regions = [
-        Mock(api_reference=region, region_id=region, zones=[Mock(zone_id="0")])
+        Mock(
+            api_reference=region,
+            region_id=region,
+            zones=[Mock(zone_id="0", status=Status.ACTIVE)],
+        )
         for region in ["westeurope", "eastus", "westindia"]
     ]
     _server_locations.cache_clear()
@@ -2452,3 +2459,96 @@ def test_azure_server_prices_only_in_regions_offering_the_size(inventory, sku_na
     assert "westindia" in debug.args[0] and debug.args[1] == logging.DEBUG
     assert "1 size(s) in 1 region(s)" in summary.args[0] and len(summary.args) == 1
     assert "Standard_D4s_v5" in warning.args[0] and warning.args[1] == logging.WARNING
+
+
+def test_azure_server_prices_skip_inactive_zones():
+    """A dummy zone "0" replaced by real zones in the same pull gets no prices."""
+    zone = {
+        "vendor_id": "azure",
+        "region_id": "japanwest",
+        "name": "0",
+        "api_reference": "0",
+        "display_name": "japanwest-0",
+        "zone_id": "0",
+    }
+    server = {
+        "vendor_id": "azure",
+        "server_id": "Standard_D2s_v5",
+        "name": "Standard_D2s_v5",
+        "api_reference": "Standard_D2s_v5",
+        "display_name": "Standard_D2s_v5",
+        "description": "Standard_D2s_v5",
+        "vcpus": 2,
+        "cpu_allocation": "Dedicated",
+        "cpu_architecture": "x86_64",
+        "cpu_flags": [],
+        "cpus": [],
+        "memory_amount": 8192,
+        "accelerator_count": 0,
+        "accelerators": [],
+        "storage_size": 0,
+        "storages": [],
+        "inbound_traffic": 0,
+        "outbound_traffic": 0,
+        "ipv4": 0,
+        "status": Status.ACTIVE,
+    }
+    retail = [
+        {
+            "meterName": "D2s v5",
+            "productName": "Virtual Machines Dsv5 Series",
+            "skuName": "D2s v5",
+            "armSkuName": "Standard_D2s_v5",
+            "armRegionName": "japanwest",
+            "retailPrice": 0.1,
+            "currencyCode": "USD",
+        }
+    ]
+    resources = [
+        {
+            "resourceType": "virtualMachines",
+            "name": "Standard_D2s_v5",
+            "locations": ["japanwest"],
+        }
+    ]
+
+    def inventory_zones(vendor):
+        # the region got availability zones, so the dummy zone is not returned
+        return [{**zone, "zone_id": z, "name": z, "api_reference": z} for z in "123"]
+
+    engine = create_engine("sqlite://")
+    SQLModel.metadata.create_all(engine)
+    _server_locations.cache_clear()
+    with (
+        Session(engine) as session,
+        patch("sc_crawler.vendors._azure._compute_resources", return_value=resources),
+        patch(
+            "sc_crawler.vendors._azure._get_server_retail_prices", return_value=retail
+        ),
+    ):
+        # state of an earlier pull: the region had only the dummy zone
+        vendor = session.merge(azure)
+        session.merge(
+            Region(
+                vendor_id="azure",
+                region_id="japanwest",
+                name="japanwest",
+                api_reference="japanwest",
+                display_name="Japan West",
+                country_id="JP",
+            )
+        )
+        session.merge(Zone.model_validate(zone))
+        session.merge(Server.model_validate(server))
+        session.commit()
+        vendor.session = session
+        vendor.progress_tracker = MagicMock()
+        vendor._methods = SimpleNamespace(
+            inventory_zones=inventory_zones,
+            inventory_server_prices=inventory_server_prices,
+        )
+        vendor.inventory_zones()
+        vendor.inventory_server_prices()
+        prices = session.exec(select(ServerPrice)).all()
+    _server_locations.cache_clear()
+    assert sorted(price.zone_id for price in prices) == ["1", "2", "3"]

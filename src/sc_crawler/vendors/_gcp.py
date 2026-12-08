@@ -1639,7 +1639,9 @@ def _inventory_server_prices(vendor: Vendor, allocation: Allocation) -> List[dic
 
             for zone in region.zones:
                 # server might not be actually available in the the region
-                if _server_in_zone(server.name, zone.name):
+                if zone.status == Status.ACTIVE and _server_in_zone(
+                    server.name, zone.name
+                ):
                     items.append(
                         {
                             "vendor_id": vendor.vendor_id,
@@ -2211,6 +2213,8 @@ def inventory_storages(vendor):
     ha_name = "hyperdisk-balanced-high-availability"
     by_name: dict[str, dict] = {}
     for zone in vendor.zones:
+        if zone.status != Status.ACTIVE:
+            continue
         for storage in _storages(zone.name):
             if storage.name not in STORAGE_ALLOWLIST or storage.name == ha_name:
                 continue
@@ -2221,6 +2225,8 @@ def inventory_storages(vendor):
 
     # Hyperdisk Balanced HA is regional-only (regionDiskTypes).
     for region in vendor.regions:
+        if region.status != Status.ACTIVE:
+            continue
         for storage in _region_storages(region.name):
             if storage.name != ha_name:
                 continue
@@ -2259,19 +2265,18 @@ def inventory_storage_prices(vendor):
                 continue
 
             price, currency = storage_skus[storage_region]["ondemand"]
-            for zone in region.zones:
-                items.append(
-                    {
-                        "vendor_id": vendor.vendor_id,
-                        "region_id": region.region_id,
-                        "storage_id": storage.storage_id,
-                        "unit": PriceUnit.GB_MONTH,
-                        # capacity SKUs are per GiB-month (GiBy.mo), as are the
-                        # sizes (converted to GB in inventory_storages)
-                        "price": float(price) / _GIB_TO_GB,
-                        "currency": currency,
-                    }
-                )
+            items.append(
+                {
+                    "vendor_id": vendor.vendor_id,
+                    "region_id": region.region_id,
+                    "storage_id": storage.storage_id,
+                    "unit": PriceUnit.GB_MONTH,
+                    # capacity SKUs are per GiB-month (GiBy.mo), as are the
+                    # sizes (converted to GB in inventory_storages)
+                    "price": float(price) / _GIB_TO_GB,
+                    "currency": currency,
+                }
+            )
     return items
 
 

@@ -12,6 +12,7 @@ from .workload_profiles import (
     WORKLOADS,
     CompoundSource,
     ExtrapolatedSource,
+    MeasuredSource,
     _impact_tooltip,
 )
 
@@ -197,6 +198,7 @@ def _stress_ng_benchmark(method: str, subcategory: str, description: str) -> Ben
             + " The score is the total bogo operations per second (in real time) based on wall clock run time."
         ),
         framework="stress_ng",
+        source=MeasuredSource(inspector_tasks=["stressng_benchmarks"]),
         measurement=benchmark_id.removeprefix("stress_ng:"),
         config_fields={"cores": "Single-Core or Multi-Core stress tests."},
         unit="Bogo operations per second (ops/s)",
@@ -649,6 +651,7 @@ def _geekbenchmark(name: str, description: str, note: str | None = None):
             + "The score is calibrated against a baseline score of 2,500 (Dell Precision 3460 with a Core i7-12700 processor) as per the Geekbench 6 Benchmark Internals."
         ),
         framework="geekbench",
+        source=MeasuredSource(inspector_tasks=["geekbench"]),
         config_fields={"cores": "Single-Core or Multi-Core performance tests."},
         measurement=measurement,
         note=note,
@@ -667,6 +670,7 @@ def _passmark(
     return Benchmark(
         benchmark_id="passmark:" + measurement,
         framework="passmark",
+        source=MeasuredSource(inspector_tasks=["passmark"]),
         measurement=measurement,
         name="PassMark: " + name,
         category="Passmark",
@@ -685,6 +689,7 @@ benchmarks: List[Benchmark] = [
         category="Other",
         description='A crude measurement of CPU speed by the Linux kernel. This is NOT usable for performance comparisons among different CPUs, but might be useful to check if a processor is in the range of similar processors. As often quoted, BogoMips measures "the number of million times per second a processor can do absolutely nothing".',
         framework="bogomips",
+        source=MeasuredSource(inspector_tasks=["lscpu"]),
         unit="Millions of instructions per second (MIPS)",
         note=_BENCHMARK_PSEUDO_BENCHMARK_NOTE,
     ),
@@ -695,6 +700,7 @@ benchmarks: List[Benchmark] = [
         subcategory="bw_mem",
         description="bw_mem allocates twice the specified amount of memory, zeros it, and then times the copying of the first half to the second half. Results are reported in megabytes moved per second (MB/sec). bw_mem is provided by lmbench. For more details, see the man pages.",
         framework="bw_mem",
+        source=MeasuredSource(inspector_tasks=["bw_mem"]),
         config_fields={
             "operation": "The type of measurement: 'rd' measures the time to read data into the processor, 'wr' measures the time to write data to memory, and 'rdwr' measures the time to read data into memory and then write data to the same memory location.",
             "size": "Amount of memory to be used in MB",
@@ -707,6 +713,7 @@ benchmarks: List[Benchmark] = [
         category="Compression algos",
         description="Measures the compression ratio while compressing the dickens.txt of the Silesia corpus (10 MB uncompressed) using various algorithms, compression levels and other extra arguments.",
         framework="compression_text",
+        source=MeasuredSource(inspector_tasks=["compression_text"]),
         config_fields={
             "algo": "Compression algorithm, e.g. brotli or bz2.",
             "compression_level": "Compression level/quality/level.",
@@ -722,6 +729,7 @@ benchmarks: List[Benchmark] = [
         category="Compression algos",
         description="Measures the compression bandwidth (bytes/second) on the dickens.txt of the Silesia corpus (10 MB uncompressed) using various algorithms, compression levels and other extra arguments.",
         framework="compression_text",
+        source=MeasuredSource(inspector_tasks=["compression_text"]),
         config_fields={
             "algo": "Compression algorithm, e.g. brotli or bz2.",
             "compression_level": "Compression level/quality/level.",
@@ -737,6 +745,7 @@ benchmarks: List[Benchmark] = [
         category="Compression algos",
         description="Measures the decompression bandwidth (bytes/second) on the compressed dickens.txt of the Silesia corpus (10 MB uncompressed) using various algorithms, compression levels and other extra arguments.",
         framework="compression_text",
+        source=MeasuredSource(inspector_tasks=["compression_text"]),
         config_fields={
             "algo": "Compression algorithm, e.g. brotli or bz2.",
             "compression_level": "Compression level/quality/level.",
@@ -831,6 +840,7 @@ benchmarks: List[Benchmark] = [
         subcategory="OpenSSL",
         description="Measures the performance of OpenSSL's selected hash functions and block ciphers with different block sizes of data.",
         framework="openssl",
+        source=MeasuredSource(inspector_tasks=["openssl"]),
         config_fields={
             "algo": "Hash or block cipher algorithm, e.g. sha256 or aes-256-cbc.",
             "block_size": "Block size (byte).",
@@ -843,6 +853,7 @@ benchmarks: List[Benchmark] = [
         category="stress-ng",
         description="Stress the CPU with all available methods supported by stress-ng, and count the total bogo operations per second (in real time) based on wall clock run time. The stress methods include bit operations, recursive calculations, integer divisions, floating point operations, matrix multiplication, stats, trigonometric, and hash functions. Note that this is to be deprecated in favor of stress_ng:div16.",
         framework="stress_ng",
+        source=MeasuredSource(inspector_tasks=["stressngfull"]),
         measurement="cpu_all",
         config_fields={"cores": "Stressing a single core or all cores."},
         unit="Bogo operations per second (ops/s)",
@@ -853,6 +864,7 @@ benchmarks: List[Benchmark] = [
         category="stress-ng",
         description="Stress the CPU with the div16 method of stress-ng using a varying number of vCPU cores, and count the measured maximum total bogo operations per second (in real time) based on wall clock run time.",
         framework="stress_ng",
+        source=MeasuredSource(inspector_tasks=["stressngfull"]),
         measurement="div16",
         config_fields={"cores": "Number of CPU cores stressed."},
         unit="Bogo operations per second (ops/s)",
@@ -863,6 +875,7 @@ benchmarks: List[Benchmark] = [
         category="stress-ng",
         description="Stress a single vCPU core with the div16 method of stress-ng, and count the total bogo operations per second (in real time) based on wall clock run time.",
         framework="stress_ng",
+        source=MeasuredSource(inspector_tasks=["stressngfull"]),
         measurement="best1",
         unit="Bogo operations per second (ops/s)",
         note=_BENCHMARK_SINGLE_THREAD_NOTE,
@@ -873,6 +886,7 @@ benchmarks: List[Benchmark] = [
         category="stress-ng",
         description="Stress the CPU with the div16 method of stress-ng using a varying number of vCPU cores, and count the measured maximum total bogo operations per second (in real time) based on wall clock run time.",
         framework="stress_ng",
+        source=MeasuredSource(inspector_tasks=["stressngfull"]),
         measurement="bestn",
         unit="Bogo operations per second (ops/s)",
     ),
@@ -882,6 +896,7 @@ benchmarks: List[Benchmark] = [
         category="Static web server",
         description="Serving smaller (1-64 KiB) and larger (256-512 KiB) files using a static HTTP server (binserve) as a single process, and benchmarking each workload (wrk) using variable number of threads (and keeping the threads with the maximum performance) and connections (recorded after divided by the number of vCPUs to make it comparable with other servers with different vCPU count) on the same server. The measured RPS is not the maximum expected server speed, as the server shares CPU with the client.",
         framework="static_web",
+        source=MeasuredSource(inspector_tasks=["static_web"]),
         measurement="rps",
         config_fields={
             "size": "Served file size (KiB).",
@@ -923,6 +938,7 @@ benchmarks: List[Benchmark] = [
         category="Static web server",
         description="Serving smaller (1-64 KiB) and larger (256-512 KiB) files using a static HTTP server (binserve) as a single process, and benchmarking each workload (wrk) using variable number of threads (and keeping the threads with the maximum performance) and connections (recorded after divided by the number of vCPUs to make it comparable with other servers with different vCPU count) on the same server. Throughput is calculated by multiplying the RPS with the served file size. The measured RPS is not the maximum expected server speed, as the server shares CPU with the client.",
         framework="static_web",
+        source=MeasuredSource(inspector_tasks=["static_web"]),
         measurement="throughput",
         config_fields={
             "size": "Served file size (KiB).",
@@ -964,6 +980,7 @@ benchmarks: List[Benchmark] = [
         category="Static web server",
         description="Serving smaller (1-64 KiB) and larger (256-512 KiB) files using a static HTTP server (binserve) as a single process, and benchmarking each workload (wrk) using variable number of threads (and keeping the threads with the maximum performance) and connections (recorded after divided by the number of vCPUs to make it comparable with other servers with different vCPU count) on the same server. The average latency reported by wrk.",
         framework="static_web",
+        source=MeasuredSource(inspector_tasks=["static_web"]),
         measurement="latency",
         config_fields={
             "size": "Served file size (KiB).",
@@ -980,6 +997,7 @@ benchmarks: List[Benchmark] = [
         subcategory="Redis",
         description="Running a pair of redis server and benchmarking client (memtier_benchmark) on each vCPU to evaluate the performance of SET operations, using different number of concurrent pipelined requests. The measured RPS (ops/sec) is the sum of RPS measured in all parallel processes, but is not the maximum expected redis server speed, as the server(s) share CPU with the client(s).",
         framework="redis",
+        source=MeasuredSource(inspector_tasks=["redis"]),
         measurement="rps",
         config_fields={
             "operation": "Type of operation, e.g. SET or GET a key.",
@@ -1015,6 +1033,7 @@ benchmarks: List[Benchmark] = [
         subcategory="Redis",
         description="Running a pair of redis server and benchmarking client (memtier_benchmark) on each vCPU to evaluate the performance of SET operations, using different number of concurrent pipelined requests. The average latency reported by memtier_benchmark.",
         framework="redis",
+        source=MeasuredSource(inspector_tasks=["redis"]),
         measurement="latency",
         config_fields={
             "operation": "Type of operation, e.g. SET or GET a key.",
@@ -1138,6 +1157,7 @@ benchmarks: List[Benchmark] = [
         subcategory="membench",
         description="Measures aggregate sequential read bandwidth across all threads using OpenMP parallelization.",
         framework="membench",
+        source=MeasuredSource(inspector_tasks=["membench"]),
         measurement="memory_bandwidth",
         config_fields={
             "size_kb": "Per-thread buffer size in KiB.",
@@ -1152,6 +1172,7 @@ benchmarks: List[Benchmark] = [
         subcategory="membench",
         description="Measures aggregate sequential write bandwidth across all threads using OpenMP parallelization.",
         framework="membench",
+        source=MeasuredSource(inspector_tasks=["membench"]),
         measurement="memory_bandwidth",
         config_fields={
             "size_kb": "Per-thread buffer size in KiB.",
@@ -1166,6 +1187,7 @@ benchmarks: List[Benchmark] = [
         subcategory="membench",
         description="Measures aggregate memory copy bandwidth across all threads using OpenMP parallelization.",
         framework="membench",
+        source=MeasuredSource(inspector_tasks=["membench"]),
         measurement="memory_bandwidth",
         config_fields={
             "size_kb": "Per-thread buffer size in KiB.",
@@ -1180,6 +1202,7 @@ benchmarks: List[Benchmark] = [
         subcategory="membench",
         description="Measures median memory latency using pointer chasing with randomized access to defeat hardware prefetching.",
         framework="membench",
+        source=MeasuredSource(inspector_tasks=["membench"]),
         measurement="memory_latency",
         config_fields={
             "size_kb": "Per-thread buffer size in KiB.",
@@ -1195,6 +1218,7 @@ benchmarks: List[Benchmark] = [
         subcategory="Text generation",
         description="Running llama-bench from llama.cpp using various quantized model files to measure the speed of generating 16 to 4k tokens.",
         framework="llm_speed",
+        source=MeasuredSource(inspector_tasks=["llm"]),
         measurement="text_generation",
         config_fields={
             "model": "Name of the model file used.",
@@ -1210,6 +1234,7 @@ benchmarks: List[Benchmark] = [
         subcategory="Prompt processing",
         description="Running llama-bench from llama.cpp using various quantized model files to measure the speed of processing 16 to 16k tokens.",
         framework="llm_speed",
+        source=MeasuredSource(inspector_tasks=["llm"]),
         measurement="prompt_processing",
         config_fields={
             "model": "Name of the model file used.",
@@ -1225,6 +1250,7 @@ benchmarks: List[Benchmark] = [
         subcategory="Node (all GPUs)",
         description="Total node ingest rate (GB/s) when CPU streams to ALL GPUs concurrently utilizing CE (Copy Engine).",
         framework="nvbandwidth",
+        source=MeasuredSource(inspector_tasks=["nvbandwidth"]),
         measurement="gpu_bandwidth",
         unit="GB/s",
     ),
@@ -1235,6 +1261,7 @@ benchmarks: List[Benchmark] = [
         subcategory="Node (all GPUs)",
         description="Total node egress rate (GB/s) when ALL GPUs stream to CPU concurrently utilizing CE (Copy Engine).",
         framework="nvbandwidth",
+        source=MeasuredSource(inspector_tasks=["nvbandwidth"]),
         measurement="gpu_bandwidth",
         unit="GB/s",
     ),
@@ -1245,6 +1272,7 @@ benchmarks: List[Benchmark] = [
         subcategory="Node (all GPUs)",
         description="Conservative per-direction bandwidth (GB/s) under simultaneous bi-directional saturation utilizing CE (Copy Engine).",
         framework="nvbandwidth",
+        source=MeasuredSource(inspector_tasks=["nvbandwidth"]),
         measurement="gpu_bandwidth",
         unit="GB/s",
     ),
@@ -1255,6 +1283,7 @@ benchmarks: List[Benchmark] = [
         subcategory="Single GPU slot",
         description="Average physical PCIe slot ingest speed (GB/s) per single GPU utilizing CE (Copy Engine).",
         framework="nvbandwidth",
+        source=MeasuredSource(inspector_tasks=["nvbandwidth"]),
         measurement="gpu_bandwidth",
         unit="GB/s",
     ),
@@ -1265,6 +1294,7 @@ benchmarks: List[Benchmark] = [
         subcategory="Single GPU slot",
         description="Average physical PCIe slot egress speed (GB/s) per single GPU utilizing CE (Copy Engine).",
         framework="nvbandwidth",
+        source=MeasuredSource(inspector_tasks=["nvbandwidth"]),
         measurement="gpu_bandwidth",
         unit="GB/s",
     ),
@@ -1275,6 +1305,7 @@ benchmarks: List[Benchmark] = [
         subcategory="Single GPU slot",
         description="Average on-GPU memory copy bandwidth (GB/s) per single GPU (device-to-device copy within the same GPU's memory) utilizing CE (Copy Engine).",
         framework="nvbandwidth",
+        source=MeasuredSource(inspector_tasks=["nvbandwidth"]),
         measurement="gpu_bandwidth",
         unit="GB/s",
         note="A copy both reads and writes every byte, so the scores are roughly 35-45% of the memory bandwidth listed on GPU datasheets (e.g. ~1,490 vs 3,350 GB/s on H100 SXM), and should not be compared to those figures directly. Time-sliced virtual GPU profiles (e.g. T4-4Q) can report proportionally lower values than the full GPU. Only recorded with nvbandwidth v0.7 and later.",
@@ -1286,6 +1317,7 @@ benchmarks: List[Benchmark] = [
         subcategory="Single GPU slot",
         description="Average round-trip transit time (ns) between CPU and individual GPUs utilizing SM (Streaming Multiprocessor).",
         framework="nvbandwidth",
+        source=MeasuredSource(inspector_tasks=["nvbandwidth"]),
         measurement="gpu_latency",
         unit="ns",
         higher_is_better=False,
@@ -1297,6 +1329,7 @@ benchmarks: List[Benchmark] = [
         subcategory="Peer-to-peer",
         description="Single NVLink/P2P lane write speed (GB/s) between any two GPUs utilizing CE (Copy Engine).",
         framework="nvbandwidth",
+        source=MeasuredSource(inspector_tasks=["nvbandwidth"]),
         measurement="gpu_bandwidth",
         unit="GB/s",
     ),
@@ -1307,6 +1340,7 @@ benchmarks: List[Benchmark] = [
         subcategory="Peer-to-peer",
         description="Per-direction NVLink/P2P lane speed (GB/s) during simultaneous transfers in both directions between two GPUs utilizing CE (Copy Engine).",
         framework="nvbandwidth",
+        source=MeasuredSource(inspector_tasks=["nvbandwidth"]),
         measurement="gpu_bandwidth",
         unit="GB/s",
     ),
@@ -1317,6 +1351,7 @@ benchmarks: List[Benchmark] = [
         subcategory="Peer-to-peer",
         description="Direct transit latency (ns) between GPU pairs over NVLink/P2P utilizing SM (Streaming Multiprocessor).",
         framework="nvbandwidth",
+        source=MeasuredSource(inspector_tasks=["nvbandwidth"]),
         measurement="gpu_latency",
         unit="ns",
         higher_is_better=False,
@@ -1328,6 +1363,7 @@ benchmarks: List[Benchmark] = [
         subcategory="Peer-to-peer",
         description="Intake bandwidth (GB/s) on a single target GPU when all peer GPUs send to it at once utilizing CE (Copy Engine).",
         framework="nvbandwidth",
+        source=MeasuredSource(inspector_tasks=["nvbandwidth"]),
         measurement="gpu_bandwidth",
         unit="GB/s",
     ),
@@ -1338,6 +1374,7 @@ benchmarks: List[Benchmark] = [
         subcategory="Efficiency",
         description="Ratio (between 0.0 and 1.0) showing compute-core copy efficiency vs. raw DMA Copy Engine capacity, or in other terms, the ratio between CE (Copy Engine) and Streaming Multiprocessor (SM).",
         framework="nvbandwidth",
+        source=MeasuredSource(inspector_tasks=["nvbandwidth"]),
         measurement="gpu_efficiency",
         unit="ratio",
     ),
@@ -1359,8 +1396,13 @@ benchmarks: List[Benchmark] = [
             "not a prediction of any specific application's throughput."
         ),
         framework="pgbench",
+        source=MeasuredSource(
+            inspector_tasks=[
+                "pgbench_postgres_ro_durable",
+                "pgbench_postgres_dbaas_ro_durable",
+            ]
+        ),
         measurement="heavy_read_only",
-        source={"kind": "measured"},
         config_fields={
             "concurrency": (
                 "Parallel client query count (integer). Typical profile: 1, "
@@ -1387,8 +1429,13 @@ benchmarks: List[Benchmark] = [
             "application's throughput."
         ),
         framework="pgbench",
+        source=MeasuredSource(
+            inspector_tasks=[
+                "pgbench_postgres_ro_durable",
+                "pgbench_postgres_dbaas_ro_durable",
+            ]
+        ),
         measurement="heavy_read_only:single",
-        source={"kind": "measured"},
         unit="Transactions per minute (TPM)",
         note=_BENCHMARK_SINGLE_SESSION_NOTE,
     ),
@@ -1408,8 +1455,13 @@ benchmarks: List[Benchmark] = [
             "types, not a prediction of any specific application's throughput."
         ),
         framework="pgbench",
+        source=MeasuredSource(
+            inspector_tasks=[
+                "pgbench_postgres_ro_durable",
+                "pgbench_postgres_dbaas_ro_durable",
+            ]
+        ),
         measurement="heavy_read_only:peak",
-        source={"kind": "measured"},
         environment_fields={
             "peak_concurrency": "Client concurrency at which the peak throughput was measured.",
         },

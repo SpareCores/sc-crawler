@@ -181,7 +181,11 @@ def _gcp_vendor(*, servers):
         SimpleNamespace(
             name="us-central1",
             region_id="us-central1",
-            zones=[SimpleNamespace(name="us-central1-a", zone_id="us-central1-a")],
+            zones=[
+                SimpleNamespace(
+                    name="us-central1-a", zone_id="us-central1-a", status=Status.ACTIVE
+                )
+            ],
         )
     ]
     vendor.servers = servers
@@ -677,6 +681,18 @@ def test_gcp_inventory_server_prices_includes_gpus_and_bundled_local_ssd():
     assert prices[0]["unit"] == PriceUnit.HOUR
     # the 4 H100s dominate the bill
     assert prices[0]["price"] > 5 * cpu_and_ram
+
+
+def test_gcp_inventory_server_prices_skip_inactive_zones():
+    vendor = _gcp_vendor(servers=[_a3_highgpu_4g()])
+    vendor.regions[0].zones.append(
+        SimpleNamespace(
+            name="us-central1-x", zone_id="us-central1-x", status=Status.INACTIVE
+        )
+    )
+    with _a3_price_patches(_a3_highgpu_4g_skus()):
+        prices = inventory_server_prices(vendor)
+    assert [price["zone_id"] for price in prices] == ["us-central1-a"]
 
 
 def test_gcp_inventory_server_prices_spot_includes_gpus_and_bundled_local_ssd():
@@ -1782,8 +1798,15 @@ def test_gcp_skus_dict_indexes_hyperdisk_capacity_skus():
 
 
 def test_gcp_inventory_storages_maps_pd_and_hyperdisk_performance():
-    zone = SimpleNamespace(name="us-central1-a", zone_id="us-central1-a")
-    region = SimpleNamespace(name="us-central1", region_id="us-central1", zones=[zone])
+    zone = SimpleNamespace(
+        name="us-central1-a", zone_id="us-central1-a", status=Status.ACTIVE
+    )
+    region = SimpleNamespace(
+        name="us-central1",
+        region_id="us-central1",
+        zones=[zone],
+        status=Status.ACTIVE,
+    )
     vendor = Mock(vendor_id="gcp")
     vendor.zones = [zone]
     vendor.regions = [region]
@@ -1884,15 +1907,31 @@ def test_gcp_inventory_storages_maps_pd_and_hyperdisk_performance():
 
 
 def test_gcp_inventory_storages_stops_after_first_zone_and_region():
-    zone_a = SimpleNamespace(name="us-central1-a", zone_id="us-central1-a")
-    zone_b = SimpleNamespace(name="us-central1-b", zone_id="us-central1-b")
-    region_a = SimpleNamespace(
-        name="us-central1", region_id="us-central1", zones=[zone_a]
+    # inactive (e.g. removed) zone and region: skipped
+    zone_x = SimpleNamespace(
+        name="us-east2-a", zone_id="us-east2-a", status=Status.INACTIVE
     )
-    region_b = SimpleNamespace(name="us-west1", region_id="us-west1", zones=[zone_b])
+    region_x = SimpleNamespace(
+        name="us-east2", region_id="us-east2", zones=[zone_x], status=Status.INACTIVE
+    )
+    zone_a = SimpleNamespace(
+        name="us-central1-a", zone_id="us-central1-a", status=Status.ACTIVE
+    )
+    zone_b = SimpleNamespace(
+        name="us-central1-b", zone_id="us-central1-b", status=Status.ACTIVE
+    )
+    region_a = SimpleNamespace(
+        name="us-central1",
+        region_id="us-central1",
+        zones=[zone_a],
+        status=Status.ACTIVE,
+    )
+    region_b = SimpleNamespace(
+        name="us-west1", region_id="us-west1", zones=[zone_b], status=Status.ACTIVE
+    )
     vendor = Mock(vendor_id="gcp")
-    vendor.zones = [zone_a, zone_b]
-    vendor.regions = [region_a, region_b]
+    vendor.zones = [zone_x, zone_a, zone_b]
+    vendor.regions = [region_x, region_a, region_b]
     vendor.log = Mock()
 
     zonal = [
