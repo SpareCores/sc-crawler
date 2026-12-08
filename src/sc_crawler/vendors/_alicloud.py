@@ -2310,6 +2310,8 @@ def inventory_server_prices(vendor):
             unsupported_regions.add(sku_region_id)
             continue
         for zone in region.zones:
+            if zone.status != Status.ACTIVE:
+                continue
             server_id = sku.get("SkuFactorMap", {}).get("instance_type")
             category = _get_resource_status_category(
                 region_availability_info,
@@ -2378,8 +2380,8 @@ def inventory_server_prices_spot(vendor):
     previous active spot prices are sampled instead: e.g. when the on-demand
     prices of a region were not found in the last full run, the spot-only runs
     until the next full run would drop all the spot prices of the region. Only
-    the active regions are sampled, so the spot prices of the inactive (e.g.
-    closed down) regions are dropped.
+    the active regions and zones are sampled, so the spot prices of the inactive
+    (e.g. closed down) regions and zones are dropped.
     """
     sample_time = 120  # seconds
     _logged_error_codes.clear()
@@ -2389,12 +2391,18 @@ def inventory_server_prices_spot(vendor):
     active_regions = {
         region.region_id for region in vendor.regions if region.status == Status.ACTIVE
     }
+    active_zones = {
+        (zone.region_id, zone.zone_id)
+        for zone in vendor.zones
+        if zone.status == Status.ACTIVE
+    }
     instances = defaultdict(list)
     for server_price in vendor.server_prices:
         if (
             server_price.allocation == Allocation.ONDEMAND
             and server_price.status == Status.ACTIVE
             and server_price.region_id in active_regions
+            and (server_price.region_id, server_price.zone_id) in active_zones
         ):
             instances[server_price.region_id].append(
                 (server_price.zone_id, server_price.server_id)
@@ -2410,11 +2418,17 @@ def inventory_server_prices_spot(vendor):
         if (
             item["region_id"] in active_regions
             and item["region_id"] not in ondemand_regions
+            and (item["region_id"], item["zone_id"]) in active_zones
         ):
             instances[item["region_id"]].append((item["zone_id"], item["server_id"]))
 
     if not instances:
         logger.error("No active on-demand or spot prices found")
+        if previous:
+            # not marked inactive by the caller without records to return
+            vendor.set_table_rows_inactive(
+                ServerPrice, ServerPrice.allocation == Allocation.SPOT
+            )
         return []
 
     for region_id in instances:
@@ -2558,7 +2572,7 @@ def inventory_server_prices_spot(vendor):
     vendor.log(
         f"Sampled {len(items)} spot prices, kept {len(kept)} previous ones not "
         f"sampled now, and dropped {not_offered} not sold on-demand in an active "
-        f"region and {no_spot_now} sampled without a spot price."
+        f"region and zone, and {no_spot_now} sampled without a spot price."
     )
     if previous and not items and not kept:
         # all the previous ones were dropped, but with no records to return,

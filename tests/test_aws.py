@@ -1620,9 +1620,9 @@ def test_aws_reconcile_spot_only_accelerator_type(monkeypatch, manufacturer, exp
 def test_aws_spot_prices_inactive_for_servers_no_longer_available(monkeypatch):
     now = datetime.now(UTC)
 
-    def _spot(instance_type, timestamp):
+    def _spot(instance_type, timestamp, zone="us-east-1a"):
         return {
-            "AvailabilityZone": "us-east-1a",
+            "AvailabilityZone": zone,
             "InstanceType": instance_type,
             "SpotPrice": "0.1",
             "Timestamp": timestamp,
@@ -1636,6 +1636,8 @@ def test_aws_spot_prices_inactive_for_servers_no_longer_available(monkeypatch):
             _spot("t3.spotonly", now),
             # the last known price is returned even if it is months old
             _spot("g4ad.xlarge", now - timedelta(days=35)),
+            # and in a zone no longer available
+            _spot("m5.large", now, "us-east-1b"),
         ],
     )
     monkeypatch.setattr(
@@ -1657,7 +1659,20 @@ def test_aws_spot_prices_inactive_for_servers_no_longer_available(monkeypatch):
     vendor = MagicMock(
         vendor_id="aws",
         regions=[region],
-        zones=[SimpleNamespace(name="us-east-1a", zone_id="use1-az1", region=region)],
+        zones=[
+            SimpleNamespace(
+                name="us-east-1a",
+                zone_id="use1-az1",
+                region=region,
+                status=Status.ACTIVE,
+            ),
+            SimpleNamespace(
+                name="us-east-1b",
+                zone_id="use1-az2",
+                region=region,
+                status=Status.INACTIVE,
+            ),
+        ],
         servers=[
             SimpleNamespace(
                 server_id=server_id,
@@ -1669,10 +1684,11 @@ def test_aws_spot_prices_inactive_for_servers_no_longer_available(monkeypatch):
         ],
     )
     prices = _aws.inventory_server_prices_spot(vendor)
-    assert {row["server_id"]: row["status"] for row in prices} == {
-        "m5.large": Status.ACTIVE,
-        "t3.spotonly": Status.ACTIVE,
-        "g4ad.xlarge": Status.INACTIVE,
+    assert {(row["server_id"], row["zone_id"]): row["status"] for row in prices} == {
+        ("m5.large", "use1-az1"): Status.ACTIVE,
+        ("t3.spotonly", "use1-az1"): Status.ACTIVE,
+        ("g4ad.xlarge", "use1-az1"): Status.INACTIVE,
+        ("m5.large", "use1-az2"): Status.INACTIVE,
     }
 
 

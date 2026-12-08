@@ -61,6 +61,10 @@ class MeasuredSource(Json):
     """Benchmark score measured directly by the Inspector."""
 
     kind: Literal["measured"] = "measured"
+    inspector_tasks: list[str] | None = None
+    """Inspector task(s) producing the benchmark score."""
+    images: list[str] | None = None
+    """Container image(s) of the Inspector task(s), as in the k8s-inspector task catalogue."""
 
 
 class ExtrapolatedSource(Json):

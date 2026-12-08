@@ -1481,7 +1481,8 @@ class BenchmarkFields(HasBenchmarkIdPK):
         sa_type=JSON,
         description=(
             "How the benchmark score is produced. A discriminated object keyed by "
-            "'kind': 'measured' (directly observed), 'extrapolated' (derived from this "
+            "'kind': 'measured' (directly observed; carries the 'inspector_tasks' "
+            "producing the score and their container 'images'), 'extrapolated' (derived from this "
             "server's own measurements; carries 'derived_from' + 'note'), or 'compound' "
             "(aggregated across component benchmarks; carries 'aggregation', "
             "'normalization', and the 'components' recipe)."

@@ -1375,6 +1375,8 @@ def _inventory_server_prices(vendor: Vendor, allocation: Allocation) -> List[dic
             continue
         region = regions.get(retail_price["armRegionName"])
         for zone in region.zones:
+            if zone.status != Status.ACTIVE:
+                continue
             prices.append(
                 {
                     "vendor_id": vendor.vendor_id,
