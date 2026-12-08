@@ -37,9 +37,10 @@ Fixes:
   column, was 0) (#216)
 - `gcp`: the bare metal `z4d-highmem-384-standardlssd-metal` server has
   prices (was skipped, as its billing SKUs were not found) (#216)
-- `gcp`: no spot prices for the bare metal servers (e.g.
-  `c4-highmem-288-metal`), as Spot VMs don't support bare metal instances; their
-  on-demand prices stay (#216)
+- `gcp`: the spot prices of the bare metal servers (e.g.
+  `c4-highmem-288-metal`) are no longer active (existing rows are marked
+  `INACTIVE`), as Spot VMs don't support bare metal instances; their on-demand
+  prices stay (#216)
 - `aws`: the bundled NVMe storage size of the RDS instance classes is in GB as
   in the EC2 instance store specs, e.g. 118 GB on `db.r6gd.large` (was
   converted from GiB, 7.4% too large, e.g. 127) (#216)
