@@ -181,7 +181,11 @@ def _gcp_vendor(*, servers):
         SimpleNamespace(
             name="us-central1",
             region_id="us-central1",
-            zones=[SimpleNamespace(name="us-central1-a", zone_id="us-central1-a")],
+            zones=[
+                SimpleNamespace(
+                    name="us-central1-a", zone_id="us-central1-a", status=Status.ACTIVE
+                )
+            ],
         )
     ]
     vendor.servers = servers
@@ -679,6 +683,18 @@ def test_gcp_inventory_server_prices_includes_gpus_and_bundled_local_ssd():
     assert prices[0]["price"] > 5 * cpu_and_ram
 
 
+def test_gcp_inventory_server_prices_skip_inactive_zones():
+    vendor = _gcp_vendor(servers=[_a3_highgpu_4g()])
+    vendor.regions[0].zones.append(
+        SimpleNamespace(
+            name="us-central1-x", zone_id="us-central1-x", status=Status.INACTIVE
+        )
+    )
+    with _a3_price_patches(_a3_highgpu_4g_skus()):
+        prices = inventory_server_prices(vendor)
+    assert [price["zone_id"] for price in prices] == ["us-central1-a"]
+
+
 def test_gcp_inventory_server_prices_spot_includes_gpus_and_bundled_local_ssd():
     vendor = _gcp_vendor(servers=[_a3_highgpu_4g()])
     with _a3_price_patches(_a3_highgpu_4g_skus("Preemptible")):
@@ -914,6 +930,54 @@ def test_gcp_inventory_servers_adds_compatible_storage_ids():
     assert rows[0]["compatible_storage_ids"] == ["40004"]
 
 
+@pytest.mark.parametrize(
+    ("name", "series", "vcpus", "bootable"),
+    [
+        # Extreme, ML and Throughput are never boot disks
+        (
+            "c3-standard-176",
+            "c3",
+            176,
+            [
+                "hyperdisk-balanced",
+                "hyperdisk-balanced-high-availability",
+                "pd-balanced",
+                "pd-ssd",
+            ],
+        ),
+        # older series boot from Persistent Disk only, also the shared-core N1 types
+        ("n2-standard-80", "n2", 80, ["pd-standard", "pd-balanced", "pd-ssd"]),
+        ("f1-micro", "f1", 1, ["pd-standard", "pd-balanced", "pd-ssd"]),
+    ],
+)
+def test_gcp_inventory_servers_adds_bootable_storage_ids(name, series, vcpus, bootable):
+    vendor = Mock(vendor_id="gcp")
+    server = {"name": name, "series": series, "accelerator_model": None, "vcpus": vcpus}
+    # storage ids are the names, to keep the expectations readable
+    names = [
+        "hyperdisk-balanced",
+        "hyperdisk-balanced-high-availability",
+        "hyperdisk-extreme",
+        "hyperdisk-throughput",
+        "hyperdisk-ml",
+        "pd-standard",
+        "pd-balanced",
+        "pd-ssd",
+    ]
+    storages = [{"name": n, "storage_id": n} for n in names]
+    with (
+        patch("sc_crawler.vendors._gcp.parallel_fetch_servers", return_value=[server]),
+        patch(
+            "sc_crawler.vendors._gcp.preprocess_servers",
+            side_effect=lambda s, *a: s,
+        ),
+        patch("sc_crawler.vendors._gcp.inventory_storages", return_value=storages),
+    ):
+        rows = inventory_servers(vendor)
+    assert rows[0]["bootable_storage_ids"] == bootable
+    assert set(bootable) <= set(rows[0]["compatible_storage_ids"])
+
+
 def test_gcp_inventory_servers_keeps_unknown_series_storage_unknown():
     vendor = Mock(vendor_id="gcp")
     server = {
@@ -932,6 +996,7 @@ def test_gcp_inventory_servers_keeps_unknown_series_storage_unknown():
     ):
         rows = inventory_servers(vendor)
     assert rows[0]["compatible_storage_ids"] is None
+    assert rows[0]["bootable_storage_ids"] is None
 
 
 def test_gcp_compatible_storage_names_persistent_disk():
@@ -1709,8 +1774,15 @@ def test_gcp_skus_dict_indexes_hyperdisk_capacity_skus():
 
 
 def test_gcp_inventory_storages_maps_pd_and_hyperdisk_performance():
-    zone = SimpleNamespace(name="us-central1-a", zone_id="us-central1-a")
-    region = SimpleNamespace(name="us-central1", region_id="us-central1", zones=[zone])
+    zone = SimpleNamespace(
+        name="us-central1-a", zone_id="us-central1-a", status=Status.ACTIVE
+    )
+    region = SimpleNamespace(
+        name="us-central1",
+        region_id="us-central1",
+        zones=[zone],
+        status=Status.ACTIVE,
+    )
     vendor = Mock(vendor_id="gcp")
     vendor.zones = [zone]
     vendor.regions = [region]
@@ -1800,6 +1872,9 @@ def test_gcp_inventory_storages_maps_pd_and_hyperdisk_performance():
     assert by_name["hyperdisk-balanced"]["max_iops"] == 160_000
     assert by_name["hyperdisk-balanced"]["max_throughput"] == 2_400
     assert by_name["hyperdisk-balanced"]["min_size"] == 4
+    # sizes are GiB in the API ("2048GB-32768GB" = 2 TiB - 32 TiB): stored in GB
+    assert by_name["hyperdisk-throughput"]["min_size"] == 2199
+    assert by_name["hyperdisk-throughput"]["max_size"] == 35184
     assert by_name["hyperdisk-balanced-high-availability"]["storage_id"] == "50001"
     assert by_name["hyperdisk-balanced-high-availability"]["max_iops"] == 100_000
     assert by_name["hyperdisk-ml"]["max_throughput"] == 2_097_152
@@ -1808,15 +1883,31 @@ def test_gcp_inventory_storages_maps_pd_and_hyperdisk_performance():
 
 
 def test_gcp_inventory_storages_stops_after_first_zone_and_region():
-    zone_a = SimpleNamespace(name="us-central1-a", zone_id="us-central1-a")
-    zone_b = SimpleNamespace(name="us-central1-b", zone_id="us-central1-b")
-    region_a = SimpleNamespace(
-        name="us-central1", region_id="us-central1", zones=[zone_a]
+    # inactive (e.g. removed) zone and region: skipped
+    zone_x = SimpleNamespace(
+        name="us-east2-a", zone_id="us-east2-a", status=Status.INACTIVE
     )
-    region_b = SimpleNamespace(name="us-west1", region_id="us-west1", zones=[zone_b])
+    region_x = SimpleNamespace(
+        name="us-east2", region_id="us-east2", zones=[zone_x], status=Status.INACTIVE
+    )
+    zone_a = SimpleNamespace(
+        name="us-central1-a", zone_id="us-central1-a", status=Status.ACTIVE
+    )
+    zone_b = SimpleNamespace(
+        name="us-central1-b", zone_id="us-central1-b", status=Status.ACTIVE
+    )
+    region_a = SimpleNamespace(
+        name="us-central1",
+        region_id="us-central1",
+        zones=[zone_a],
+        status=Status.ACTIVE,
+    )
+    region_b = SimpleNamespace(
+        name="us-west1", region_id="us-west1", zones=[zone_b], status=Status.ACTIVE
+    )
     vendor = Mock(vendor_id="gcp")
-    vendor.zones = [zone_a, zone_b]
-    vendor.regions = [region_a, region_b]
+    vendor.zones = [zone_x, zone_a, zone_b]
+    vendor.regions = [region_x, region_a, region_b]
     vendor.log = Mock()
 
     zonal = [
@@ -1927,9 +2018,11 @@ def test_gcp_inventory_storage_prices_use_capacity_skus():
         prices = inventory_storage_prices(vendor)
 
     by_id = {p["storage_id"]: p for p in prices}
-    assert by_id["40001"]["price"] == pytest.approx(0.08)
+    # per GiB-month SKUs, stored per GB-month as the sizes
+    assert by_id["40001"]["price"] == pytest.approx(0.08 / _GIB_TO_GB)
+    assert by_id["40001"]["price"] == pytest.approx(0.0745, abs=1e-4)
     assert by_id["40001"]["unit"] == PriceUnit.GB_MONTH
-    assert by_id["50001"]["price"] == pytest.approx(0.16)
+    assert by_id["50001"]["price"] == pytest.approx(0.16 / _GIB_TO_GB)
 
 
 @pytest.mark.parametrize(

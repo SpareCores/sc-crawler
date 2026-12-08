@@ -61,6 +61,10 @@ class MeasuredSource(Json):
     """Benchmark score measured directly by the Inspector."""
 
     kind: Literal["measured"] = "measured"
+    inspector_tasks: list[str] | None = None
+    """Inspector task(s) producing the benchmark score."""
+    images: list[str] | None = None
+    """Container image(s) of the Inspector task(s), as in the k8s-inspector task catalogue."""
 
 
 class ExtrapolatedSource(Json):
@@ -422,7 +426,7 @@ WORKLOADS: dict[str, Workload] = {
     ),
     "cicd": Workload(
         name="CI/CD Build",
-        version="2.0",
+        version="2.1",
         rationale="Build performance is mainly driven by multi-core compilation throughput, but also bundles single-core compilation speed and general CPU performance, multi-core compression and text/scripting processing.",
         benchmarks=[
             # compiling software
@@ -462,7 +466,7 @@ WORKLOADS: dict[str, Workload] = {
                 config_filter={
                     "algo": "brotli",
                     "compression_level": 0,
-                    "cores": "single",
+                    "cores": "multi",
                 },
             ),
             # text processing/scripting

@@ -39,6 +39,7 @@ from . import __version__
 from . import vendors as vendors_module
 from .alembic_helpers import alembic_cfg, get_revision
 from .insert import _primary_key_tuple, insert_items
+from .inspector import inspector_task_images
 from .logger import ProgressPanel, ScRichHandler, VendorProgressTracker, logger
 from .lookup import benchmarks, compliance_frameworks, countries
 from .sentry import before_send, sentry_capture_or_raise
@@ -947,6 +948,8 @@ def pull(
 
     # filter reocrds
     records = [r for r in include_records if r not in exclude_records]
+    # spot runs pull each vendor too, so only full runs report to Sentry Crons
+    full_run = len(set(records)) == len(supported_records)
 
     pbars = ProgressPanel()
     with Live(pbars.panels):
@@ -990,6 +993,28 @@ def pull(
             for country in countries.values():
                 session.merge(country)
             logger.info("%d Countries synced." % len(countries))
+            task_images = inspector_task_images()
+            measured_benchmarks = [b for b in benchmarks if b.source.kind == "measured"]
+            missing_tasks = {
+                task for b in measured_benchmarks for task in b.source.inspector_tasks
+            } - task_images.keys()
+            if missing_tasks:
+                logger.warning(
+                    "Inspector tasks not found in the task catalogue: %s"
+                    % ", ".join(sorted(missing_tasks))
+                )
+            for benchmark in measured_benchmarks:
+                # dedupe, as tasks can share an image
+                benchmark.source.images = (
+                    list(
+                        dict.fromkeys(
+                            image
+                            for task in benchmark.source.inspector_tasks
+                            for image in task_images.get(task, [])
+                        )
+                    )
+                    or None
+                )
             for benchmark in benchmarks:
                 session.merge(benchmark)
             logger.info("%d Benchmarks synced." % len(benchmarks))
@@ -997,12 +1022,15 @@ def pull(
             # TODO each vendor should open its own session and run in parallel
             failed_vendors = []
             for vendor in vendors:
+                # the merged vendor's columns cannot be read after a failed flush,
+                # nor after the rollback when it was new, so on_error uses this one
+                unmerged_vendor = vendor
 
                 def on_error():
                     session.rollback()
-                    failed_vendors.append(vendor.vendor_id)
-                    vendor.log(
-                        f"Skipping vendor {vendor.vendor_id} due to vendor API error.",
+                    failed_vendors.append(unmerged_vendor.vendor_id)
+                    unmerged_vendor.log(
+                        f"Skipping vendor {unmerged_vendor.vendor_id} due to vendor API error.",
                         logging.ERROR,
                     )
                     # remove the stale progress bars and stop the vendor's timer
@@ -1055,6 +1083,27 @@ def pull(
                     vendor.progress_tracker.update_vendor(step="✔")
                     session.merge(vendor)
                     session.commit()
+                    # Sentry alerts if a vendor had no successful full pull for 3+6 hours
+                    if (
+                        full_run
+                        and environ.get("SENTRY_DSN")
+                        and environ.get("SENTRY_ENVIRONMENT") == "production"
+                    ):
+                        from sentry_sdk.crons import MonitorStatus, capture_checkin
+
+                        capture_checkin(
+                            monitor_slug=f"crawler-pull-{vendor.vendor_id}",
+                            status=MonitorStatus.OK,
+                            monitor_config={
+                                "schedule": {
+                                    "type": "interval",
+                                    "value": 3,
+                                    "unit": "hour",
+                                },
+                                # minutes
+                                "checkin_margin": 6 * 60,
+                            },
+                        )
 
             if vendors and len(failed_vendors) == len(vendors):
                 raise RuntimeError(

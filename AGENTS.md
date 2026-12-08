@@ -55,7 +55,7 @@ sc-crawler copy / hash / archived-by
 
 ## Schema changes and migrations
 
-Migrations live in `src/sc_crawler/alembic/versions/` (named `<revision_id>_v<x_y_z>_<message>.py`, generated from the `vx.y.z message` passed to `autogenerate --message`), driven by `sc-crawler schemas ...`. Every migration must handle both SCD and non-SCD tables and both SQLite (live, batch table recreation with `insert_after` positioning) and PostgreSQL (offline). Enums need dialect-specific handling. Follow the step-by-step procedure in `src/sc_crawler/alembic/README.md` instead of using raw autogenerate output. Before writing a new migration, check the earlier scripts in `versions/` for a similar change (e.g. adding or renaming columns, extending enums, merging tables, backfilling data) and reuse their patterns. User-visible schema and data changes are described in `CHANGELOG.md`: the feature entry notes whether existing rows are backfilled by the migration or only by the next inventory refresh, and each release with a migration lists its DDL changes (tables and columns, including `_scd` tables) under a `Database migrations:` section. The version is in `src/sc_crawler/__init__.py`.
+Migrations live in `src/sc_crawler/alembic/versions/` (named `<revision_id>_v<x_y_z>_<message>.py`, generated from the `vx.y.z message` passed to `autogenerate --message`), driven by `sc-crawler schemas ...`. Every migration must handle both SCD and non-SCD tables and both SQLite (live, batch table recreation with `insert_after` positioning) and PostgreSQL (offline). Enums need dialect-specific handling. Follow the step-by-step procedure in `src/sc_crawler/alembic/README.md` instead of using raw autogenerate output. Before writing a new migration, check the earlier scripts in `versions/` for a similar change (e.g. adding or renaming columns, extending enums, merging tables, backfilling data) and reuse their patterns. User-visible schema and data changes are described in `CHANGELOG.md`: each release with a migration lists its DDL changes (tables and columns, including `_scd` tables) under a `Database migrations:` section, which also notes whether existing rows are backfilled by the migration or only by the next inventory refresh. The version is in `src/sc_crawler/__init__.py`.
 
 ## Production and releases
 
@@ -69,7 +69,7 @@ Internal and sensitive information (e.g. the shell script that sets the environm
 - To check real data, first look for local SQLite files (`*.db`) in the root of the local `sc-data` clone (usually the sibling folder `../sc-data`) and of this repo. They can be old, partial (e.g. a single vendor) or on another schema version, so check the modification time, the tables and the latest `observed_at` before relying on one, and open them read-only (e.g. `sqlite3 -readonly`). If there is no suitable file, download the latest published data with `sc-data download /path/to/sc-data.db` (from the `sparecores-data` package; see `sc-data download --help`), and don't overwrite an existing file.
 - Production uses the SCD tables in PostgreSQL, so call out new tables and primary key changes in the PR.
 - **Never merge a PR with a migration before the maintainers' coordinated rollout**: the production database has to be migrated together with the merge, otherwise the next scheduled crawl fails. State this in the PR description.
-- Release: bump `__version__`, finalize the `CHANGELOG.md` section (`## vX.Y.Z (Month D, YYYY)`, e.g. `## v0.6.0 (June 3, 2026)`), then push a `vX.Y.Z` tag (or create a GitHub release). `release.yml` publishes it to PyPI. Versioning: minor for backward-compatible features and new columns, patch for fixes, major for breaking changes or changes that need manual DB work.
+- Release: bump `__version__`, finalize the `CHANGELOG.md` section (`## vX.Y.Z (Month D, YYYY)`, e.g. `## v0.6.0 (June 3, 2026)`), then push a `vX.Y.Z` tag (or create a GitHub release). `release.yml` checks that the tag, `__version__` and the top `CHANGELOG.md` heading match, then publishes it to PyPI. A PR may bump `__version__` early (e.g. for a migration file name); this does not release it, and the `CHANGELOG.md` heading stays `## vX.Y.x (DEVELOPMENT)` until the release commit (`tests/test_changelog.py` accepts either heading). Versioning: minor for backward-compatible features and new columns, patch for fixes, major for breaking changes or changes that need manual DB work.
 - Major or minor releases (e.g. schema changes) need matching `sc-keeper` PRs and possibly `sc-www` PRs (frontend references column names).
 - **Always warn about breaking changes**: when a change can break downstream users (e.g. renamed, removed or retyped tables and columns, changed primary keys, record ids, enum values, JSON field shapes, units, `benchmark_id`s or their `config`, or Python API), warn the user and remind them to notify the affected downstream users before merging. List the change and the affected repos in the PR description as well. Check usage in these repos, and don't notify anyone yourself unless asked:
   - Direct users of the package or the data: `sc-data`, `sc-data-dumps`, `sc-keeper`, `sc-inspector`, `sc-runner`, `sc-www-og`, and external users of the PyPI packages and the published dumps.
@@ -78,7 +78,7 @@ Internal and sensitive information (e.g. the shell script that sets the environm
 
 ## Vendor data audit (`audit/`)
 
-`audit/` is a separate, unpublished project (`sc-audit` CLI, own `pyproject.toml` and tests: `pip install -e "audit[testing]"`, `cd audit && pytest`). It cross-checks the published SQLite dump against official vendor pages only. Outputs go to `audit-out/` (git-ignored). Use the `vendor-audit` skill (`.claude/skills/vendor-audit/`) for audits, and read `audit/README.md` before changing the tool or triaging findings.
+`audit/` is a separate, unpublished project (`sc-audit` CLI, own `pyproject.toml` and tests: `pip install -e "audit[testing]"`, `cd audit && pytest`). It cross-checks the published SQLite dump against official vendor pages only. Outputs go to `audit-out/` (git-ignored). Use the `vendor-audit` skill (`.claude/skills/vendor-audit/`) for audits, and read `audit/README.md` before changing the tool or triaging findings. Delete a `audit/triage.yaml` entry only when the issue it records is fixed (e.g. a fix in our code has reached the audited data). Do not delete or propose deleting entries just because a run lists them as stale: a changed page, a re-extraction or a run over only some vendors or pages can also stop an entry from matching.
 
 ## Changelog
 
@@ -89,7 +89,7 @@ entry style and the PR numbers.
 
 ## Pull requests
 
-Fill in the checklist of `.github/pull_request_template.md`, and check only the items that were actually done.
+Open PRs as drafts, and never mark one ready for review. Use `.github/pull_request_template.md` for the PR description. Leave the Summary for the author to write in their own words, and put your own text under Details, marked as AI-generated (e.g. "From AI:"). Tick only the checks that were actually done, and never tick "Read every changed line myself" for the author.
 
 ## Code style
 

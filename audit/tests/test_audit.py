@@ -1,4 +1,5 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
 from sc_crawler_audit.compare import compare_vendor
@@ -37,6 +38,7 @@ def _server(server_id, vcpus, memory_mib, status="ACTIVE", **kwargs):
         "storage_type": "NVME_SSD",
         "network_speed_baseline": None,
         "network_speed_max": None,
+        "compatible_storage_ids": ["block"],
         **kwargs,
     }
 
@@ -796,6 +798,7 @@ def test_db_series_row_covers_family(tmp_path):
             "storage_size": None, "storage_extra_max": None, "engine_versions": [],
             "ha": [], "ha_strategy": [], "max_read_replicas": 5,
             "continuous_backups": 35, "scheduled_backups": 1, "sla": 99.99,
+            "compatible_storage_ids": ["gp3"],
         }  # fmt: skip
 
     ours = Ours(
@@ -860,6 +863,7 @@ def test_db_not_at_vendor_only_counts_complete_pages(tmp_path):
                 "continuous_backups": 35,
                 "scheduled_backups": 1,
                 "sla": 99.95,
+                "compatible_storage_ids": ["gp3"],
             }  # fmt: skip
             for sku in ["db.m6i.large", "db.m8i.large"]
         ],
@@ -959,6 +963,7 @@ def test_db_spec_mismatch_of_secondary_page_confirmed_by_authority(tmp_path):
             "database_id": "db.m8g.large", "name": "db.m8g.large",
             "api_reference": "db.m8g.large", "status": "ACTIVE", "family": None,
             "vcpus": 2, "memory_amount": 8192, "storage_size": None,
+            "compatible_storage_ids": ["gp3"],
         }],
         database_prices=[], regions=[], zones=[],
     )  # fmt: skip
@@ -1191,3 +1196,417 @@ def test_missing_server_and_database_not_merged():
         server.key()
         == Finding(code_hint=server.code_hint, theirs={"vcpus": 2}, **common).key()
     )
+
+
+def _db(database_id, status="ACTIVE", **kwargs):
+    return {
+        "database_id": database_id, "name": database_id, "api_reference": database_id,
+        "display_name": database_id, "family": None, "series": None,
+        "server_id": None, "status": status, "vcpus": 2, "memory_amount": 8192,
+        "storage_size": None, "storage_extra_max": None, "engine_versions": [],
+        "ha": [], "ha_strategy": [], "max_read_replicas": None,
+        "continuous_backups": None, "scheduled_backups": None, "sla": None,
+        "compatible_storage_ids": ["gp3"], **kwargs,
+    }  # fmt: skip
+
+
+def test_storage_ids_missing_and_empty_without_vendor_pages(tmp_path):
+    ours = Ours(
+        vendor="hcloud",
+        servers=[
+            _server("cx23", 2, 4096),  # has storage ids
+            _server("cx33", 4, 8192, compatible_storage_ids=None),
+            _server("cax11", 2, 4096, compatible_storage_ids=[]),
+            _server("cpx11", 2, 2048, status="INACTIVE", compatible_storage_ids=None),
+            _server("cpx21", 3, 4096, status="RETIRED", compatible_storage_ids=[]),
+        ],
+        server_prices=[],
+        databases=[
+            _db("db-ok"),
+            _db("db-null", compatible_storage_ids=None),
+            _db("db-empty", compatible_storage_ids=[]),
+            _db("db-old", status="INACTIVE", compatible_storage_ids=None),
+        ],
+        database_prices=[],
+        regions=[],
+        zones=[],
+    )
+    # no extraction written: the check needs no vendor page
+    findings, stats = compare_vendor("hcloud", _vendor(), ours, tmp_path)
+    missing = {f.our_id: f for f in _by(findings, "STORAGE_IDS_MISSING")}
+    empty = {f.our_id: f for f in _by(findings, "STORAGE_IDS_EMPTY")}
+    assert set(missing) == {"cx33", "db-null"}
+    assert set(empty) == {"cax11", "db-empty"}
+    assert {f.severity for f in missing.values()} == {"medium"}
+    assert {f.severity for f in empty.values()} == {"low"}
+    assert missing["cx33"].ours is None and empty["cax11"].ours == []
+    assert missing["cx33"].code_hint == "vendors/_hcloud.py:inventory_servers"
+    assert missing["db-null"].code_hint == "vendors/_hcloud.py:inventory_databases"
+    assert {f.page_id for f in findings if f.type.startswith("STORAGE")} == {"our-data"}
+    assert all(f.field == "compatible_storage_ids" for f in missing.values())
+    # active rows only: 3 servers, 3 databases
+    assert stats["storage_ids_checked"] == 6
+
+
+def test_bootable_storage_ids_not_compatible(tmp_path):
+    ours = Ours(
+        vendor="vultr",
+        servers=[
+            _server("ok", 2, 4096, compatible_storage_ids=["a", "b"],
+                    bootable_storage_ids=["a"]),
+            _server("none", 2, 4096, compatible_storage_ids=["a"],
+                    bootable_storage_ids=[]),
+            _server("unknown", 2, 4096, compatible_storage_ids=None,
+                    bootable_storage_ids=None),
+            _server("extra", 2, 4096, compatible_storage_ids=["a"],
+                    bootable_storage_ids=["a", "c"]),
+            _server("old", 2, 4096, status="INACTIVE", compatible_storage_ids=["a"],
+                    bootable_storage_ids=["c"]),
+            # older dumps have no bootable_storage_ids column
+            _server("dump", 2, 4096),
+        ],
+        server_prices=[], databases=[], database_prices=[], regions=[], zones=[],
+    )  # fmt: skip
+    findings, _ = compare_vendor("vultr", _vendor(), ours, tmp_path)
+    (finding,) = _by(findings, "BOOTABLE_NOT_COMPATIBLE")
+    assert finding.our_id == "extra"
+    assert finding.field == "bootable_storage_ids"
+    assert finding.ours == ["a", "c"]
+    assert "['c']" in finding.note
+
+
+def test_load_ours_decodes_storage_ids(tmp_path):
+    import sqlite3
+
+    from sc_crawler_audit.export import DATABASE_COLUMNS, SERVER_COLUMNS, load_ours
+
+    def columns(text):
+        return [c.strip() for c in text.split(",") if c.strip()]
+
+    path = tmp_path / "data.db"
+    with sqlite3.connect(path) as conn:
+        tables = {
+            "server": ["vendor_id"] + columns(SERVER_COLUMNS),
+            "database": ["vendor_id"] + columns(DATABASE_COLUMNS),
+            "server_price": "vendor_id server_id region_id zone_id operating_system "
+            "allocation unit price price_tiered currency status".split(),
+            "database_price": "vendor_id database_id region_id allocation ha "
+            "ha_strategy unit price currency status".split(),
+            "region": "vendor_id region_id name api_reference display_name aliases "
+            "status".split(),
+            "ipv4_price": "vendor_id region_id unit price currency status".split(),
+            "zone": "vendor_id region_id zone_id name status".split(),
+        }
+        for table, cols in tables.items():
+            conn.execute(f'CREATE TABLE "{table}" ({", ".join(cols)})')
+        for server_id, ids in [("a", '["gp3", "io2"]'), ("b", "[]"), ("c", None)]:
+            conn.execute(
+                "INSERT INTO server (vendor_id, server_id, status, "
+                "compatible_storage_ids) VALUES ('aws', ?, 'ACTIVE', ?)",
+                (server_id, ids),
+            )
+        conn.execute(
+            "INSERT INTO database (vendor_id, database_id, status, "
+            "compatible_storage_ids) VALUES ('aws', 'd', 'ACTIVE', '[\"gp3\"]')"
+        )
+    ours = load_ours(path, "aws")
+    by_id = {s["server_id"]: s["compatible_storage_ids"] for s in ours.servers}
+    assert by_id == {"a": ["gp3", "io2"], "b": [], "c": None}
+    assert ours.databases[0]["compatible_storage_ids"] == ["gp3"]
+    # a dump before v0.13.1 has no bootable_storage_ids column: unknown
+    assert {s["bootable_storage_ids"] for s in ours.servers} == {None}
+    # newer dumps have it
+    with sqlite3.connect(path) as conn:
+        conn.execute("ALTER TABLE server ADD COLUMN bootable_storage_ids")
+        conn.execute(
+            "UPDATE server SET bootable_storage_ids = '[\"gp3\"]' WHERE server_id = 'a'"
+        )
+    ours = load_ours(path, "aws")
+    by_id = {s["server_id"]: s["bootable_storage_ids"] for s in ours.servers}
+    assert by_id == {"a": ["gp3"], "b": None, "c": None}
+
+
+def test_report_shows_page_without_url_as_plain_text(tmp_path):
+    from sc_crawler_audit.compare import Finding
+    from sc_crawler_audit.report import write_report
+
+    finding = Finding(
+        vendor="aws", type="STORAGE_IDS_MISSING", severity="medium",
+        page_id="our-data", url="", independent=True, our_id="a1.large",
+        field="compatible_storage_ids", code_hint="vendors/_aws.py:inventory_servers",
+    )  # fmt: skip
+    path = write_report(
+        [finding], {"aws": {}}, tmp_path, tmp_path / "missing.db", datetime.now(UTC)
+    )
+    report = path.read_text(encoding="utf-8")
+    assert "| our-data |" in report
+    assert "[our-data]()" not in report
+
+
+FIXTURES = Path(__file__).parent / "fixtures"
+
+
+def test_azure_vm_pricing_parser():
+    from sc_crawler_audit.parsers import azure_vm_pricing
+
+    page = SourcePage(
+        id="vm-pricing/us-east",
+        url="https://azure.microsoft.com/api/v3/pricing/virtual-machines/page/linux/us-east/",
+        kinds=["server_prices"],
+        region="East US",
+    )
+    body = (FIXTURES / "azure_vm_pricing_us-east.json").read_bytes()
+    prices = azure_vm_pricing(body, page, "azure").server_prices
+    # SQL Server images and sizes without a price are skipped; spot-plus,
+    # reserved and savings plan prices are not used
+    assert [(p.sku, p.allocation, p.price) for p in prices] == [
+        ("d2sv5", "ondemand", 0.096),
+        ("d2sv5", "spot", 0.020266),
+        ("e16-4as-v4", "ondemand", 1.008),
+        ("e16-4as-v4", "spot", 0.212184),
+    ]
+    assert {(p.region, p.unit, p.currency) for p in prices} == {
+        ("East US", "hour", "USD")
+    }
+    assert sku_keys("azure", prices[2].sku) & sku_keys("azure", "Standard_E16-4as_v4")
+
+
+def test_azure_pricing_html_parser():
+    from sc_crawler_audit.parsers import azure_pricing_html
+
+    page = SourcePage(
+        id="postgresql-pricing",
+        url="https://azure.microsoft.com/en-us/pricing/details/postgresql/flexible-server/",
+        kinds=["db_prices"],
+    )
+    body = (FIXTURES / "azure_postgresql_pricing.html").read_bytes()
+    prices = azure_pricing_html(body, page, "azure").db_prices
+    # pay as you go only (not the savings plan and reserved columns), one row
+    # per region named as in the region selector; the storage table is skipped
+    assert [(p.sku, p.region, p.price) for p in prices] == [
+        ("B2ats v2", "East US", 0.036),
+        ("B2ats v2", "West Europe", 0.05148),
+        ("D2s v5", "East US", 0.178),
+        ("D2s v5", "us-east-3", 0.178),  # not in the region selector
+        ("D2s v5", "West Europe", 0.25454),
+    ]
+    assert {(p.ha_level, p.ha_strategy, p.nodes, p.unit) for p in prices} == {
+        ("none", "none", 1, "hour")
+    }
+    # verbatim headings, cells and the region's entry of the data-amount attribute
+    assert prices[0].evidence_quote == (
+        'Burstable | B2ats v2 | 2 | 1 GiB | data-amount: "us-east":0.036'
+    )
+    assert prices[2].evidence_quote == (
+        "General Purpose / Dsv5-series | D2s v5 | 2 | 8 GiB | "
+        'data-amount: "us-east":0.178'
+    )
+
+
+def test_follow_url_template_builds_regional_child_pages(tmp_path):
+    from unittest.mock import Mock
+
+    from sc_crawler_audit.fetch import fetch_page
+    from sc_crawler_audit.sources import iter_pages
+
+    regions = (
+        '[{"slug":"united-states","displayName":"United States","regions":['
+        '{"slug":"us-east","displayName":"East US"},'
+        '{"slug":"us-west","displayName":"West US"}]}]'
+    )
+    page = SourcePage(
+        id="vm-pricing",
+        url="https://azure.microsoft.com/api/v2/pricing/calculator/regions/",
+        kinds=["index"],
+        follow={
+            "pattern": r'\{"slug":"(?P<slug>[a-z0-9-]+)","displayName":"(?P<region>[^"]+)"\}',
+            "url_template": "https://azure.microsoft.com/api/v3/linux/{slug}/",
+            "kinds": ["server_prices"],
+            "parser": "azure_vm_pricing",
+        },
+    )
+    vendor = VendorSources(allowed_domains=["azure.microsoft.com"], pages=[page])
+    session = Mock()
+    session.get.return_value = Mock(
+        url=page.url,
+        status_code=200,
+        content=regions.encode(),
+        text=regions,
+        headers={"content-type": "application/json"},
+    )
+    fetch_page("azure", vendor, page, tmp_path, session=session)
+    children = [
+        (p.id, p.url, p.region, p.parser) for p in iter_pages(vendor, "azure", tmp_path)
+    ][1:]
+    # the geography holding the regions is not a region
+    assert children == [
+        (
+            "vm-pricing/us-east",
+            "https://azure.microsoft.com/api/v3/linux/us-east/",
+            "East US",
+            "azure_vm_pricing",
+        ),
+        (
+            "vm-pricing/us-west",
+            "https://azure.microsoft.com/api/v3/linux/us-west/",
+            "West US",
+            "azure_vm_pricing",
+        ),
+    ]
+
+
+def test_browser_pages_are_fetched_with_the_browser(tmp_path):
+    from unittest.mock import Mock
+
+    from sc_crawler_audit.fetch import BrowserResponse, fetch_page
+
+    page = SourcePage(
+        id="price-list",
+        url="https://www.oracle.com/cloud/price-list/",
+        kinds=["component_rates"],
+        browser=True,
+    )
+    vendor = VendorSources(allowed_domains=["oracle.com"], pages=[page])
+    html = "<html><body><main>" + "<p>Compute - E5 - OCPU $0.03</p>" * 60
+    browser = Mock()
+    browser.get.return_value = BrowserResponse(
+        url=page.url,
+        status_code=200,
+        content=(html + "</main></body></html>").encode(),
+        headers={"content-type": "text/html; charset=utf-8"},
+    )
+    session = Mock()
+    result = fetch_page("oci", vendor, page, tmp_path, session=session, browser=browser)
+    browser.get.assert_called_once_with(page.url)
+    session.get.assert_not_called()
+    assert not result.error and not result.js_suspect
+    assert "$0.03" in (pages_dir(tmp_path, "oci") / "price-list.md").read_text()
+
+    # a snapshot in the other format is replaced, so `parse` cannot pick it up
+    browser.get.return_value = BrowserResponse(
+        url=page.url,
+        status_code=200,
+        content=b"{}",
+        headers={"content-type": "application/json"},
+    )
+    fetch_page("oci", vendor, page, tmp_path, ttl=timedelta(0), browser=browser)
+    assert (pages_dir(tmp_path, "oci") / "price-list.json").exists()
+    assert not (pages_dir(tmp_path, "oci") / "price-list.html").exists()
+
+
+def test_priced_pages_without_prices_are_reported(tmp_path):
+    import json
+
+    from sc_crawler_audit.sources import discovered_path
+
+    pages = [
+        SourcePage(id="specs-only", url="https://www.hetzner.com/a", kinds=["server_specs"]),
+        SourcePage(id="empty", url="https://www.hetzner.com/b", kinds=["server_specs", "server_prices"]),
+        SourcePage(id="priced", url="https://www.hetzner.com/c", kinds=["server_prices"]),
+        SourcePage(id="not-fetched", url="https://www.hetzner.com/d", kinds=["db_prices"]),
+        SourcePage(
+            id="feeds", url="https://www.hetzner.com/e", kinds=["index"],
+            follow={"pattern": "x", "kinds": ["server_prices"]},
+        ),
+    ]  # fmt: skip
+    target = extracted_dir(tmp_path, "hcloud")
+    target.mkdir(parents=True)
+    rows = {
+        "specs-only": dict(servers=SPECS),
+        "empty": dict(servers=SPECS, notes="Prices are rendered by JavaScript."),
+        "priced": dict(
+            server_prices=[
+                {
+                    "sku": "CX23",
+                    "price": 1,
+                    "unit": "month",
+                    "currency": "EUR",
+                    "evidence_quote": "CX23 1 EUR",
+                },
+            ]  # fmt: skip
+        ),
+    }
+    for page_id, extracted in rows.items():
+        extraction = Extraction(
+            vendor="hcloud",
+            page_id=page_id,
+            extracted_at=datetime.now(UTC),
+            extracted_by="test",
+            **extracted,
+        )
+        (target / f"{page_id}.json").write_text(extraction.model_dump_json())
+    pages_dir(tmp_path, "hcloud").mkdir(parents=True)
+    discovered_path(tmp_path, "hcloud").write_text(json.dumps({"feeds": []}))
+    vendor = VendorSources(allowed_domains=["hetzner.com"], pages=pages)
+    findings, _ = compare_vendor("hcloud", vendor, _ours(), tmp_path)
+    empty = {f.page_id: f for f in _by(findings, "NO_PRICES_EXTRACTED")}
+    assert sorted(empty) == ["empty", "feeds", "not-fetched"]
+    assert empty["empty"].note == (
+        "Extracted, but without any price. Prices are rendered by JavaScript."
+    )
+    assert empty["not-fetched"].note.startswith("Not extracted")
+    assert empty["feeds"].field == "child pages"
+
+
+def test_no_prices_findings_of_pages_are_not_merged(tmp_path):
+    pages = [
+        SourcePage(id=page_id, url=f"https://www.hetzner.com/{page_id}", kinds=["server_prices"])
+        for page_id in ("overview", "all-prices")
+    ]  # fmt: skip
+    vendor = VendorSources(allowed_domains=["hetzner.com"], pages=pages)
+    findings, _ = compare_vendor("hcloud", vendor, _ours(), tmp_path)
+    empty = _by(findings, "NO_PRICES_EXTRACTED")
+    assert sorted(f.page_id for f in empty) == ["all-prices", "overview"]
+    assert all(not f.also_on_pages for f in empty)
+
+
+def test_browser_follows_robots_txt():
+    from unittest.mock import Mock
+
+    from sc_crawler_audit.fetch import Browser
+
+    robots = {
+        "https://www.oracle.com": (
+            200,
+            "User-agent: *\nDisallow: /splash/\nAllow: /\n",
+        ),
+        "https://missing.example.com": (404, ""),
+        "https://refused.example.com": (403, ""),
+    }
+    visited = []
+
+    def new_page():
+        def goto(url, timeout):
+            visited.append(url)
+            status, text = robots[url.removesuffix("/robots.txt")]
+            return Mock(status=status, text=Mock(return_value=text))
+
+        return Mock(goto=goto)
+
+    context = Mock(new_page=new_page)
+    browser = Browser()
+    assert browser.allowed(context, "https://www.oracle.com/cloud/price-list/")
+    assert not browser.allowed(context, "https://www.oracle.com/splash/x")
+    assert visited == ["https://www.oracle.com/robots.txt"]  # read once per site
+    assert browser.allowed(context, "https://missing.example.com/a")
+    assert not browser.allowed(context, "https://refused.example.com/a")
+
+
+def test_browser_restarts_after_disconnect():
+    from unittest.mock import Mock
+
+    from playwright.sync_api import Error
+    from sc_crawler_audit.fetch import Browser
+
+    browser = Browser()
+    playwright = Mock()
+    browser._playwright = playwright
+    browser._browser = Mock(
+        new_context=Mock(side_effect=Error("Browser has been closed")),
+        is_connected=Mock(return_value=False),
+    )
+    with pytest.raises(ValueError, match="Browser has been closed"):
+        browser.get("https://www.oracle.com/cloud/price-list/")
+    # the next page launches a new browser
+    assert browser._browser is None
+    playwright.stop.assert_called_once()

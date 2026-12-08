@@ -9,6 +9,7 @@ from sc_crawler.table_fields import (
 )
 from sc_crawler.tables import Country, Region
 from sc_crawler.vendor_helpers import (
+    bootable_storage_ids,
     disk_speed_totals,
     server_status_from_availability_categories,
     split_disk_speed,
@@ -271,3 +272,10 @@ def test_disk_speed_fields_default_to_none_for_old_rows():
         disk.read_throughput_max,
         disk.write_throughput_max,
     ) == (None, None, None, None)
+
+
+def test_bootable_storage_ids_keep_the_compatible_order():
+    # ids not in the compatible list are ignored, the order is kept
+    assert bootable_storage_ids(["c", "a", "b"], {"a", "zz"}) == ["c", "b"]
+    assert bootable_storage_ids(["a"], set()) == ["a"]
+    assert bootable_storage_ids(["a"], {"a"}) == []

@@ -1,8 +1,10 @@
+import logging
 from datetime import date
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 import pytest
+from sqlmodel import Session, SQLModel, create_engine, select
 
 from sc_crawler.table_fields import (
     AcceleratorType,
@@ -12,7 +14,9 @@ from sc_crawler.table_fields import (
     Status,
     StorageType,
 )
+from sc_crawler.tables import Region, Server, ServerPrice, Zone
 from sc_crawler.vendor_helpers import disk_speed_totals, status_from_retirement_date
+from sc_crawler.vendors import azure
 from sc_crawler.vendors._azure import (
     _PG_PRODUCT_SERIES_RE,
     _azure_sku_retirement_date,
@@ -25,6 +29,7 @@ from sc_crawler.vendors._azure import (
     _pg_engine_versions,
     _pg_hourly_compute_price,
     _pg_lookup_retail_price,
+    _server_locations,
     _standardize_server,
     _storage_meter_mapping,
     _ultra_disk_vm_sizes,
@@ -32,6 +37,8 @@ from sc_crawler.vendors._azure import (
     _vm_retirement_dates,
     _vm_series,
     _warn_unknown_disk,
+    inventory_server_prices,
+    inventory_server_prices_spot,
     inventory_storage_prices,
     inventory_storages,
 )
@@ -2302,6 +2309,35 @@ def test_azure_compatible_storage_ids_by_vm_size_capabilities():
         ]
 
 
+@pytest.mark.parametrize(
+    ("premium_io", "compatible", "bootable"),
+    [
+        # Ultra Disk and Premium SSD v2 cannot be OS disks
+        (
+            "True",
+            ["PremiumV2_LRS", "Premium_LRS", "Standard_LRS", "UltraSSD_LRS"],
+            ["Premium_LRS", "Standard_LRS"],
+        ),
+        ("False", ["Standard_LRS"], ["Standard_LRS"]),
+    ],
+)
+def test_azure_bootable_storage_ids_leave_out_data_only_disks(
+    premium_io, compatible, bootable
+):
+    disks = ["PremiumV2_LRS", "Premium_LRS", "Standard_LRS", "UltraSSD_LRS"]
+    server = _azure_server("Standard_L2as_v3", {"PremiumIO": premium_io})
+    with (
+        patch("sc_crawler.vendors._azure._disk_sku_names", return_value=disks),
+        patch(
+            "sc_crawler.vendors._azure._ultra_disk_vm_sizes",
+            return_value=frozenset({"Standard_L2as_v3"}),
+        ),
+    ):
+        row = _standardize_server(server, SimpleNamespace(vendor_id="azure"))
+    assert row["compatible_storage_ids"] == compatible
+    assert row["bootable_storage_ids"] == bootable
+
+
 def test_azure_unknown_disk_type_is_not_added_and_warned_once():
     _warn_unknown_disk.cache_clear()
     with (
@@ -2348,3 +2384,171 @@ def test_np_series_stored_as_fpga():
     assert row["accelerator_type"] == AcceleratorType.FPGA
     assert row["accelerator_count"] == 2
     assert row["accelerator_memory_total"] == 2 * 64 * 1024
+
+
+@pytest.mark.parametrize(
+    "inventory,sku_name",
+    [
+        (inventory_server_prices, "Standard_D2s_v5"),
+        (inventory_server_prices_spot, "Standard_D2s_v5 Spot"),
+    ],
+)
+def test_azure_server_prices_only_in_regions_offering_the_size(inventory, sku_name):
+    """Retail meters in regions missing from the size's resource SKU locations are dropped."""
+    resources = [
+        # one resource SKU per location, with mixed-case location names
+        {
+            "resourceType": "virtualMachines",
+            "name": "Standard_D2s_v5",
+            "locations": ["WestEurope"],
+        },
+        {
+            "resourceType": "virtualMachines",
+            "name": "Standard_D2s_v5",
+            "locations": ["eastus"],
+            # subscription-specific, so the size is still offered here
+            "restrictions": [{"reasonCode": "NotAvailableForSubscription"}],
+        },
+        {"resourceType": "disks", "name": "Premium_LRS", "locations": ["westindia"]},
+    ]
+    retail = [
+        {
+            "meterName": "D2s v5",
+            "productName": "Virtual Machines Dsv5 Series",
+            "skuName": sku_name,
+            "armSkuName": "Standard_D2s_v5",
+            "armRegionName": region,
+            "retailPrice": 0.1,
+            "currencyCode": "USD",
+        }
+        for region in ["westeurope", "eastus", "westindia"]
+    ]
+    # a known size without resource SKU locations keeps its prices
+    retail.append({**retail[0], "armSkuName": "Standard_D4s_v5"})
+    vendor = Mock(vendor_id="azure")
+    vendor.servers = [
+        Mock(api_reference="Standard_D2s_v5"),
+        Mock(api_reference="Standard_D4s_v5"),
+    ]
+    vendor.regions = [
+        Mock(
+            api_reference=region,
+            region_id=region,
+            zones=[Mock(zone_id="0", status=Status.ACTIVE)],
+        )
+        for region in ["westeurope", "eastus", "westindia"]
+    ]
+    _server_locations.cache_clear()
+    with (
+        patch("sc_crawler.vendors._azure._compute_resources", return_value=resources),
+        patch(
+            "sc_crawler.vendors._azure._get_server_retail_prices", return_value=retail
+        ),
+    ):
+        items = inventory(vendor)
+    _server_locations.cache_clear()
+    assert sorted((item["server_id"], item["region_id"]) for item in items) == [
+        ("Standard_D2s_v5", "eastus"),
+        ("Standard_D2s_v5", "westeurope"),
+        ("Standard_D4s_v5", "westeurope"),
+    ]
+    # per-region details at debug level, a summary at the default level,
+    # then a warning on sizes without locations
+    assert vendor.log.call_count == 3
+    debug, summary, warning = vendor.log.call_args_list
+    assert "westindia" in debug.args[0] and debug.args[1] == logging.DEBUG
+    assert "1 size(s) in 1 region(s)" in summary.args[0] and len(summary.args) == 1
+    assert "Standard_D4s_v5" in warning.args[0] and warning.args[1] == logging.WARNING
+
+
+def test_azure_server_prices_skip_inactive_zones():
+    """A dummy zone "0" replaced by real zones in the same pull gets no prices."""
+    zone = {
+        "vendor_id": "azure",
+        "region_id": "japanwest",
+        "name": "0",
+        "api_reference": "0",
+        "display_name": "japanwest-0",
+        "zone_id": "0",
+    }
+    server = {
+        "vendor_id": "azure",
+        "server_id": "Standard_D2s_v5",
+        "name": "Standard_D2s_v5",
+        "api_reference": "Standard_D2s_v5",
+        "display_name": "Standard_D2s_v5",
+        "description": "Standard_D2s_v5",
+        "vcpus": 2,
+        "cpu_allocation": "Dedicated",
+        "cpu_architecture": "x86_64",
+        "cpu_flags": [],
+        "cpus": [],
+        "memory_amount": 8192,
+        "accelerator_count": 0,
+        "accelerators": [],
+        "storage_size": 0,
+        "storages": [],
+        "inbound_traffic": 0,
+        "outbound_traffic": 0,
+        "ipv4": 0,
+        "status": Status.ACTIVE,
+    }
+    retail = [
+        {
+            "meterName": "D2s v5",
+            "productName": "Virtual Machines Dsv5 Series",
+            "skuName": "D2s v5",
+            "armSkuName": "Standard_D2s_v5",
+            "armRegionName": "japanwest",
+            "retailPrice": 0.1,
+            "currencyCode": "USD",
+        }
+    ]
+    resources = [
+        {
+            "resourceType": "virtualMachines",
+            "name": "Standard_D2s_v5",
+            "locations": ["japanwest"],
+        }
+    ]
+
+    def inventory_zones(vendor):
+        # the region got availability zones, so the dummy zone is not returned
+        return [{**zone, "zone_id": z, "name": z, "api_reference": z} for z in "123"]
+
+    engine = create_engine("sqlite://")
+    SQLModel.metadata.create_all(engine)
+    _server_locations.cache_clear()
+    with (
+        Session(engine) as session,
+        patch("sc_crawler.vendors._azure._compute_resources", return_value=resources),
+        patch(
+            "sc_crawler.vendors._azure._get_server_retail_prices", return_value=retail
+        ),
+    ):
+        # state of an earlier pull: the region had only the dummy zone
+        vendor = session.merge(azure)
+        session.merge(
+            Region(
+                vendor_id="azure",
+                region_id="japanwest",
+                name="japanwest",
+                api_reference="japanwest",
+                display_name="Japan West",
+                country_id="JP",
+            )
+        )
+        session.merge(Zone.model_validate(zone))
+        session.merge(Server.model_validate(server))
+        session.commit()
+        vendor.session = session
+        vendor.progress_tracker = MagicMock()
+        vendor._methods = SimpleNamespace(
+            inventory_zones=inventory_zones,
+            inventory_server_prices=inventory_server_prices,
+        )
+        vendor.inventory_zones()
+        vendor.inventory_server_prices()
+        prices = session.exec(select(ServerPrice)).all()
+    _server_locations.cache_clear()
+    assert sorted(price.zone_id for price in prices) == ["1", "2", "3"]

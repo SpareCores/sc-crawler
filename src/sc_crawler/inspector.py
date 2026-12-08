@@ -100,6 +100,33 @@ def _inspector_data_root() -> str | PathLike:
     return path.join(temp_dir, "sc-inspector-data-main")
 
 
+def inspector_task_images() -> dict[str, list[str]]:
+    """Read the container image(s) of each task from the k8s-inspector task catalogue.
+
+    The catalogue is downloaded from GitHub, unless the
+    `SC_CRAWLER_INSPECTOR_TASKS_PATH` environment variable points to a local copy.
+    Image digests are not included.
+
+    Returns:
+        Dictionary of the image references keyed by the task (or task group) name.
+    """
+    if getenv("SC_CRAWLER_INSPECTOR_TASKS_PATH"):
+        with open(getenv("SC_CRAWLER_INSPECTOR_TASKS_PATH"), "r") as fp:
+            catalogue = yaml_safe_load(fp)
+    else:
+        response = get(
+            "https://raw.githubusercontent.com/SpareCores/k8s-inspector/main/controller/k8s_inspector/catalogue/tasks.yaml",
+            timeout=60,
+        )
+        response.raise_for_status()
+        catalogue = yaml_safe_load(response.text)
+    # the vLLM ladder lists several images
+    return {
+        task["name"]: task["images"] if "images" in task else [task["image"]]
+        for task in catalogue["tasks"]
+    }
+
+
 def inspector_data_path(dir_name: str = "data") -> str | PathLike:
     """Return a subpath under the cached inspector data root."""
     return path.join(_inspector_data_root(), dir_name)

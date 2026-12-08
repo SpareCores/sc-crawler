@@ -613,6 +613,13 @@ def test_ovh_inventory_servers_metal_has_no_compatible_storage(mock_ovh_client):
         "high-speed",
         "high-speed-gen2",
     ]
+    # any volume can be booted from, so the same lists
+    assert by_id["bm-s1"]["bootable_storage_ids"] == []
+    assert by_id["c3-16"]["bootable_storage_ids"] == [
+        "classic",
+        "high-speed",
+        "high-speed-gen2",
+    ]
 
 
 def test_ovh_inventory_servers_sets_family_and_series(mock_ovh_client):
@@ -1251,6 +1258,44 @@ def test_inventory_storage_prices_skip_unavailable_storages(mock_ovh_client):
         ("EU-WEST-PAR", "high-speed-gen2"),
         ("AP-SOUTH-MUM", "classic"),
     }
+
+
+def test_inventory_storage_prices_multi_az_counts_only_active_zones(mock_ovh_client):
+    original = mock_ovh_client.get.side_effect
+
+    def fake_get(path, *args, **kwargs):
+        if path == "/order/catalog/public/cloud":
+            return {
+                "locale": {"currencyCode": "EUR"},
+                "addons": [
+                    _catalog_addon("volume.classic.consumption", 1_000),
+                    _catalog_addon("volume.classic.consumption.3AZ", 3_000),
+                ],
+            }
+        if path.endswith("/volumeType"):
+            return [{"name": "classic"}]
+        return original(path, *args, **kwargs)
+
+    mock_ovh_client.get.side_effect = fake_get
+    mumbai = _region("AP-SOUTH-MUM", zones=["ap-south-mum-a"])
+    # a zone no longer returned by the API
+    mumbai.zones.append(
+        SimpleNamespace(zone_id="ap-south-mum-b", status=Status.INACTIVE)
+    )
+    vendor = _ovh_vendor(
+        regions=[
+            _region(
+                "EU-WEST-PAR",
+                zones=["eu-west-par-a", "eu-west-par-b", "eu-west-par-c"],
+            ),
+            mumbai,
+        ]
+    )
+    vendor.storages = [SimpleNamespace(storage_id="classic")]
+    prices = {
+        row["region_id"]: row["price"] for row in inventory_storage_prices(vendor)
+    }
+    assert prices["EU-WEST-PAR"] == pytest.approx(3 * prices["AP-SOUTH-MUM"])
 
 
 def _fake_flavors_and_catalog(mock_client, *, flavors, catalog_addons):

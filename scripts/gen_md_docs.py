@@ -602,11 +602,12 @@ def main(output: Path) -> None:
     changelog = (ROOT / "CHANGELOG.md").read_text()
     # not a valid mkdocs admonition either (no indented content): keep it as a label
     changelog = re.sub(r"^!!! (.+)$", r"**\1**", changelog, flags=re.M)
-    # named and placed like the News page of the API docs
+    # titled and placed like the Product Updates page of the API docs; the URL
+    # stays news/, which other repos link
     (docs / "news.md").write_text(
         front_matter(
             {
-                "title": "News",
+                "title": "Product Updates",
                 "description": "Changelog of the sc-crawler Python package.",
                 "sidebar_position": 2,
                 "custom_edit_url": f"{REPO_URL}/edit/{BRANCH}/CHANGELOG.md",

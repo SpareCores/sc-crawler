@@ -46,6 +46,7 @@ from ..utils import (
 )
 from ..vendor_helpers import (
     add_vendor_id,
+    bootable_storage_ids,
     parallel_fetch_servers,
     preprocess_servers,
     split_disk_speed,
@@ -318,6 +319,17 @@ def _local_ssd_speed(server_name: str, partition_count: int, vcpus: int) -> tupl
         round(write_mib * _MIB_TO_MB),
     )
 
+
+# Disk types that cannot be boot disks, all others can:
+# "Hyperdisk Extreme, Hyperdisk ML and Hyperdisk Throughput volumes can't be used as
+# boot disks." https://docs.cloud.google.com/compute/docs/disks/hyperdisks
+_NOT_BOOTABLE_STORAGES = {"hyperdisk-extreme", "hyperdisk-ml", "hyperdisk-throughput"}
+# On these older series Hyperdisk Balanced (HA) volumes "are intended for long-term
+# disks that will survive beyond the duration of the instance", and a boot disk should
+# be Persistent Disk instead, so only the Persistent Disk types are bootable there:
+# https://docs.cloud.google.com/compute/docs/disks/hd-types/hyperdisk-balanced#gen2-hdb
+_PD_BOOT_SERIES = {"c2d", "e2", "n1", "n2", "n2d"}
+_HYPERDISK_BALANCED = {"hyperdisk-balanced", "hyperdisk-balanced-high-availability"}
 
 # Machine series that support each Hyperdisk type
 # https://docs.cloud.google.com/compute/docs/disks/hyperdisks#machine-type-support
@@ -1624,7 +1636,9 @@ def _inventory_server_prices(vendor: Vendor, allocation: Allocation) -> List[dic
 
             for zone in region.zones:
                 # server might not be actually available in the the region
-                if _server_in_zone(server.name, zone.name):
+                if zone.status == Status.ACTIVE and _server_in_zone(
+                    server.name, zone.name
+                ):
                     items.append(
                         {
                             "vendor_id": vendor.vendor_id,
@@ -2126,6 +2140,7 @@ def inventory_servers(vendor):
         if names is None:
             # series missing from the support tables: unknown, not "no storage"
             server["compatible_storage_ids"] = None
+            server["bootable_storage_ids"] = None
             continue
         ids = []
         for name in names:
@@ -2134,6 +2149,14 @@ def inventory_servers(vendor):
             else:
                 vendor.log(f"Storage '{name}' not found for {server['name']}", WARNING)
         server["compatible_storage_ids"] = ids
+        not_bootable = _NOT_BOOTABLE_STORAGES
+        if _support_key(server) in _PD_BOOT_SERIES:
+            not_bootable = not_bootable | _HYPERDISK_BALANCED
+        server["bootable_storage_ids"] = [
+            storages[name]
+            for name in bootable_storage_ids(names, not_bootable)
+            if name in storages
+        ]
     return servers
 
 
@@ -2165,6 +2188,9 @@ def inventory_storages(vendor):
     """
 
     def _record(storage) -> dict:
+        # `valid_disk_size` (e.g. "4GB-65536GB") is in GiB despite the "GB": the
+        # docs list the same limits as "4 GiB" and "64 TiB", so convert to GB
+        # https://cloud.google.com/compute/docs/disks/hyperdisks
         valid_sizes = storage.valid_disk_size.replace("GB", "").split("-")
         perf = STORAGE_PERFORMANCE[storage.name]
         return {
@@ -2177,13 +2203,15 @@ def inventory_storages(vendor):
             ),
             "max_iops": perf["max_iops"],
             "max_throughput": perf["max_throughput"],
-            "min_size": int(valid_sizes[0]),
-            "max_size": int(valid_sizes[1]),
+            "min_size": round(int(valid_sizes[0]) * _GIB_TO_GB),
+            "max_size": round(int(valid_sizes[1]) * _GIB_TO_GB),
         }
 
     ha_name = "hyperdisk-balanced-high-availability"
     by_name: dict[str, dict] = {}
     for zone in vendor.zones:
+        if zone.status != Status.ACTIVE:
+            continue
         for storage in _storages(zone.name):
             if storage.name not in STORAGE_ALLOWLIST or storage.name == ha_name:
                 continue
@@ -2194,6 +2222,8 @@ def inventory_storages(vendor):
 
     # Hyperdisk Balanced HA is regional-only (regionDiskTypes).
     for region in vendor.regions:
+        if region.status != Status.ACTIVE:
+            continue
         for storage in _region_storages(region.name):
             if storage.name != ha_name:
                 continue
@@ -2232,17 +2262,18 @@ def inventory_storage_prices(vendor):
                 continue
 
             price, currency = storage_skus[storage_region]["ondemand"]
-            for zone in region.zones:
-                items.append(
-                    {
-                        "vendor_id": vendor.vendor_id,
-                        "region_id": region.region_id,
-                        "storage_id": storage.storage_id,
-                        "unit": PriceUnit.GB_MONTH,
-                        "price": float(price),
-                        "currency": currency,
-                    }
-                )
+            items.append(
+                {
+                    "vendor_id": vendor.vendor_id,
+                    "region_id": region.region_id,
+                    "storage_id": storage.storage_id,
+                    "unit": PriceUnit.GB_MONTH,
+                    # capacity SKUs are per GiB-month (GiBy.mo), as are the
+                    # sizes (converted to GB in inventory_storages)
+                    "price": float(price) / _GIB_TO_GB,
+                    "currency": currency,
+                }
+            )
     return items
 
 

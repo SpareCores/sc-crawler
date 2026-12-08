@@ -965,18 +965,29 @@ def _call_with_retries(call, attempts: int = 5, max_wait: int = 5):
             sleep(min(2 + attempt, max_wait))
 
 
-# Disk categories of the DescribeZones response mapped to our storage ids (see
+# Data disk categories of the API mapped to our storage ids (see
 # inventory_storages). The API only knows cloud_essd, not its performance levels
 # (PL0-PL3): all four are assumed to be available. Neither the ESSD page nor the
 # instance family overview restricts a PL by instance family: they only say that
 # the instance type can cap the performance (e.g. PL1-PL3 cannot reach their peak on
-# the economy e and the burstable t5/t6 families). Other categories (e.g.
-# ephemeral_ssd, the local disk) are not block storage options in our schema.
-# The overview says sn2ne supports only standard SSD and ultra disk (no ESSD), but
-# the API returned cloud_essd for it in a live run (2026-10-27): not resolved.
+# the economy e and the burstable t5/t6 families).
+# Categories left out on purpose:
+# - ephemeral_ssd: local disk, not a block storage option in our schema;
+# - elastic_ephemeral_disk_standard/premium: temporary data disks ("can be detached
+#   but cannot be reattached to another instance"), not a system disk;
+#   https://www.alibabacloud.com/help/en/ecs/user-guide/elastic-ephemeral-disks
+# - cloud_xssd, cloud_plx: not documented, no price in any region (2026-11-25);
+# - cloud_agentic_disk: "can only be created in disk pool", no price (2026-11-25).
 # https://www.alibabacloud.com/help/en/ecs/user-guide/essds
 # https://www.alibabacloud.com/help/en/ecs/user-guide/overview-of-instance-families
-# https://www.alibabacloud.com/help/en/ecs/developer-reference/api-ecs-2014-05-26-describezones
+_IGNORED_DISK_CATEGORIES = {
+    "ephemeral_ssd",
+    "elastic_ephemeral_disk_standard",
+    "elastic_ephemeral_disk_premium",
+    "cloud_xssd",
+    "cloud_plx",
+    "cloud_agentic_disk",
+}
 _DISK_CATEGORY_TO_STORAGE_IDS = {
     "cloud_essd": [
         "cloud_essd-pl0",
@@ -984,67 +995,169 @@ _DISK_CATEGORY_TO_STORAGE_IDS = {
         "cloud_essd-pl2",
         "cloud_essd-pl3",
     ],
+    "cloud_auto": ["cloud_auto"],
+    "cloud_essd_entry": ["cloud_essd_entry"],
     "cloud_ssd": ["cloud_ssd"],
     "cloud_efficiency": ["cloud_efficiency"],
     "cloud": ["cloud"],
 }
 
+# Data disk categories from the docs, for instance types the API cannot answer for
+# (sold out in every zone, see _get_instance_type_disk_categories). Keyed by
+# instance type or series (the type wins). Docs wording: "standard SSD" / "SSD
+# cloud disk" = cloud_ssd, "ultra disk" = cloud_efficiency, "basic disk" = cloud,
+# "ESSD AutoPL" = cloud_auto; Regional ESSD and elastic ephemeral disks are not
+# modelled. Checked 2026-11-27.
+_DOCS_DISK_CATEGORIES = {
+    # "Supported cloud disk types: standard SSDs and ultra disks."
+    # https://www.alibabacloud.com/help/en/ecs/user-guide/retired-instance-types
+    "ecs.d1": ["cloud_efficiency", "cloud_ssd"],
+    # "Supported cloud disk types: SSD cloud disks and Ultra Disks." (same page)
+    "ecs.gn5": ["cloud_efficiency", "cloud_ssd"],
+    # Series I, ecs.s2.small is only in the non-I/O optimized table: "Non-I/O
+    # optimized instance types support only basic disk." (same page)
+    "ecs.s2.small": ["cloud"],
+    # "Supported cloud disk types: elastic ephemeral disk, ESSD, ESSD AutoPL disks,
+    # and Regional ESSD."
+    # https://www.alibabacloud.com/help/en/ecs/user-guide/gpu-accelerated-compute-optimized-and-vgpu-accelerated-instance-families-1
+    "ecs.gn8v": ["cloud_auto", "cloud_essd"],
+    # "Supported cloud disks: ESSDs, ESSD AutoPL disks, Regional ESSDs, standard SSDs,
+    # and ultra disks."
+    # https://www.alibabacloud.com/help/en/ecs/user-guide/overview-of-instance-families
+    "ecs.r6a": ["cloud_auto", "cloud_efficiency", "cloud_essd", "cloud_ssd"],
+}
 
-def _parse_instance_type_disk_categories(zones: list[dict]) -> dict[str, list[str]]:
-    """Map instance types to their data disk categories from DescribeZones zones.
 
-    Each `AvailableResources.ResourcesInfo` item lists the instance types and the
-    data disk categories that can be used together in that zone.
+# the per instance type DataDisk call only answers for these
+_IN_STOCK = {"WithStock", "ClosedWithStock"}
+
+
+def _supported_resources(zones: list[dict], resource_type: str) -> list[dict]:
+    """List the supported resources of one type in `DescribeAvailableResource` zones.
+
+    Flattens zone -> AvailableResources.AvailableResource (filtered by `Type`) ->
+    SupportedResources.SupportedResource, e.g. resource_type="DataDisk" returns
+    items like `{"Value": "cloud_essd", "StatusCategory": "WithStock", ...}`.
     """
-    categories: dict[str, set[str]] = defaultdict(set)
+    supported = []
     for zone in zones:
-        for info in zone.get("AvailableResources", {}).get("ResourcesInfo", []):
-            disks = info.get("DataDiskCategories", {}).get(
-                "supportedDataDiskCategory", []
+        for resource in zone.get("AvailableResources", {}).get("AvailableResource", []):
+            if resource.get("Type") != resource_type:
+                continue
+            supported.extend(
+                resource.get("SupportedResources", {}).get("SupportedResource", [])
             )
-            types = info.get("InstanceTypes", {}).get("supportedInstanceType", [])
-            for instance_type in types:
-                categories[instance_type].update(disks)
-    return {k: sorted(v) for k, v in categories.items()}
+    return supported
 
 
-def _get_instance_type_disk_categories(vendor: Vendor) -> dict[str, list[str]]:
-    """Fetch the data disk categories of each instance type across all regions.
+def _get_instance_type_disk_categories(
+    vendor: Vendor,
+    region_availability_info: dict[str, list[dict]],
+    destination: str = "DataDisk",
+) -> dict[str, list[str]]:
+    """Fetch the data (or system) disk categories of each instance type across all regions.
 
-    Uses the `DescribeZones` API endpoint, one call per region, and returns the union
-    of the categories seen in any zone.
+    Uses the `DescribeAvailableResource` API endpoint with
+    `DestinationResource=DataDisk` (or `SystemDisk` for the boot disk) and the
+    instance type, one call per region where the instance type is in stock
+    (`_IN_STOCK`), and returns the union over zones and regions.
 
-    NOTE: checked against the live API on 2026-10-27: the response shape matches and
-    98% of the ACTIVE servers got storage ids (the rest are old generations and the
-    hpc8ae/hpc8i types). Whether the categories are accurate per instance type, and
-    not only per zone, is not confirmed.
+    `DescribeZones` is not used: it lists the data disk categories of a zone,
+    the same list for every instance type in it (checked 2026-11-27: e.g. ESSD for
+    n4, ESSD Entry for t6, both wrong per the per type calls and the docs). The per
+    type call only answers where the instance type is in stock, so types sold out
+    everywhere are left out (unknown), as are types whose calls all failed.
     """
     ecs_clients: dict[str, EcsClient] = _ecs_clients(vendor)
+    # regions where the instance type is in stock in any zone
+    pairs = sorted(
+        {
+            (region_id, supported["Value"])
+            for region_id, zones in region_availability_info.items()
+            if region_id in ecs_clients
+            for supported in _supported_resources(zones, "InstanceType")
+            if supported.get("StatusCategory") in _IN_STOCK
+        }
+    )
 
+    # None (failed call) is not cached by cachier, so it is retried on the next run
     @cachier(hash_func=jsoned_hash, separate_files=True)
-    def fetch_region_disk_categories(region_id: str) -> dict[str, list[str]]:
-        with sentry_capture_or_raise(vendor=vendor):
-            zones = _get_zones(ecs_clients[region_id], region_id)
-            return _parse_instance_type_disk_categories(zones)
-        return {}
+    def fetch_disk_categories(
+        region_id: str, instance_type: str, destination: str
+    ) -> Optional[list]:
+        request = DescribeAvailableResourceRequest(
+            region_id=region_id,
+            instance_charge_type="PostPaid",
+            destination_resource=destination,
+            resource_type="instance",
+            instance_type=instance_type,
+        )
+        try:
+            response = _call_with_retries(
+                lambda: ecs_clients[region_id].describe_available_resource_with_options(
+                    request, RuntimeOptions()
+                )
+            )
+        except TeaException as e:
+            # API errors only: anything else (e.g. a changed SDK) is raised
+            logger.debug(
+                f"Failed to get {destination} of {instance_type} in {region_id}: {e}"
+            )
+            return None
+        # union over the zones of the region
+        zones = (
+            response.body.to_map().get("AvailableZones", {}).get("AvailableZone", [])
+        )
+        return sorted(
+            {
+                supported["Value"]
+                for supported in _supported_resources(zones, destination)
+                if supported.get("Value")
+            }
+        )
 
     vendor.progress_tracker.start_task(
-        name="Fetching server disk categories", total=len(vendor.regions)
+        name=f"Fetching server {destination} categories", total=len(pairs)
     )
     merged: dict[str, set[str]] = defaultdict(set)
+    failed = 0
     with ThreadPoolExecutor(max_workers=8) as executor:
-        for region_categories in executor.map(
-            fetch_region_disk_categories, [r.region_id for r in vendor.regions]
+        for (_, instance_type), categories in zip(
+            pairs,
+            executor.map(lambda p: fetch_disk_categories(*p, destination), pairs),
         ):
-            for instance_type, categories in region_categories.items():
+            if categories is None:
+                failed += 1
+            else:
                 merged[instance_type].update(categories)
             vendor.progress_tracker.advance_task()
     vendor.progress_tracker.hide_task()
-    return {k: sorted(v) for k, v in merged.items()}
+    if failed:
+        vendor.log(
+            f"Failed to get {destination} categories in {failed} of {len(pairs)} region and "
+            "instance type pairs.",
+            level=WARN,
+        )
+    # no category in any region: unknown, not "no compatible storage"
+    return {k: sorted(v) for k, v in merged.items() if v}
+
+
+@cache
+def _warn_unknown_disk_category(category: str) -> None:
+    """Warn about a disk category we do not know, once per category and run."""
+    logger.warning(
+        f"Unknown Alibaba Cloud disk category {category}, left out of the storage IDs."
+    )
 
 
 def _compatible_storage_ids(disk_categories: list[str]) -> list[str]:
-    """Map the data disk categories of an instance type to our storage ids."""
+    """Map the disk categories of an instance type to our storage ids."""
+    for category in disk_categories:
+        if (
+            category not in _DISK_CATEGORY_TO_STORAGE_IDS
+            and category not in _IGNORED_DISK_CATEGORIES
+        ):
+            _warn_unknown_disk_category(category)
     return [
         storage_id
         for category, storage_ids in _DISK_CATEGORY_TO_STORAGE_IDS.items()
@@ -1901,7 +2014,12 @@ def inventory_servers(vendor):
     region_availability_info: dict[str, list[dict]] = _get_region_availability_info(
         vendor
     )
-    disk_categories = _get_instance_type_disk_categories(vendor)
+    disk_categories = _get_instance_type_disk_categories(
+        vendor, region_availability_info
+    )
+    system_disk_categories = _get_instance_type_disk_categories(
+        vendor, region_availability_info, "SystemDisk"
+    )
     no_storage_ids: list[str] = []
 
     CPU_ARCH_MAP = {"X86": CpuArchitecture.X86_64, "ARM": CpuArchitecture.ARM64}
@@ -2052,12 +2170,30 @@ def inventory_servers(vendor):
             ),
         ]
         server_id = instance_type.get("InstanceTypeId")
-        # no entry in DescribeZones: unknown (None), not "no compatible storage" ([])
-        if server_id in disk_categories:
-            compatible_storage_ids = _compatible_storage_ids(disk_categories[server_id])
+        # no answer from the API nor the docs: unknown (None), not "no compatible
+        # storage" ([])
+        # docs: the instance type wins over its series
+        categories = (
+            disk_categories.get(server_id)
+            or _DOCS_DISK_CATEGORIES.get(server_id)
+            or _DOCS_DISK_CATEGORIES.get(series)
+        )
+        if categories:
+            compatible_storage_ids = _compatible_storage_ids(categories)
         else:
             compatible_storage_ids = None
             no_storage_ids.append(server_id)
+        # boot disks: only from the API (the docs do not split system and data
+        # disks), kept within the compatible ones
+        system_categories = system_disk_categories.get(server_id)
+        if system_categories and compatible_storage_ids is not None:
+            bootable_storage_ids = [
+                storage_id
+                for storage_id in _compatible_storage_ids(system_categories)
+                if storage_id in compatible_storage_ids
+            ]
+        else:
+            bootable_storage_ids = None
         description = f"{series} family ({', '.join(filter(None, description_parts))})"
         status_categories = {
             category
@@ -2129,6 +2265,7 @@ def inventory_servers(vendor):
                 "storage_read_throughput_max": read_mbps,
                 "storage_write_throughput_max": write_mbps,
                 "compatible_storage_ids": compatible_storage_ids,
+                "bootable_storage_ids": bootable_storage_ids,
                 # TODO: have to implement manual mapping here too, no detailed
                 # network info available for every instance type in API response
                 **_parse_network_fields(instance_type),
@@ -2173,6 +2310,8 @@ def inventory_server_prices(vendor):
             unsupported_regions.add(sku_region_id)
             continue
         for zone in region.zones:
+            if zone.status != Status.ACTIVE:
+                continue
             server_id = sku.get("SkuFactorMap", {}).get("instance_type")
             category = _get_resource_status_category(
                 region_availability_info,
@@ -2241,8 +2380,8 @@ def inventory_server_prices_spot(vendor):
     previous active spot prices are sampled instead: e.g. when the on-demand
     prices of a region were not found in the last full run, the spot-only runs
     until the next full run would drop all the spot prices of the region. Only
-    the active regions are sampled, so the spot prices of the inactive (e.g.
-    closed down) regions are dropped.
+    the active regions and zones are sampled, so the spot prices of the inactive
+    (e.g. closed down) regions and zones are dropped.
     """
     sample_time = 120  # seconds
     _logged_error_codes.clear()
@@ -2252,12 +2391,18 @@ def inventory_server_prices_spot(vendor):
     active_regions = {
         region.region_id for region in vendor.regions if region.status == Status.ACTIVE
     }
+    active_zones = {
+        (zone.region_id, zone.zone_id)
+        for zone in vendor.zones
+        if zone.status == Status.ACTIVE
+    }
     instances = defaultdict(list)
     for server_price in vendor.server_prices:
         if (
             server_price.allocation == Allocation.ONDEMAND
             and server_price.status == Status.ACTIVE
             and server_price.region_id in active_regions
+            and (server_price.region_id, server_price.zone_id) in active_zones
         ):
             instances[server_price.region_id].append(
                 (server_price.zone_id, server_price.server_id)
@@ -2273,11 +2418,17 @@ def inventory_server_prices_spot(vendor):
         if (
             item["region_id"] in active_regions
             and item["region_id"] not in ondemand_regions
+            and (item["region_id"], item["zone_id"]) in active_zones
         ):
             instances[item["region_id"]].append((item["zone_id"], item["server_id"]))
 
     if not instances:
         logger.error("No active on-demand or spot prices found")
+        if previous:
+            # not marked inactive by the caller without records to return
+            vendor.set_table_rows_inactive(
+                ServerPrice, ServerPrice.allocation == Allocation.SPOT
+            )
         return []
 
     for region_id in instances:
@@ -2421,7 +2572,7 @@ def inventory_server_prices_spot(vendor):
     vendor.log(
         f"Sampled {len(items)} spot prices, kept {len(kept)} previous ones not "
         f"sampled now, and dropped {not_offered} not sold on-demand in an active "
-        f"region and {no_spot_now} sampled without a spot price."
+        f"region and zone, and {no_spot_now} sampled without a spot price."
     )
     if previous and not items and not kept:
         # all the previous ones were dropped, but with no records to return,
@@ -2438,11 +2589,18 @@ def inventory_storages(vendor):
     Data sources:
 
     - <https://www.alibabacloud.com/help/en/ecs/user-guide/essds>
+    - <https://www.alibabacloud.com/help/en/ecs/user-guide/essd-autopl-disks>
     - <https://www.alibabacloud.com/help/en/ecs/developer-reference/api-ecs-2014-05-26-createdisk>
     - <https://www.alibabacloud.com/help/en/ecs/user-guide/block-storage-performance>
 
     Capacity ranges are specified in GiB in the Alibaba Cloud documentation and are
     converted to GB here. Throughput values are in MB/s as per the documentation.
+
+    Storage IDs are the `DiskCategory` values of the ECS API, except for ESSDs:
+    the API has a single `cloud_essd` category with a separate `PerformanceLevel`
+    (`PL0` to `PL3`), which are listed here as four storages, so e.g.
+    `cloud_essd-pl1` means `DiskCategory=cloud_essd` and `PerformanceLevel=PL1`
+    when creating a disk.
     """
     disk_info = [
         # NOTE there's only a single `cloud_essd` ID at Alibaba Cloud,
@@ -2454,7 +2612,7 @@ def inventory_storages(vendor):
             "max_size": 65536,
             "max_iops": 10000,
             "max_tp": 180,
-            "info": "Enterprise SSD with performance level 0.",
+            "info": "Enterprise SSD with performance level 0 (API: DiskCategory cloud_essd, PerformanceLevel PL0).",
         },
         {
             "name": "cloud_essd-pl1",
@@ -2462,7 +2620,7 @@ def inventory_storages(vendor):
             "max_size": 65536,
             "max_iops": 50000,
             "max_tp": 350,
-            "info": "Enterprise SSD with performance level 1.",
+            "info": "Enterprise SSD with performance level 1 (API: DiskCategory cloud_essd, PerformanceLevel PL1).",
         },
         {
             "name": "cloud_essd-pl2",
@@ -2470,7 +2628,7 @@ def inventory_storages(vendor):
             "max_size": 65536,
             "max_iops": 100000,
             "max_tp": 750,
-            "info": "Enterprise SSD with performance level 2.",
+            "info": "Enterprise SSD with performance level 2 (API: DiskCategory cloud_essd, PerformanceLevel PL2).",
         },
         {
             "name": "cloud_essd-pl3",
@@ -2478,7 +2636,36 @@ def inventory_storages(vendor):
             "max_size": 65536,
             "max_iops": 1000000,
             "max_tp": 4000,
-            "info": "Enterprise SSD with performance level 3.",
+            "info": "Enterprise SSD with performance level 3 (API: DiskCategory cloud_essd, PerformanceLevel PL3).",
+        },
+        # ESSD AutoPL: capacity 1 to 65,536 GiB, baseline "same baseline performance
+        # as a PL1 ESSD" (max 50,000 IOPS, 350 MB/s); provisioned performance and
+        # bursts (up to 1,000,000 IOPS, 4,096 MB/s) are billed extra, not modelled
+        # https://www.alibabacloud.com/help/en/ecs/user-guide/essd-autopl-disks
+        {
+            "name": "cloud_auto",
+            "min_size": 1,
+            "max_size": 65536,
+            "max_iops": 50000,
+            "max_tp": 350,
+            "info": (
+                "ESSD AutoPL disk, baseline performance of a PL1 ESSD; provisioned "
+                "performance and bursts (up to 1,000,000 IOPS and 4,096 MB/s) are "
+                "billed extra and not included in the price."
+            ),
+        },
+        # ESSD Entry: 10 to 32,768 GiB, 6,000 IOPS, 150 MB/s; "can be attached only
+        # to universal instance families (U instances) and the e, economy instance
+        # family"
+        # https://www.alibabacloud.com/help/en/ecs/user-guide/block-storage-performance
+        # https://www.alibabacloud.com/help/en/ecs/user-guide/elastic-block-storage-devices
+        {
+            "name": "cloud_essd_entry",
+            "min_size": 10,
+            "max_size": 32768,
+            "max_iops": 6000,
+            "max_tp": 150,
+            "info": "ESSD Entry disk, for the universal (u) and economy (e) families.",
         },
         {
             "name": "cloud_ssd",
@@ -2526,8 +2713,23 @@ def inventory_storages(vendor):
     return items
 
 
+# Disk categories without a `QuerySkuPriceList` price (only cloud, cloud_efficiency,
+# cloud_essd and cloud_ssd are listed there), priced with `DescribePrice` instead,
+# one disk of this size (GiB) per region. The price is linear in size (checked on
+# 40, 200 and 1000 GB, 2026-11-25), and the same call gives the QuerySkuPriceList
+# prices for cloud_essd PL1 and cloud_ssd.
+_DESCRIBE_PRICE_DISK_CATEGORIES = ["cloud_auto", "cloud_essd_entry"]
+_DESCRIBE_PRICE_DISK_SIZE = 100
+# DescribePrice error codes of disks not sold in a region (seen 2026-11-25)
+_NOT_SOLD_PRICE_ERRORS = {"PriceNotFound", "RegionUnauthorized", "RegionDiscontinued"}
+
+
 def inventory_storage_prices(vendor):
-    """Fetch server prices using the `QuerySkuPriceListRequest` API endpoint."""
+    """Fetch storage prices using the `QuerySkuPriceList` API endpoint.
+
+    Disk categories missing there are priced with `DescribePrice`, see
+    `_DESCRIBE_PRICE_DISK_CATEGORIES`.
+    """
     skus = _get_storage_sku_prices(vendor)
 
     items = []
@@ -2553,6 +2755,9 @@ def inventory_storage_prices(vendor):
         price_type = sku["CskuPriceList"][0]["PriceType"]
         if price_type == "hourPrice":
             storage_price = storage_price * _HOURS_PER_MONTH
+        # per GiB despite the "USD/GB" unit (the docs list disk prices per GiB, as
+        # the sizes): per GB, as the sizes in inventory_storages
+        storage_price = storage_price / _GIB_TO_GB
         items.append(
             {
                 "vendor_id": vendor.vendor_id,
@@ -2565,6 +2770,83 @@ def inventory_storage_prices(vendor):
         )
     for unsupported_region in unsupported_regions:
         vendor.log(f"Found non-supported region: {unsupported_region}", level=WARN)
+
+    # DescribePrice for the categories QuerySkuPriceList does not list
+    ecs_clients: dict[str, EcsClient] = _ecs_clients(vendor)
+    pairs = [
+        (region_id, category)
+        for region_id in ecs_clients
+        for category in _DESCRIBE_PRICE_DISK_CATEGORIES
+    ]
+
+    # None (no price) is not cached by cachier, so it is retried on the next run
+    @cachier(hash_func=jsoned_hash, separate_files=True)
+    def fetch_price(region_id: str, category: str) -> Optional[dict]:
+        """Pay-as-you-go price of a disk category per GB and month in a region."""
+        request = DescribePriceRequest(
+            region_id=region_id,
+            resource_type="disk",
+            price_unit="Hour",
+            data_disk=[
+                DescribePriceRequestDataDisk(
+                    category=category, size=_DESCRIBE_PRICE_DISK_SIZE
+                )
+            ],
+        )
+        try:
+            response = _call_with_retries(
+                lambda: ecs_clients[region_id].describe_price_with_options(
+                    request, RuntimeOptions()
+                )
+            )
+        except TeaException as e:
+            if e.code in _NOT_SOLD_PRICE_ERRORS:
+                logger.debug(f"No {category} price in {region_id}: {e.code}")
+            else:
+                logger.warning(
+                    f"Failed to get the {category} price in {region_id}: {e}"
+                )
+            return None
+        price_info = response.body.price_info
+        price = price_info.price if price_info else None
+        if price is None or price.original_price is None:
+            logger.warning(
+                f"No price in the {category} DescribePrice answer of {region_id}"
+            )
+            return None
+        return {
+            # the size is in GiB: per GB, as the sizes in inventory_storages
+            "price": price.original_price
+            / _DESCRIBE_PRICE_DISK_SIZE
+            * _HOURS_PER_MONTH
+            / _GIB_TO_GB,
+            "currency": price.currency,
+        }
+
+    missing = []
+    with ThreadPoolExecutor(max_workers=8) as executor:
+        for (region_id, category), price in zip(
+            pairs, executor.map(lambda p: fetch_price(*p), pairs)
+        ):
+            if price is None:
+                missing.append(f"{category} in {region_id}")
+                continue
+            items.append(
+                {
+                    "vendor_id": vendor.vendor_id,
+                    "region_id": region_id,
+                    "storage_id": category,
+                    "unit": PriceUnit.GB_MONTH,
+                    "price": price["price"],
+                    "currency": price["currency"],
+                }
+            )
+    if missing:
+        vendor.log(
+            f"No storage price for {len(missing)} region and disk pairs "
+            f"(e.g. {', '.join(missing[:5])}).",
+            level=INFO,
+        )
     return items
 
 

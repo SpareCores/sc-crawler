@@ -196,6 +196,7 @@ def inventory_servers(vendor):
     #             "storage_read_throughput_max": None,  # MB/s
     #             "storage_write_throughput_max": None,  # MB/s
     #             "compatible_storage_ids": None,  # [] if none can be attached
+    #             "bootable_storage_ids": None,  # [] if none can boot
     #             "network_speed_baseline": None,  # Gbps
     #             "network_speed_max": None,  # Gbps
     #             "network_storage_speed_baseline": None,  # Gbps

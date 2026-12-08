@@ -1361,6 +1361,13 @@ def inventory_servers(vendor) -> list[dict]:
         network_speed_gbps = network_speed / 1000 if network_speed else None
         network_speed_max = technical.get("vrack", {}).get("level", None)
         network_speed_max_gbps = network_speed_max / 1000 if network_speed_max else None
+        # Block Storage volumes are currently not available for Metal instances
+        # https://docs.ovhcloud.com/en/guides/public-cloud/compute/create-and-configure-an-additional-disk-on-an-instance
+        compatible_storage_ids = (
+            []
+            if commercial.get("brickSubtype") == "metal"
+            else ["classic", "high-speed", "high-speed-gen2"]
+        )
 
         item = {
             "vendor_id": vendor.vendor_id,
@@ -1411,17 +1418,11 @@ def inventory_servers(vendor) -> list[dict]:
             "storages": storages,
             # sum over the bundled disks with a known value, None if none is known
             **disk_speed_totals(storages),
-            # Block Storage volumes are currently not available for Metal instances
-            # https://docs.ovhcloud.com/en/guides/public-cloud/compute/create-and-configure-an-additional-disk-on-an-instance
-            "compatible_storage_ids": (
-                []
-                if commercial.get("brickSubtype") == "metal"
-                else [
-                    "classic",
-                    "high-speed",
-                    "high-speed-gen2",
-                ]
-            ),
+            "compatible_storage_ids": compatible_storage_ids,
+            # any volume can be made bootable (from an image) and booted from:
+            # "Cinder makes a volume bootable when the --image parameter is passed."
+            # https://docs.ovhcloud.com/en/guides/public-cloud/compute/start-instance-on-attached-volume
+            "bootable_storage_ids": compatible_storage_ids,
             "network_speed_baseline": network_speed_gbps,
             "network_speed_max": network_speed_max_gbps,
             # TODO: have to implement manual mapping for network_storage_speed related fields
@@ -1646,7 +1647,7 @@ def inventory_storage_prices(vendor) -> list[dict]:
             if storage.storage_id not in _get_region_storage_ids(region.api_reference):
                 continue
             addon_name = f"volume.{storage.storage_id}.consumption"
-            if len(region.zones) > 1:
+            if sum(zone.status == Status.ACTIVE for zone in region.zones) > 1:
                 addon_name += ".3AZ"
             addon = addons[addon_name]
             price = addon["pricings"][0]["price"] / _MICROCENTS_PER_CURRENCY_UNIT
@@ -1769,7 +1770,7 @@ def _catalog_suffixes(region) -> tuple[str, ...]:
     """Return catalog addon suffixes to try for a database region."""
     if region.region_id in _APAC_DATABASE_REGIONS:
         return (".apac", ".APAC", "")
-    if len(region.zones) > 1:
+    if sum(zone.status == Status.ACTIVE for zone in region.zones) > 1:
         return (".3az", ".3AZ", "")
     return ("",)
 
@@ -1870,7 +1871,9 @@ def inventory_databases(vendor):
             offer_statuses.add(offer_status)
 
             region = regions.get(offer.get("region"))
-            multi_az = region is not None and len(region.zones) > 1
+            multi_az = region is not None and (
+                sum(zone.status == Status.ACTIVE for zone in region.zones) > 1
+            )
             nodes = offer.get("specifications", {}).get("nodes", {})
             min_nodes = nodes.get("minimum", 1)
             max_nodes = nodes.get("maximum", min_nodes)
@@ -2051,7 +2054,7 @@ def inventory_database_prices(vendor):
         database_id = f"{offer['engine']}-{plan}-{flavor_name}"
         if databases and database_id not in databases:
             continue
-        multi_az = len(region.zones) > 1
+        multi_az = sum(zone.status == Status.ACTIVE for zone in region.zones) > 1
         suffixes = _catalog_suffixes(region)
         plan_code = offer.get("planCode", "")
         catalog_key = (
