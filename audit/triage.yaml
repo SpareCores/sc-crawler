@@ -116,31 +116,13 @@ entries:
     date: 2026-11-02
   - vendor: aws
     type: SPEC_MISMATCH
-    field: memory_gib
-    match: "db\\.m8g\\.(12|16|24)xlarge"
-    verdict: confirmed
-    note: "RDS docs and our EC2 m8g servers say 192/256/384 GiB; ours (256/384/512) come from the RDS Price List 'memory' attribute, which is wrong for these classes (the pricing page feed has the same values). _aws.inventory_databases reads product['memory']; the linked EC2 server's memory would be right. Fixed on the resolve-vendor-audit-20261120 branch (memory of the EC2 instance type when there is one; also moves the retired db.m1.medium and db.r3.large to the EC2 API values). Remove when stale."
-    by: claude (cursor)
-    evidence: audit-runs/2026-11-04.tar.xz
-    date: 2026-11-04
-  - vendor: aws
-    type: SPEC_MISMATCH
-    field: storage_gb
-    page: "^rds-instance-classes$"
-    verdict: confirmed
-    note: "Ours = docs x 1.074 for all classes with instance storage. The RDS docs label the column GiB, _extract_rds_bundled_storage_size converts it to GB, but the EC2 docs give the same disks in GB (e.g. r6gd.large '1 x 118 GB') and our EC2 server stores 118 while db.r6gd.large stores 127. Checked on 2026-12-04: sc-inspector-data lsblk shows 118,000,000,000 bytes for the r6gd/m6gd/c6gd.large instance store, so the sizes are GB. Fixed on the resolve-vendor-audit-20261120 branch (no conversion). Remove when stale."
-    by: claude (claude-code)
-    evidence: audit-runs/2026-11-04.tar.xz
-    date: 2026-12-04
-  - vendor: aws
-    type: SPEC_MISMATCH
     field: network_gbps
     match: "i8ge\\.(48xlarge|metal-48xl)"
     ours: "300"
     theirs: "180"
     verdict: expected
     note: "Docs network table says 180 Gigabit; ours (300) is from describe-instance-types. Checked on 2026-12-03: the API still says 300 Gigabit (2 network cards), the docs 180 Gigabit. We keep the API value, as for every AWS server."
-    by: claude (claude-code)
+    by: NeonWest
     evidence: audit-runs/2026-11-04.tar.xz
     date: 2026-12-03
   - vendor: aws
@@ -245,7 +227,7 @@ entries:
     page: "^gpus$"
     verdict: expected
     note: "N1 attachable V100 (1/2/4/8 GPUs) is not in our data. Checked on 2026-12-04: attachable GPUs (V100, P4, T4, P100 on N1) have no machine type in the Compute API (acceleratorTypes only); we store machine types only, so no N1 + GPU combination is in our data (P4 and T4 are missing too)."
-    by: claude (claude-code)
+    by: NeonWest
     evidence: audit-runs/2026-11-04.tar.xz
     date: 2026-12-04
   - vendor: gcp
@@ -253,7 +235,7 @@ entries:
     match: "c4d-highcpu-384-metal"
     verdict: expected
     note: "Priced in us-central1 on the pricing pages, ours has prices in other regions only. Checked on 2026-12-04: the machine type is not offered in any us-central1 zone (only asia-southeast1, europe-west4, us-east4), where we have its prices. z4d-highmem-384-standardlssd-metal (no price at all) was a SKU family regex missing the -metal suffix, fixed on the resolve-vendor-audit-20261120 branch."
-    by: claude (claude-code)
+    by: NeonWest
     evidence: audit-runs/2026-11-04.tar.xz
     date: 2026-12-04
   - vendor: gcp
@@ -273,14 +255,6 @@ entries:
     evidence: audit-runs/2026-11-04.tar.xz
     date: 2026-11-04
   - vendor: gcp
-    type: FEATURE_MISMATCH
-    field: max_read_replicas
-    verdict: confirmed
-    note: "Ours are 0 for the shared-core tiers (db-f1-micro, db-g1-small; _PG_SHARED_TIERS in _gcp.py); the replication docs state up to 10 replicas without a shared-core exception. Checked on 2026-12-03: no page excludes shared-core, the replication page even mentions shared-core read replicas. Fixed on the resolve-vendor-audit-20261120 branch (10 for all tiers). Remove when stale."
-    by: claude (claude-code)
-    evidence: audit-runs/2026-11-04.tar.xz
-    date: 2026-12-03
-  - vendor: gcp
     type: NOT_AT_VENDOR
     match: "db-(n1-(standard|highmem)|memory-optimized-N)-\\d+"
     verdict: false_positive
@@ -288,14 +262,6 @@ entries:
     by: bridgend84
     evidence: audit-runs/2026-10-31.tar.xz
     date: 2026-11-02
-  - vendor: gcp
-    type: SERIES_SPLIT
-    match: "N1"
-    verdict: confirmed
-    note: "f1-micro and g1-small are N1 shared-core types (the docs list them under N1), but our series is the name prefix (f1, g1, n1). Small fix in the series rule of _gcp.py."
-    by: claude (claude-code)
-    evidence: audit-runs/2026-11-20.tar.xz
-    date: 2026-11-20
   - vendor: gcp
     type: MISSING_IN_DB
     page: "^cpu-platforms$"
@@ -382,7 +348,7 @@ entries:
     theirs: "7680"
     verdict: expected
     note: "Docs list 2 x 3840 GB local disks; ours is 0 (INACTIVE type). Checked on 2026-12-04: DescribeAvailableResource offers it in no region and DescribeInstanceTypes has no local storage for it (LocalStorageAmount empty), so INACTIVE with 0."
-    by: claude (claude-code)
+    by: NeonWest
     evidence: audit-runs/2026-11-04.tar.xz
     date: 2026-12-04
   - vendor: alicloud
@@ -390,7 +356,7 @@ entries:
     match: "ecs\\.(ebmre6-6t\\.52xlarge|gn6e-c12g1\\.6xlarge|re4e\\.40xlarge|re6\\.32xlarge)"
     verdict: expected
     note: "Documented but neither in our data nor in our local DescribeInstanceTypes dump (2026-05): retired or restricted sizes? Checked on 2026-12-04: none of them is in DescribeInstanceTypes (2003 types), so retired or restricted for our account."
-    by: claude (claude-code)
+    by: NeonWest
     evidence: audit-runs/2026-11-04.tar.xz
     date: 2026-12-04
   - vendor: alicloud
@@ -414,7 +380,7 @@ entries:
     match: "ecs\\.(c4|ce4|cm4|m2|t1|s6-c1m\\d|gn5i?-c\\d+g1)\\.\\w+|ecs\\.u0\\.c1m\\d\\.\\w+"
     verdict: expected
     note: "Legacy families (c4, ce4, cm4, m2, t1, s6, u0, gn5, gn5i) ACTIVE in the 2026-11-20 dump but on no instance family docs page (the extracted SKUs did not change since 2026-11-04). Same pattern as the reviewed old-family entry above: check DescribeAvailableResource (still orderable?) and the retired-instance-types page. Checked on 2026-12-04: 52 of the 61 types are orderable in DescribeAvailableResource (WithStock or WithoutStock) and ACTIVE in our data; the other 9 (gn5i, t1.xsmall, some u0) are offered nowhere and INACTIVE in our data. Only the docs pages leave them out."
-    by: claude (claude-code)
+    by: NeonWest
     evidence: audit-runs/2026-11-20.tar.xz
     date: 2026-12-04
   - vendor: alicloud
@@ -422,7 +388,7 @@ entries:
     match: "ecs\\.(ebmc8ae|ebmg8ae|ebmgn7ix|ebmgn8te?|ebmgn9t|gn8te|gn8t-\\dx|g7a-nps1)\\.\\w+|ecs\\.i5ge\\.48xlarge"
     verdict: expected
     note: "Newer, restricted or region-specific types missing from the docs pages (gn8t/gn8te/ebmgn8t*, ebm*8ae, ebmgn9t, g7a-nps1); ecs.i5ge.48xlarge is also missing from the i5ge table and from the block storage performance page (which stops at 24xlarge). Check DescribeAvailableResource. Checked on 2026-12-04: 15 of the 20 types are orderable in DescribeAvailableResource and ACTIVE in our data; the 5 g7a-nps1 types offered nowhere are INACTIVE in our data. Only the docs pages leave them out."
-    by: claude (claude-code)
+    by: NeonWest
     evidence: audit-runs/2026-11-20.tar.xz
     date: 2026-12-04
   - vendor: alicloud
@@ -484,7 +450,7 @@ entries:
     page: "^rds-pg-instance-types$"
     verdict: expected
     note: "Current types on the docs, missing from all three Alibaba pulls (2026-11-18, -20, -26). Check with the API whether ListClasses returns them (else the pull logs 'No specs for N orderable database instance types'), and whether DescribeAvailableClasses returns them for Postpaid with ESSD PL1 (_fetch_rds_offers probes cloud_essd only, assuming the instance types do not differ by disk type, and the middle engine versions in one zone only). Checked on 2026-12-04: ListClasses (BUY, PostgreSQL) returns none of them in any of the 32 regions, so the API does not sell them to us; not a filter of _fetch_rds_offers."
-    by: claude (claude-code)
+    by: NeonWest
     evidence: audit-runs/2026-11-26.tar.xz
     date: 2026-12-04
   - vendor: alicloud
@@ -549,15 +515,6 @@ entries:
     date: 2026-11-04
   - vendor: upcloud
     type: SPEC_MISMATCH
-    field: storage_gb
-    page: "^pricing$"
-    verdict: confirmed
-    note: "Server plans stored the raw API storage_size (GiB) as GB in server.storage_size and in the bundled Disk entry (_upcloud.inventory_servers), e.g. 25 instead of ~27 GB for a 25 GiB disk; the database plans convert with _GIB_TO_GB. Follow-up of PR #182 (review thread r4635269768), fixed on the resolve-vendor-audit-20261120 branch (sc-inspector-data lsblk: a 30 GiB plan disk is 32,212,254,720 bytes). After the fix reaches the data, the remaining ~7.4% vs the pricing page's 'GB' labels is the intentional GiB to GB conversion (like the postgresql-configurations entry above): re-triage it then, pinned to the remaining values."
-    by: claude (claude-code)
-    evidence: audit-runs/2026-11-20.tar.xz
-    date: 2026-12-04
-  - vendor: upcloud
-    type: SPEC_MISMATCH
     field: gpu_model
     match: "GPU-.*xL40S"
     page: "^pricing$"
@@ -573,7 +530,7 @@ entries:
     match: "GPU-.*x(L4|H100)"
     verdict: expected
     note: "GPU plans priced on the pricing page (browser save, USD 'Global Price') but without an ACTIVE price for us, e.g. all L4 plans and 1x H100 (INACTIVE in our data). Checked on 2026-12-04: /device/availability lists no L4 or H100 stock in any zone (fi-hel2, se-pit1); GPU plans are ACTIVE and priced only where in stock, by design."
-    by: claude (claude-code)
+    by: NeonWest
     evidence: audit-runs/2026-11-20.tar.xz
     date: 2026-12-04
   - vendor: upcloud
@@ -828,7 +785,7 @@ entries:
     match: "Standard_(M(896|1792)ixds_\\d+_v3|ND128isrG5_GB300_v6)"
     verdict: expected
     note: "Not in our subscription's Resource SKUs API (checked on 2026-12-07, also not as NotAvailableForSubscription). The Mdsv3 VHM sizes are 'Isolated to a specific hardware type and dedicated to a single customer' (learn.microsoft.com .../sizes/memory-optimized/mdsv3-vhm-series); M1792ixds_32_v3 and ND128isrG5_GB300_v6 have no Retail Prices API price yet."
-    by: claude (claude-code)
+    by: NeonWest
     evidence: audit-runs/2026-11-20.tar.xz
     date: 2026-12-07
   - vendor: azure
@@ -836,7 +793,7 @@ entries:
     match: "Standard_NV28adms_V710_v5"
     verdict: to_verify
     note: "INACTIVE in our data: documented and priced, and the other NVads V710 v5 sizes are ACTIVE with the same quota family (eastus limit 0), but our Resource SKUs API no longer returns it (checked on 2026-12-07; it was there in 2026-04 with 1 location). Unknown why; ask Azure support if needed."
-    by: claude (claude-code)
+    by: NeonWest
     evidence: audit-runs/2026-11-20.tar.xz
     date: 2026-12-07
   - vendor: azure
@@ -927,7 +884,7 @@ entries:
     theirs: "4"
     verdict: expected
     note: "Docs row 'B2afs_v2 | 2 | 4 GiB'; ours is 2 GiB and INACTIVE. Checked on 2026-12-04: no longer offered in any region by the flexible server capabilities API, so INACTIVE with the last API value."
-    by: claude (claude-code)
+    by: NeonWest
     evidence: audit-runs/2026-11-20.tar.xz
     date: 2026-12-04
   - vendor: azure
@@ -939,7 +896,7 @@ entries:
     theirs: "listed"
     verdict: expected
     note: "Docs row 'B2afs_v2 | 2 | 4 GiB'; ours is 2 GiB and INACTIVE. Checked on 2026-12-04: no longer offered in any region by the flexible server capabilities API, so INACTIVE with the last API value."
-    by: claude (claude-code)
+    by: NeonWest
     evidence: audit-runs/2026-11-20.tar.xz
     date: 2026-12-04
   - vendor: azure
@@ -948,7 +905,7 @@ entries:
     page: "^postgresql-compute$"
     verdict: expected
     note: "Isolated sizes in our PostgreSQL data but not on the compute page. Checked on 2026-12-04: still offered by the flexible server capabilities API in 34-35 regions; the docs page lists no isolated sizes."
-    by: claude (claude-code)
+    by: NeonWest
     evidence: audit-runs/2026-11-20.tar.xz
     date: 2026-12-04
   - vendor: azure

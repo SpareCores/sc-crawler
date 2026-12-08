@@ -548,6 +548,55 @@ def test_gcp_inventory_server_prices_z4d(
     assert prices[0]["allocation"] == Allocation.ONDEMAND
 
 
+def test_gcp_inventory_server_prices_spot_skips_bare_metal():
+    # the z4d standardlssd SKUs, also as Spot SKUs
+    spot_skus = [
+        _sku(
+            f"Spot Preemptible Z4D-HIGHMEM-STANDARDLSSD Instance {resource} running in Iowa",
+            resource_group=resource_group,
+            regions=["us-central1"],
+            units=0,
+            nanos=nanos,
+            usage_type="Preemptible",
+        )
+        for resource, resource_group, nanos in (
+            ("Core", "CPU", 13_000_000),
+            ("Ram", "RAM", 1_400_000),
+            ("Local SSD", "LocalSSD", 98_000_000),
+        )
+    ]
+    servers = [
+        SimpleNamespace(
+            name=name,
+            server_id=name,
+            vcpus=384,
+            memory_amount=3072 * 1024,
+            accelerator_count=0,
+            accelerator_model=None,
+        )
+        for name in (
+            "z4d-highmem-384-standardlssd",
+            "z4d-highmem-384-standardlssd-metal",
+        )
+    ]
+    vendor = _gcp_vendor(servers=servers)
+    with (
+        patch("sc_crawler.vendors._gcp._skus", return_value=_z4d_skus() + spot_skus),
+        patch("sc_crawler.vendors._gcp._server_in_zone", return_value=True),
+        _gcp_accelerators({}),
+        _gcp_bundled_local_ssd({server.name: 84_000 for server in servers}),
+    ):
+        ondemand = inventory_server_prices(vendor)
+        spot = inventory_server_prices_spot(vendor)
+
+    # Spot VMs don't support bare metal instances, on-demand prices stay
+    assert sorted(price["server_id"] for price in ondemand) == [
+        "z4d-highmem-384-standardlssd",
+        "z4d-highmem-384-standardlssd-metal",
+    ]
+    assert [price["server_id"] for price in spot] == ["z4d-highmem-384-standardlssd"]
+
+
 def test_gcp_skus_dict_indexes_tpu_chip_skus():
     skus = [
         _sku(

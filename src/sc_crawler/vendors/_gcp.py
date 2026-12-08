@@ -1481,6 +1481,10 @@ def _inventory_server_prices(vendor: Vendor, allocation: Allocation) -> List[dic
     items = []
 
     for server in vendor.servers:
+        # Spot VMs don't support bare metal instances:
+        # https://docs.cloud.google.com/compute/docs/instances/spot#limitations
+        if allocation == Allocation.SPOT and server.name.endswith("-metal"):
+            continue
         family = _server_family(server.name)
 
         # shapes with a GPU slice have a single machine-level SKU instead of
