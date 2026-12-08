@@ -1518,7 +1518,7 @@ for workload_name, workload in WORKLOADS.items():
                 "Component weights: "
                 + ", ".join(
                     [
-                        f"{int(benchmark.weight * 100)}% {benchmark.label}"
+                        f"{benchmark.weight * 100:g}% {benchmark.label}"
                         for benchmark in workload.benchmarks
                     ]
                 )

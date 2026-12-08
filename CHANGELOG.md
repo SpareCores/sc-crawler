@@ -13,6 +13,12 @@ New features:
 
 Fixes:
 
+- The `cicd` workload profile (now version 2.1) uses multi-core Brotli
+  compression, as its component label and rationale say. Before, it used the
+  single-core results
+- The descriptions of the workload profile benchmarks show fractional
+  component weights, e.g. 2.5% for the SIMD and floating point components of
+  the `llm` workload profile (was 2%)
 - `azure`: on-demand and spot `server_price` rows are active only in the
   regions where the Resource SKUs API offers the VM size. The Retail Prices
   API also has meters in regions where the size cannot be deployed (e.g.
