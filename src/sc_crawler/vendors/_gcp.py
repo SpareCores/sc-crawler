@@ -324,17 +324,12 @@ def _local_ssd_speed(server_name: str, partition_count: int, vcpus: int) -> tupl
 # "Hyperdisk Extreme, Hyperdisk ML and Hyperdisk Throughput volumes can't be used as
 # boot disks." https://docs.cloud.google.com/compute/docs/disks/hyperdisks
 _NOT_BOOTABLE_STORAGES = {"hyperdisk-extreme", "hyperdisk-ml", "hyperdisk-throughput"}
-# On these older series Hyperdisk Balanced (HA) volumes "are intended for long-term
-# disks that will survive beyond the duration of the instance", and a boot disk should
-# be Persistent Disk instead, so only the Persistent Disk types are bootable there:
-# https://docs.cloud.google.com/compute/docs/disks/hd-types/hyperdisk-balanced#gen2-hdb
-_PD_BOOT_SERIES = {"c2d", "e2", "n1", "n2", "n2d"}
-_HYPERDISK_BALANCED = {"hyperdisk-balanced", "hyperdisk-balanced-high-availability"}
 
 # Machine series that support each Hyperdisk type
 # https://docs.cloud.google.com/compute/docs/disks/hyperdisks#machine-type-support
-# On c2d, e2, n1, n2 and n2d, Hyperdisk Balanced and Balanced HA need the
-# user to contact their Google account team first (not self-service).
+# c2d, e2, n1, n2 and n2d are left out of Hyperdisk Balanced and Balanced HA: they
+# need Google's account team to allow-list the project, and the API rejects them
+# otherwise ("hyperdisk-balanced disk type cannot be used by e2-micro machine type.").
 # https://docs.cloud.google.com/compute/docs/disks/hyperdisks#restrictions-for-machine-series-support
 _STORAGE_SERIES = {
     "hyperdisk-balanced": {
@@ -343,7 +338,6 @@ _STORAGE_SERIES = {
         "a4",
         "a4x",
         "a4x-max",
-        "c2d",
         "c3",
         "c3d",
         "c4",
@@ -351,7 +345,6 @@ _STORAGE_SERIES = {
         "c4d",
         "c4n",
         "ct6e",
-        "e2",
         "g4",
         "h3",
         "h4d",
@@ -360,9 +353,6 @@ _STORAGE_SERIES = {
         "m3",
         "m4",
         "m4n",
-        "n1",
-        "n2",
-        "n2d",
         "n4",
         "n4a",
         "n4d",
@@ -376,20 +366,15 @@ _STORAGE_SERIES = {
     "hyperdisk-balanced-high-availability": {
         "a3-h100",
         "a3-h200",
-        "c2d",
         "c3",
         "c3d",
         "c4",
         "c4a",
         "c4d",
         "c4n",
-        "e2",
         "g4",
         "m3",
         "m4n",
-        "n1",
-        "n2",
-        "n2d",
         "n4",
         "n4a",
         "n4d",
@@ -436,6 +421,7 @@ _STORAGE_SERIES = {
         "g4",
         "h3",
         "m3",
+        "m4",
         "m4n",
         "n2",
         "n2d",
@@ -2156,12 +2142,9 @@ def inventory_servers(vendor):
             else:
                 vendor.log(f"Storage '{name}' not found for {server['name']}", WARNING)
         server["compatible_storage_ids"] = ids
-        not_bootable = _NOT_BOOTABLE_STORAGES
-        if _support_key(server) in _PD_BOOT_SERIES:
-            not_bootable = not_bootable | _HYPERDISK_BALANCED
         server["bootable_storage_ids"] = [
             storages[name]
-            for name in bootable_storage_ids(names, not_bootable)
+            for name in bootable_storage_ids(names, _NOT_BOOTABLE_STORAGES)
             if name in storages
         ]
     return servers

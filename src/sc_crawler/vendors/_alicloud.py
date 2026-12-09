@@ -1003,7 +1003,7 @@ _DISK_CATEGORY_TO_STORAGE_IDS = {
 }
 
 # Data disk categories from the docs, for instance types the API cannot answer for
-# (sold out in every zone, see _get_instance_type_disk_categories). Keyed by
+# (no API answer, see _get_instance_type_disk_categories). Keyed by
 # instance type or series (the type wins). Docs wording: "standard SSD" / "SSD
 # cloud disk" = cloud_ssd, "ultra disk" = cloud_efficiency, "basic disk" = cloud,
 # "ESSD AutoPL" = cloud_auto; Regional ESSD and elastic ephemeral disks are not
@@ -1014,9 +1014,6 @@ _DOCS_DISK_CATEGORIES = {
     "ecs.d1": ["cloud_efficiency", "cloud_ssd"],
     # "Supported cloud disk types: SSD cloud disks and Ultra Disks." (same page)
     "ecs.gn5": ["cloud_efficiency", "cloud_ssd"],
-    # Series I, ecs.s2.small is only in the non-I/O optimized table: "Non-I/O
-    # optimized instance types support only basic disk." (same page)
-    "ecs.s2.small": ["cloud"],
     # "Supported cloud disk types: elastic ephemeral disk, ESSD, ESSD AutoPL disks,
     # and Regional ESSD."
     # https://www.alibabacloud.com/help/en/ecs/user-guide/gpu-accelerated-compute-optimized-and-vgpu-accelerated-instance-families-1
@@ -1026,10 +1023,6 @@ _DOCS_DISK_CATEGORIES = {
     # https://www.alibabacloud.com/help/en/ecs/user-guide/overview-of-instance-families
     "ecs.r6a": ["cloud_auto", "cloud_efficiency", "cloud_essd", "cloud_ssd"],
 }
-
-
-# the per instance type DataDisk call only answers for these
-_IN_STOCK = {"WithStock", "ClosedWithStock"}
 
 
 def _supported_resources(zones: list[dict], resource_type: str) -> list[dict]:
@@ -1052,33 +1045,30 @@ def _supported_resources(zones: list[dict], resource_type: str) -> list[dict]:
 
 def _get_instance_type_disk_categories(
     vendor: Vendor,
-    region_availability_info: dict[str, list[dict]],
+    instance_type_ids: list[str],
     destination: str = "DataDisk",
 ) -> dict[str, list[str]]:
     """Fetch the data (or system) disk categories of each instance type across all regions.
 
     Uses the `DescribeAvailableResource` API endpoint with
     `DestinationResource=DataDisk` (or `SystemDisk` for the boot disk) and the
-    instance type, one call per region where the instance type is in stock
-    (`_IN_STOCK`), and returns the union over zones and regions.
+    instance type, one call per region and instance type, and returns the union
+    over zones and regions.
 
     `DescribeZones` is not used: it lists the data disk categories of a zone,
     the same list for every instance type in it (checked 2026-11-27: e.g. ESSD for
     n4, ESSD Entry for t6, both wrong per the per type calls and the docs). The per
-    type call only answers where the instance type is in stock, so types sold out
-    everywhere are left out (unknown), as are types whose calls all failed.
+    type call also answers where the instance type is out of stock or not listed
+    by the `InstanceType` availability (checked 2026-12-09), so every instance
+    type is asked in every region. Types with no answer anywhere (e.g. retired
+    ones) are left out (unknown), as are types whose calls all failed.
     """
     ecs_clients: dict[str, EcsClient] = _ecs_clients(vendor)
-    # regions where the instance type is in stock in any zone
-    pairs = sorted(
-        {
-            (region_id, supported["Value"])
-            for region_id, zones in region_availability_info.items()
-            if region_id in ecs_clients
-            for supported in _supported_resources(zones, "InstanceType")
-            if supported.get("StatusCategory") in _IN_STOCK
-        }
-    )
+    pairs = [
+        (region_id, type_id)
+        for region_id in ecs_clients
+        for type_id in instance_type_ids
+    ]
 
     # None (failed call) is not cached by cachier, so it is retried on the next run
     @cachier(hash_func=jsoned_hash, separate_files=True)
@@ -2014,11 +2004,10 @@ def inventory_servers(vendor):
     region_availability_info: dict[str, list[dict]] = _get_region_availability_info(
         vendor
     )
-    disk_categories = _get_instance_type_disk_categories(
-        vendor, region_availability_info
-    )
+    instance_type_ids = [t["InstanceTypeId"] for t in instance_types]
+    disk_categories = _get_instance_type_disk_categories(vendor, instance_type_ids)
     system_disk_categories = _get_instance_type_disk_categories(
-        vendor, region_availability_info, "SystemDisk"
+        vendor, instance_type_ids, "SystemDisk"
     )
     no_storage_ids: list[str] = []
 
