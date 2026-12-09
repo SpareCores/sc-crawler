@@ -176,6 +176,27 @@ def test_memory_requirements():
         assert block_reasons(at, task)[task] == []
 
 
+def test_subtask_specific_rule_blocks_only_that_subtask():
+    tasks = ["vllm", "vllm__llama_70b", "vllm__smol_135m"]
+    no_gpu = _server(accelerator_count=0, accelerator_type=None)
+    assert block_reasons(no_gpu, tasks) == {
+        "vllm": [],
+        "vllm__llama_70b": ["No GPUs available."],
+        "vllm__smol_135m": [],
+    }
+    assert block_reasons(_server(), tasks) == {task: [] for task in tasks}
+
+
+def test_subtask_blocked_by_parent_and_own_rules():
+    server = _server(accelerator_count=0, memory_amount=1024)
+    assert block_reasons(server, "vllm__llama_70b") == {
+        "vllm__llama_70b": [
+            "No GPUs available.",
+            "Insufficient memory (8.0 GB minimum).",
+        ]
+    }
+
+
 def test_subtasks_follow_the_rules_of_their_parent_task():
     small = _server(memory_amount=512, vcpus=1)
     big = _server(memory_amount=16 * 1024, vcpus=2)
