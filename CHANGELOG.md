@@ -69,16 +69,17 @@ Fixes:
   plans, e.g. 27 GB for the 25 GiB disk of `1xCPU-1GB` (was 25) (#216)
 - `upcloud`: `bootable_storage_ids` of plans with included storage also lists
   the slower tiers (`standard` and `hdd` on `maxiops` plans, `hdd` on
-  `standard` plans), which the API accepts for the OS disk
-- `alicloud`: `bootable_storage_ids` and `compatible_storage_ids` are looked up
-  for every instance type in every region, not only where the type is in stock,
-  so types sold out or not listed by the availability API get their disk
-  categories. `ecs.s2.small` gets its categories from the API instead of the
-  docs-based `cloud`
+  `standard` plans), which the API accepts for the OS disk (#222)
+- `alicloud`: the disk categories behind `bootable_storage_ids` and
+  `compatible_storage_ids` are asked for the instance types listed in a region
+  in any stock status (was: in stock only), and for the types without an answer
+  in all other regions too, so sold out and unlisted types get them.
+  `ecs.s2.small` gets its system disk categories from the API, and its data disk
+  ones depend on the DataDisk answer, instead of the docs-based `cloud` (#222)
 - `gcp`: `compatible_storage_ids` of the `c2d`, `e2`, `n1`, `n2` and `n2d`
   series no longer lists Hyperdisk Balanced and Balanced HA, which the API
   rejects without Google's account team allow-listing the project. `m4` also
-  lists Hyperdisk Throughput
+  lists Hyperdisk Throughput (#222)
 
 ## v0.13.1 (December 4, 2026)
 

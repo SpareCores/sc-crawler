@@ -145,6 +145,7 @@ def test_upcloud_inventory_servers_without_plan_disk():
     [
         # Starter plans include a Standard OS disk, MaxIOPS is refused
         ("STARTER-1xCPU-1GB", "starter", 10, "standard", ["standard", "hdd"]),
+        ("STARTER-1xCPU-1GB", "starter", 10, "hdd", ["hdd"]),
         # unknown tier: unknown boot disks, not a storage id we do not have
         ("PREMIUM-1xCPU-1GB", "premium", 25, "maxiops_v2", None),
         # plans without included storage boot from any tier
