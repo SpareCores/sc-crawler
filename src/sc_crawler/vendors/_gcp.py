@@ -577,10 +577,6 @@ def _support_key(server: dict) -> str:
         return "a3-h200" if gpu == "H200" else "a3-h100"
     if series == "a4x":
         return "a4x-max" if gpu == "GB300" else "a4x"
-    # f1-micro and g1-small are the shared-core machine types of the N1 series
-    # https://docs.cloud.google.com/compute/docs/machine-resource#shared-core-types
-    if series in ("f1", "g1"):
-        return "n1"
     if _is_n1_memory_optimized(server["name"]):
         return "m1"
     # tpu7 and ct4p come from the Compute Engine API, but no doc lists their disks:
@@ -1040,7 +1036,10 @@ _SERVER_NAME_SKU_FAMILIES = (
     (recompile(r"^a3-ultragpu-"), "a3ultra"),
     (recompile(r"^m4-ultramem-224$"), "m4ultramem224"),
     (recompile(r"^m4n-ultramem-224$"), "m4nultramem224"),
-    (recompile(r"^z4d-highmem-\d+-standardlssd$"), "z4d-highmem-standardlssd"),
+    (
+        recompile(r"^z4d-highmem-\d+-standardlssd(?:-metal)?$"),
+        "z4d-highmem-standardlssd",
+    ),
     (recompile(r"^z4d-highmem-\d+-highlssd$"), "z4d-highmem-highlssd"),
 )
 
@@ -1266,6 +1265,7 @@ _SERIES_FAMILY = {
         "c3 c3d c4 c4a c4d e2 n1 n2 n2d n4 n4a n4d t2a t2d "
         # f1-micro and g1-small are the shared-core machine types of the N1 series
         # https://docs.cloud.google.com/compute/docs/machine-resource#shared-core-types
+        # (name prefixes, not series: _search_servers maps them to n1)
         "f1 g1"
     ),
     "Compute Optimized": "c2 c2d h3 h4d",
@@ -1308,6 +1308,7 @@ def _machine_family(server_name: str) -> Optional[str]:
 def _search_servers(zone_name: str) -> List[dict]:
     zone_servers = []
     for server in _servers(zone_name):
+        name_prefix = server.name.split("-")[0]
         zone_servers.append(
             {
                 "server_id": str(server.id),
@@ -1318,7 +1319,9 @@ def _search_servers(zone_name: str) -> List[dict]:
                 "display_name": server.name,
                 "description": server.description,
                 "family": _machine_family(server.name),
-                "series": server.name.split("-")[0],
+                # f1-micro and g1-small are the shared-core machine types of the N1 series
+                # https://docs.cloud.google.com/compute/docs/machine-resource#shared-core-types
+                "series": {"f1": "n1", "g1": "n1"}.get(name_prefix, name_prefix),
                 "vcpus": server.guest_cpus,
                 # bare metal machine types end with -metal, VMs run on a KVM-based hypervisor:
                 # https://docs.cloud.google.com/compute/docs/instances/bare-metal-instances
@@ -1478,6 +1481,10 @@ def _inventory_server_prices(vendor: Vendor, allocation: Allocation) -> List[dic
     items = []
 
     for server in vendor.servers:
+        # Spot VMs don't support bare metal instances:
+        # https://docs.cloud.google.com/compute/docs/instances/spot#limitations
+        if allocation == Allocation.SPOT and server.name.endswith("-metal"):
+            continue
         family = _server_family(server.name)
 
         # shapes with a GPU slice have a single machine-level SKU instead of
@@ -2970,10 +2977,9 @@ def inventory_databases(vendor):
                 "continuous_backups": (35 if is_enterprise_plus else 7),
                 "custom_config": meta["custom_config"],
                 "custom_extensions": meta["custom_extensions"],
-                # https://cloud.google.com/sql/docs/postgres/replication
-                # Shared-core tiers do not support read replicas.
-                # Up to 10 replicas per primary (cascading also allowed).
-                "max_read_replicas": (0 if tier_name in _PG_SHARED_TIERS else 10),
+                # https://docs.cloud.google.com/sql/docs/postgres/replication
+                # Up to 10 replicas per primary (cascading also allowed), also on shared-core tiers.
+                "max_read_replicas": 10,
                 # https://cloud.google.com/sql/docs/postgres/managed-connection-pooling
                 "connection_pool": True,
                 # https://cloud.google.com/sql/docs/postgres/monitor-instance

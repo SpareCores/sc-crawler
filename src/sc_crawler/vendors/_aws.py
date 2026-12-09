@@ -3418,8 +3418,9 @@ def _extract_rds_bundled_storage_size(storage: str | None) -> int | None:
     )
     if not match:
         return None
-    # Pricing attribute sizes are GiB
-    return round(int(match.group(1)) * int(match.group(2)) * _GIB_TO_GB)
+    # Pricing attribute sizes are GB like the EC2 instance store sizes (e.g. 118 GB
+    # on r6gd.large, measured as 118,000,000,000 bytes), even if the RDS docs say GiB
+    return int(match.group(1)) * int(match.group(2))
 
 
 @cachier(separate_files=True)
@@ -3578,19 +3579,34 @@ def inventory_databases(vendor):
                 if any(opt.get("ReadReplicaCapable") for opt in db_instance_options)
                 else 0
             )
-            server_id = next(
+            server = next(
                 (
-                    server.server_id
+                    server
                     for server in vendor.servers
                     if server.api_reference == database_id.removeprefix("db.")
                 ),
                 None,
             )
+            server_id = server.server_id if server is not None else None
             family = product["instanceFamily"]
             vcpus = product["vcpu"]
-            memory_amount_gib = float(product["memory"].removesuffix(" GiB"))
-            memory_amount_mib = int(memory_amount_gib * 1024)
+            # the RDS Price List memory and storage are wrong for some classes (e.g.
+            # 256 GiB memory on db.m8g.12xlarge, 192 GiB in the RDS docs, or 118 GB
+            # storage on db.m8gd.24xlarge, 3 x 1900 GB in the RDS docs), so use the
+            # values of the EC2 instance type when there is one (needs the servers in
+            # vendor.servers, e.g. from the same pull or the database, else the Price
+            # List values are kept). RDS docs:
+            # https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Concepts.DBInstanceClass.Summary.html
+            memory_amount_mib = (
+                server.memory_amount
+                if server is not None
+                else int(float(product["memory"].removesuffix(" GiB")) * 1024)
+            )
+            memory_amount_gib = round(memory_amount_mib / 1024, 2)
             storage_size = _extract_rds_bundled_storage_size(product.get("storage"))
+            # only for classes with bundled storage, as RDS doesn't use the instance store otherwise
+            if storage_size and server is not None and server.storage_size:
+                storage_size = server.storage_size
             description = (
                 f"{family} ({vcpus} vCPU, {memory_amount_gib} GiB RAM, {storage_size} GB NVMe SSD)"
                 if storage_size
