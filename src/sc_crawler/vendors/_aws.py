@@ -3590,10 +3590,13 @@ def inventory_databases(vendor):
             server_id = server.server_id if server is not None else None
             family = product["instanceFamily"]
             vcpus = product["vcpu"]
-            # the RDS Price List memory is wrong for some classes (e.g. 256 GiB on
-            # db.m8g.12xlarge, 192 GiB in the RDS docs), so use the memory of the
-            # EC2 instance type when there is one (needs the servers in vendor.servers,
-            # e.g. from the same pull or the database, else the Price List value is kept)
+            # the RDS Price List memory and storage are wrong for some classes (e.g.
+            # 256 GiB memory on db.m8g.12xlarge, 192 GiB in the RDS docs, or 118 GB
+            # storage on db.m8gd.24xlarge, 3 x 1900 GB in the RDS docs), so use the
+            # values of the EC2 instance type when there is one (needs the servers in
+            # vendor.servers, e.g. from the same pull or the database, else the Price
+            # List values are kept). RDS docs:
+            # https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Concepts.DBInstanceClass.Summary.html
             memory_amount_mib = (
                 server.memory_amount
                 if server is not None
@@ -3601,6 +3604,9 @@ def inventory_databases(vendor):
             )
             memory_amount_gib = round(memory_amount_mib / 1024, 2)
             storage_size = _extract_rds_bundled_storage_size(product.get("storage"))
+            # only for classes with bundled storage, as RDS doesn't use the instance store otherwise
+            if storage_size and server is not None and server.storage_size:
+                storage_size = server.storage_size
             description = (
                 f"{family} ({vcpus} vCPU, {memory_amount_gib} GiB RAM, {storage_size} GB NVMe SSD)"
                 if storage_size

@@ -52,13 +52,18 @@ Fixes:
   `c4-highmem-288-metal`) are no longer active (existing rows are marked
   `INACTIVE`), as Spot VMs don't support bare metal instances; their on-demand
   prices stay (#216)
-- `aws`: the bundled NVMe storage size of the RDS instance classes is in GB as
-  in the EC2 instance store specs, e.g. 118 GB on `db.r6gd.large` (was
-  converted from GiB, 7.4% too large, e.g. 127) (#216)
+- `aws`: the bundled NVMe storage size of the RDS instance classes
+  (`Database.storage_size` column and the `description`) is the instance store
+  size of their EC2 instance type in GB when that server is known (in the same
+  pull or the database), e.g. 118 GB on `db.r6gd.large` (was converted from
+  GiB, 7.4% too large, e.g. 127), and 5700 GB on `db.m8gd.24xlarge`, where the
+  RDS Price List says 118 GB; otherwise the Price List value is used, in GB
+  (#216)
 - `aws`: the memory of the RDS instance classes is the memory of their EC2
   instance type when that server is known (in the same pull or the database),
-  as the RDS Price List is wrong for some classes, e.g. 192 GiB on
-  `db.m8g.12xlarge` (was 256 GiB); otherwise the Price List value is kept (#216)
+  as the RDS Price List has been wrong for some classes (e.g. 256 GiB instead
+  of 192 GiB on `db.m8g.12xlarge`); otherwise the Price List value is kept
+  (#216)
 - `upcloud`: the plan disk size of the servers (`Server.storage_size` column
   and the `storages` entry) is converted from GiB to GB, like the database
   plans, e.g. 27 GB for the 25 GiB disk of `1xCPU-1GB` (was 25) (#216)
