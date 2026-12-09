@@ -185,6 +185,8 @@ def test_subtask_specific_rule_blocks_only_that_subtask():
         "vllm__smol_135m": [],
     }
     assert block_reasons(_server(), tasks) == {task: [] for task in tasks}
+    npu = _server(accelerator_count=1, accelerator_type=AcceleratorType.TPU)
+    assert block_reasons(npu, tasks)["vllm__llama_70b"] == ["No GPUs available."]
 
 
 def test_subtask_blocked_by_parent_and_own_rules():

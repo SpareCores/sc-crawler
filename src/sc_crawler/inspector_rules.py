@@ -122,7 +122,7 @@ def block_reasons(
         - `bw_mem` and `membench`: a few servers with identified performance issues while running this task.
         - `nvidia_smi` and `nvbandwidth`: servers without GPUs.
         - Not enough memory: `membench` needs 0.9 GB; `compression_text`, `ffmpeg` and `llm` 1 GB; `pgbench_postgres_ro_durable` 2 GB; `geekbench` 2.1 GB; `vllm` 8 GB.
-        - `vllm__llama_70b`: servers without GPUs (the bitsandbytes-quantized model
+        - `vllm__llama_70b`: servers without GPUs, including those with only other accelerators (the bitsandbytes-quantized model
           is GPU-only, see `model_requires_gpu` in sc-images `vllm-common/benchmark.py`).
         - `vllm`: fewer than 2 vCPUs (server and GuideLLM contend for the single core; no successful measurements observed).
         - `geekbench` and `passmark`: more than 32 vCPUs, as they don't scale beyond that.
@@ -191,9 +191,11 @@ def block_reasons(
             ):
                 results[task].append("No GPUs available.")
 
-        # only the count is checked, as older PyPI releases might not have all the
-        # AcceleratorType values
-        if task == "vllm__llama_70b" and resource.accelerator_count == 0:
+        # same GPU check as above (not listing the non-GPU accelerator types)
+        if task == "vllm__llama_70b" and (
+            resource.accelerator_count == 0
+            or resource.accelerator_type not in (None, AcceleratorType.GPU)
+        ):
             results[task].append("No GPUs available.")
 
         for memreq in [
