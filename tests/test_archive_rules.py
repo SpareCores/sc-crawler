@@ -761,6 +761,76 @@ def test_copy_exclude_status_leaves_out_rows_referencing_left_out_rows(tmp_path)
             assert _statuses(session, model) == {"static_web:rps": Status.ACTIVE}
 
 
+def test_copy_include_vendor(tmp_path):
+    source = tmp_path / "source.sqlite"
+    with Session(_engine(source)) as session:
+        session.add_all(
+            [
+                _region("nbg1"),
+                _region("old", Status.INACTIVE),
+                _region("europe-west1", vendor_id="gcp"),
+                _region("eastus", vendor_id="azure"),
+                _benchmark("static_web:rps"),
+                _score("static_web:rps"),
+            ]
+        )
+        ArchiveRule.apply(session)
+        session.commit()
+    args = ["copy", "--source", f"sqlite:///{source}", "--target"]
+
+    target = f"sqlite:///{tmp_path / 'hcloud.sqlite'}"
+    result = runner.invoke(cli, [*args, target, "--include-vendor", "hcloud"])
+    assert result.exit_code == 0, result.output
+    with Session(create_engine(target)) as session:
+        assert _statuses(session, Region) == {
+            "nbg1": Status.ACTIVE,
+            "old": Status.INACTIVE,
+        }
+        assert _statuses(session, BenchmarkScore) == {"static_web:rps": Status.ACTIVE}
+        # tables without a vendor are copied whole
+        assert _statuses(session, Benchmark) == {"static_web:rps": Status.ACTIVE}
+        assert len(session.exec(select(ArchiveRule)).all()) == len(archive_rules)
+
+    target = f"sqlite:///{tmp_path / 'gcp.sqlite'}"
+    result = runner.invoke(cli, [*args, target, "--include-vendor", "gcp"])
+    assert result.exit_code == 0, result.output
+    with Session(create_engine(target)) as session:
+        assert _statuses(session, Region) == {"europe-west1": Status.ACTIVE}
+        assert _statuses(session, BenchmarkScore) == {}
+        assert _statuses(session, Benchmark) == {"static_web:rps": Status.ACTIVE}
+
+    target = f"sqlite:///{tmp_path / 'two.sqlite'}"
+    result = runner.invoke(
+        cli,
+        [
+            *[*args, target, "--include-vendor", "hcloud", "--include-vendor", "gcp"],
+            *["--exclude-status", "inactive"],
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    with Session(create_engine(target)) as session:
+        assert _statuses(session, Region) == {
+            "nbg1": Status.ACTIVE,
+            "europe-west1": Status.ACTIVE,
+        }
+
+    target = f"sqlite:///{tmp_path / 'all.sqlite'}"
+    result = runner.invoke(cli, [*args, target])
+    assert result.exit_code == 0, result.output
+    with Session(create_engine(target)) as session:
+        assert set(_statuses(session, Region)) == {
+            "nbg1",
+            "old",
+            "europe-west1",
+            "eastus",
+        }
+
+    result = runner.invoke(
+        cli, [*args, f"sqlite:///{tmp_path / 'x.sqlite'}", "--include-vendor", "foo"]
+    )
+    assert result.exit_code != 0
+
+
 def test_copy_validates_only_the_copied_rows(tmp_path):
     source = tmp_path / "source.sqlite"
     with Session(_engine(source)) as session:

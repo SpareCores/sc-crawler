@@ -358,12 +358,19 @@ def copy(
             help="Leave out the rows with this status, e.g. `archived`. Can be specified multiple times.",
         ),
     ] = [],
+    include_vendor: Annotated[
+        List[Vendors],
+        typer.Option(
+            help="Copy only the rows of this vendor, plus the tables without a vendor (e.g. countries). Can be specified multiple times."
+        ),
+    ] = [],
 ):
     """Copy the standard Crawler tables of a database into a blank database.
 
     All rows are copied by default. Use `--exclude-status` to leave out rows,
     e.g. the archived records that are kept only for history. Rows referencing
     a left out row (e.g. the zones of an excluded region) are also left out.
+    Use `--include-vendor` to copy only some vendors' rows.
     """
 
     source_engine = create_engine(source, pool_pre_ping=True)
@@ -412,6 +419,10 @@ def copy(
             ]
             copied = 0
             query = select(table.__table__)
+            if include_vendor and "vendor_id" in table.__table__.c:
+                query = query.where(
+                    table.__table__.c.vendor_id.in_([v.value for v in include_vendor])
+                )
             primary_keys = table.get_columns()["primary_keys"]
             # rows differing only in the key order of a JSON primary key become
             # duplicates when validated, so keep the last observed one
