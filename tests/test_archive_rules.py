@@ -25,6 +25,7 @@ from sc_crawler.tables import (
     ArchiveRule,
     Benchmark,
     BenchmarkScore,
+    Country,
     Region,
     Server,
     ServerPrice,
@@ -1264,3 +1265,32 @@ def test_pull_applies_the_archive_rules_as_last_step(tmp_path):
         assert [r.match for r in rules if r.status == Status.INACTIVE] == [
             {"benchmark_id": "removed-rule"}
         ]
+
+
+@pytest.mark.parametrize("workload_profiles", [True, False])
+def test_pull_without_vendors(tmp_path, monkeypatch, workload_profiles):
+    """The final job of the parallel crawl: only the steps shared by the vendors."""
+    connection_string = f"sqlite:///{tmp_path / 'db.sqlite'}"
+    result = runner.invoke(
+        cli, ["schemas", "upgrade", "--connection-string", connection_string]
+    )
+    assert result.exit_code == 0, result.output
+    calls = []
+    monkeypatch.setattr(
+        cli_module, "recompute_workload_profiles", lambda session: calls.append(1) or 0
+    )
+
+    args = ["pull", "--connection-string", connection_string]
+    for vendor in supported_vendors:
+        args += ["--exclude-vendor", vendor.vendor_id]
+    if not workload_profiles:
+        args.append("--no-workload-profiles")
+    result = runner.invoke(cli, args)
+    assert result.exit_code == 0, result.output
+    assert "All vendors failed" not in result.output
+
+    assert len(calls) == (1 if workload_profiles else 0)
+    with Session(create_sc_engine(connection_string)) as session:
+        assert session.exec(select(Country)).first()
+        assert session.exec(select(Benchmark)).first()
+        assert len(session.exec(select(ArchiveRule)).all()) == len(archive_rules)

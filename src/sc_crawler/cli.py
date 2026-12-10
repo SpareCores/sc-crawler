@@ -956,9 +956,19 @@ def pull(
         int,
         typer.Option(help="Cache Time-to-live in minutes. Defaults to one day."),
     ] = 60 * 24,  # 1 day
+    workload_profiles: Annotated[
+        bool,
+        typer.Option(
+            help="Compute the workload profile scores after pulling the servers."
+        ),
+    ] = True,
 ):
     """
     Pull data from available vendor APIs and store in a database.
+
+    The workload profile scores are computed from the benchmark scores of all
+    vendors in the database, so use `--no-workload-profiles` when the database
+    has only some vendors' data.
 
     As the last step, the archive rules (see `sc_crawler.archive_rules`) are
     stored in the database, and the records they match are marked as archived.
@@ -1153,7 +1163,7 @@ def pull(
                     "All vendors failed due to errors: " + ", ".join(failed_vendors)
                 )
 
-            if Records.servers in records:
+            if workload_profiles and Records.servers in records:
                 task_id = pbars.tasks.add_task(
                     "Computing workload profile scores", total=None
                 )
