@@ -39,14 +39,14 @@ Fixes:
 - `azure`: the dummy `0` zone of the regions that got availability zones since
   (`austriaeast`, `belgiumcentral`, `chilecentral`, `denmarkeast`,
   `indonesiacentral`, `japanwest` and `malaysiawest`) is `ARCHIVED` with its
-  prices, instead of `INACTIVE`
+  prices, instead of `INACTIVE` (#225)
 - `alicloud`, `azure`, `ovh`, `vultr`: regions closed or no longer offered by
   the vendor (`alicloud`: `cn-fuzhou`, `cn-nanjing` and the non-public
   `cn-hangzhou-acdr-ut-3`; `vultr`: `cmh`, `msp` and `stl`) or excluded from
   the inventory (`azure`: `brazilus`, `eastusstg` and `southcentralusstg`;
   `ovh`: the storage-only `AP-SOUTHEAST-SYD`, `CA-EAST-TOR` and
   `RBX-ARCHIVE`) are `ARCHIVED` with their zones and prices, instead of
-  `INACTIVE`
+  `INACTIVE` (#225)
 - `upcloud`: the new Piteå region (`se-pit1`) is added to the known
   locations (#213)
 - `pull`: only runs with `SENTRY_ENVIRONMENT=production` check in to the
