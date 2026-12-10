@@ -1,5 +1,5 @@
 from datetime import datetime
-from json import dumps
+from json import dumps, loads
 from os.path import join
 
 import pytest
@@ -1051,6 +1051,98 @@ def test_sync_applies_the_rules_to_the_synced_tables_only(tmp_path):
         assert _statuses(session, ServerPrice) == {"2": Status.ARCHIVED}
         assert _statuses(session, Region) == {"2": Status.ACTIVE}
         assert _statuses(session, Zone) == {"2": Status.ACTIVE}
+
+
+def test_hash_vendors():
+    with Session(_engine()) as session:
+        session.add_all(
+            [
+                _region("nbg1"),
+                _region("europe-west1", vendor_id="gcp"),
+                _region("eastus", vendor_id="azure"),
+            ]
+        )
+        session.commit()
+        assert len(Region.hash(session)) == 3
+        assert len(Region.hash(session, vendors=[])) == 3
+        hashes = Region.hash(session, vendors=["hcloud", "gcp"])
+        assert {loads(k)["region_id"] for k in hashes} == {"nbg1", "europe-west1"}
+        assert Region.hash(session, vendors=["aws"]) == {}
+
+
+def test_sync_include_vendor(tmp_path):
+    source = tmp_path / "source.sqlite"
+    target = tmp_path / "target.sqlite"
+    with Session(_engine(source)) as session:
+        session.add_all([_region("nbg1"), _region("fsn1")])
+        ArchiveRule.apply(session)
+        session.commit()
+    with Session(_engine(target)) as session:
+        session.add_all(
+            [
+                _region("nbg1"),
+                _region("gone"),
+                _region("europe-west1", vendor_id="gcp"),
+                _region("eastus", vendor_id="azure"),
+                _benchmark("static_web:rps"),
+            ]
+        )
+        session.commit()
+
+    def sync(*args):
+        result = runner.invoke(
+            cli,
+            [
+                "sync",
+                *["--source", f"sqlite:///{source}", "--target", f"sqlite:///{target}"],
+                *args,
+            ],
+        )
+        with Session(create_engine(f"sqlite:///{target}")) as session:
+            return (
+                result,
+                _statuses(session, Region),
+                _statuses(session, Benchmark),
+                session.exec(select(ArchiveRule)).all(),
+            )
+
+    # the other vendors and the tables without vendor_id are left unchanged
+    result, regions, benchmarks, rules = sync("--include-vendor", "hcloud")
+    assert result.exit_code == 0, result.output
+    assert (
+        "Skipping tables without vendor_id: "
+        "country, compliance_framework, benchmark, archive_rule"
+    ) in result.output
+    assert regions == {
+        "nbg1": Status.ACTIVE,
+        "fsn1": Status.ACTIVE,
+        "gone": Status.INACTIVE,
+        "europe-west1": Status.ACTIVE,
+        "eastus": Status.ACTIVE,
+    }
+    assert benchmarks == {"static_web:rps": Status.ACTIVE}
+    assert rules == []
+
+    # no message when the tables without vendor_id are not synced anyway
+    result, *_ = sync("--include-vendor", "hcloud", "--sync-tables", "region")
+    assert result.exit_code == 0, result.output
+    assert "Skipping tables" not in result.output
+
+    # several vendors: the rows of each missing from the source are inactivated
+    result, regions, *_ = sync("--include-vendor", "hcloud", "--include-vendor", "gcp")
+    assert result.exit_code == 0, result.output
+    assert regions["europe-west1"] == Status.INACTIVE
+    assert regions["eastus"] == Status.ACTIVE
+
+    # without the filter, all rows missing from the source are inactivated
+    result, regions, benchmarks, rules = sync()
+    assert result.exit_code == 0, result.output
+    assert regions["eastus"] == Status.INACTIVE
+    assert benchmarks == {"static_web:rps": Status.INACTIVE}
+    assert len(rules) == len(archive_rules)
+
+    result, *_ = sync("--include-vendor", "foo")
+    assert result.exit_code != 0
 
 
 def test_unmatched_archive_rules():

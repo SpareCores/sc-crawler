@@ -511,6 +511,12 @@ def sync(
             help="New/updated/deleted rows of a table to be logged. Can be specified multiple times."
         ),
     ] = table_names,
+    include_vendor: Annotated[
+        List[Vendors],
+        typer.Option(
+            help="Sync only the rows of this vendor, skipping the tables without a vendor (e.g. countries). Can be specified multiple times."
+        ),
+    ] = [],
 ):
     """Sync a database to another one.
 
@@ -533,6 +539,10 @@ def sync(
     standard or SCD tables. When updating the SCD tables, the hashing still
     happens on the standard tables/views, which are probably based on the
     most recent records of the SCD tables.
+
+    Use `--include-vendor` to sync only some vendors' rows, e.g. when the
+    `source` database has only those vendors' rows: the rows of the other
+    vendors are not compared, so they are not marked inactive.
     """
 
     source_engine = create_engine(source, pool_pre_ping=True)
@@ -571,12 +581,33 @@ def sync(
     exclude_tables = [
         t for t in tables if t.get_table_name() not in [t.value for t in sync_tables]
     ]
+    vendors = [v.value for v in include_vendor]
+    if vendors:
+        skipped_tables = [
+            t
+            for t in tables
+            if "vendor_id" not in t.__table__.c and t not in exclude_tables
+        ]
+        if skipped_tables:
+            print(
+                "Skipping tables without vendor_id: "
+                + ", ".join(t.get_table_name() for t in skipped_tables)
+            )
+        exclude_tables += skipped_tables
     with Live(g):
         source_hash = hash_database(
-            source, level=HashLevels.ROW, progress=ps, exclude_tables=exclude_tables
+            source,
+            level=HashLevels.ROW,
+            progress=ps,
+            exclude_tables=exclude_tables,
+            vendors=vendors,
         )
         target_hash = hash_database(
-            target, level=HashLevels.ROW, progress=pt, exclude_tables=exclude_tables
+            target,
+            level=HashLevels.ROW,
+            progress=pt,
+            exclude_tables=exclude_tables,
+            vendors=vendors,
         )
     actions = {
         k: {table: [] for table in source_hash.keys()}
@@ -640,9 +671,10 @@ def sync(
                     # look up the status of all rows at once instead of
                     # loading the rows found only in the target one by one
                     pks = model.get_columns()["primary_keys"]
-                    rows = session.exec(
-                        select(*[getattr(model, pk) for pk in pks], model.status)
-                    )
+                    query = select(*[getattr(model, pk) for pk in pks], model.status)
+                    if vendors:
+                        query = query.where(model.vendor_id.in_(vendors))
+                    rows = session.exec(query)
                     statuses = {
                         model.pk_key(dict(zip(pks, row[:-1]))): row[-1] for row in rows
                     }
