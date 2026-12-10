@@ -356,6 +356,7 @@ class Vendor(VendorBase, table=True):
             BenchmarkScore,
             BenchmarkScore.vendor_id == self.vendor_id,
             BenchmarkScore.resource_type == ResourceType.SERVER,
+            BenchmarkScore.benchmark_id.not_like("workload_profile:%"),
         )
         insert_items(BenchmarkScore, benchmarks, self, prefix="server")
         self.progress_tracker.start_task(

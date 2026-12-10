@@ -1,6 +1,8 @@
 from datetime import datetime
 from json import dumps, loads
 from os.path import join
+from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 from alembic.script import ScriptDirectory
@@ -11,6 +13,7 @@ from sqlmodel import Session, create_engine, select, update
 from typer.testing import CliRunner
 
 from sc_crawler import cli as cli_module
+from sc_crawler import tables as tables_module
 from sc_crawler.alembic_helpers import get_revision, pkg_folder
 from sc_crawler.archive_rules import archive_rules
 from sc_crawler.cli import cli, supported_vendors
@@ -38,6 +41,7 @@ from sc_crawler.utils import (
     hash_database,
     table_name_to_model,
 )
+from sc_crawler.vendors import hcloud
 
 # child tables of the archived records, as listed in the RFC on archived records
 CHILD_TABLES = {
@@ -1294,3 +1298,21 @@ def test_pull_without_vendors(tmp_path, monkeypatch, workload_profiles):
         assert session.exec(select(Country)).first()
         assert session.exec(select(Benchmark)).first()
         assert len(session.exec(select(ArchiveRule)).all()) == len(archive_rules)
+
+
+def test_inventory_servers_keeps_the_workload_profile_scores(monkeypatch):
+    """Only `recompute_workload_profiles` resets them, so that `pull --no-workload-profiles` keeps them."""
+    monkeypatch.setattr(tables_module, "inspector_data_path", lambda: None)
+    monkeypatch.setattr(tables_module, "descriptions_data_path", lambda: None)
+    with Session(_engine()) as session:
+        session.add_all([_score("static_web:rps"), _score("workload_profile:web")])
+        vendor = session.merge(hcloud)
+        session.commit()
+        vendor.session = session
+        vendor.progress_tracker = MagicMock()
+        vendor._methods = SimpleNamespace(inventory_servers=lambda vendor: [])
+        vendor.inventory_servers()
+        assert _statuses(session, BenchmarkScore) == {
+            "static_web:rps": Status.INACTIVE,
+            "workload_profile:web": Status.ACTIVE,
+        }
