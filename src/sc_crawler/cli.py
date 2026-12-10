@@ -542,7 +542,11 @@ def sync(
 
     Use `--include-vendor` to sync only some vendors' rows, e.g. when the
     `source` database has only those vendors' rows: the rows of the other
-    vendors are not compared, so they are not marked inactive.
+    vendors are not compared, so they are not marked inactive. The tables
+    without a `vendor_id` column (e.g. benchmarks and archive rules) are
+    skipped, so that parallel syncs of different vendors don't write the same
+    rows: sync them with a run without `--include-vendor`, e.g. once after all
+    the vendors.
     """
 
     source_engine = create_engine(source, pool_pre_ping=True)
