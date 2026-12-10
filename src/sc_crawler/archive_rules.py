@@ -71,7 +71,9 @@ _GCP_RENAMED_MACHINE_TYPES = {
 }
 
 # Azure regions where `inventory_zones` created the dummy "0" zone before the
-# region got real availability zones ("1", "2" and "3").
+# region got real availability zones ("1", "2" and "3"). If the zone mappings
+# API leaves out one of these regions on a run, its fallback "0" zone and
+# prices are archived as well.
 _AZURE_REGIONS_WITH_DUMMY_ZONE = [
     "austriaeast",
     "belgiumcentral",

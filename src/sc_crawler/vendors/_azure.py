@@ -1962,8 +1962,9 @@ def inventory_zones(vendor):
 
     API call to list existing availability zones ("1", "2", and "3")
     for each region, and creating a dummy "0" zone for the regions
-    without availability zones. The dummy zones of the regions that got
-    availability zones since are archived via [sc_crawler.archive_rules][].
+    without availability zones. The dummy zones of the regions listed in
+    `_AZURE_REGIONS_WITH_DUMMY_ZONE` are archived via [sc_crawler.archive_rules][]:
+    add a region there when it gets availability zones.
     """
     items = []
     resources = _resources("Microsoft.Compute")
