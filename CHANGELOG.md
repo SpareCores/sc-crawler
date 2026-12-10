@@ -84,7 +84,7 @@ Fixes:
 - `aws`: the Trainium3 accelerators of the `trn3` servers (e.g.
   `trn3.48xlarge`), listed among the GPUs by the API, have the `NPU`
   accelerator type (was `GPU`) and `AWS` as their manufacturer (was
-  `Annapurna`), like the other Trainium and Inferentia servers
+  `Annapurna`), like the other Trainium and Inferentia servers (#226)
 
 ## v0.13.1 (December 4, 2026)
 

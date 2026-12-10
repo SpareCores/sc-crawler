@@ -1467,7 +1467,7 @@ def _accelerators_of_instance_type(instance_type):
         ]
         # Habana Gaudi (dl1) and Trainium3 (trn3) are listed among the GPUs
         if devices and any(
-            chip in devices[0]["Name"] for chip in ("Gaudi", "Trainium", "Inferentia")
+            chip in devices[0]["Name"] for chip in ("Gaudi", "Trainium")
         ):
             acc_type = AcceleratorType.NPU
         total = info.get(total_key)
