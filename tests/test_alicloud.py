@@ -148,7 +148,7 @@ def test_alicloud_inventory_servers_sets_family_and_series():
         _instance_type("ecs.g7.large", "ecs.g7", "General-purpose"),
         _instance_type("ecs.gn5-c4g1.xlarge", "ecs.gn5", "Compute-optimized with GPU"),
         _instance_type("ecs.hfg5.large", "ecs.hfg5", "General-purpose"),
-        # the API answer wins over the docs
+        # no docs entry: the API answer only
         _instance_type("ecs.s2.small", "ecs.s2", "General-purpose"),
         _instance_type("ecs.s2.large", "ecs.s2", "General-purpose"),
     ]
@@ -640,7 +640,11 @@ def test_alicloud_instance_type_disk_categories_parses_responses():
         result = _get_instance_type_disk_categories(
             Mock(vendor_id="alicloud"), availability, "SystemDisk"
         )
-    assert result["ecs.g7.large"] == ["cloud_ssd"]
+    assert result == {
+        "ecs.g7.large": ["cloud_ssd"],
+        "ecs.n4.large": ["cloud_ssd"],
+    }
+    assert sorted(calls) == [("r1", "ecs.g7.large"), ("r1", "ecs.n4.large")]
     # no regions: no calls, nothing known
     with patch("sc_crawler.vendors._alicloud._ecs_clients", return_value={}):
         assert _get_instance_type_disk_categories(Mock(), {}) == {}
@@ -744,6 +748,21 @@ def test_alicloud_instance_type_disk_categories_raises_non_api_errors():
         with pytest.raises(AttributeError):
             _get_instance_type_disk_categories(
                 Mock(vendor_id="alicloud"), _listed("ecs.g7.large")
+            )
+
+
+def test_alicloud_instance_type_disk_categories_raises_on_missing_instance_type():
+    zone = _availability_zone("r1a", "InstanceType", [("ecs.g7.large", "WithStock")])
+    # a listed item without the instance type: fail loudly, never ask for None
+    supported = zone["AvailableResources"]["AvailableResource"][0]["SupportedResources"]
+    supported["SupportedResource"].append({"StatusCategory": "WithoutStock"})
+    with patch(
+        "sc_crawler.vendors._alicloud._ecs_clients",
+        return_value={"r1": SimpleNamespace()},
+    ):
+        with pytest.raises(KeyError, match="Value"):
+            _get_instance_type_disk_categories(
+                Mock(vendor_id="alicloud"), {"r1": [zone]}
             )
 
 

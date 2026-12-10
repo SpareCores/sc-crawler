@@ -328,8 +328,11 @@ _NOT_BOOTABLE_STORAGES = {"hyperdisk-extreme", "hyperdisk-ml", "hyperdisk-throug
 # Machine series that support each Hyperdisk type
 # https://docs.cloud.google.com/compute/docs/disks/hyperdisks#machine-type-support
 # c2d, e2, n1, n2 and n2d are left out of Hyperdisk Balanced and Balanced HA: they
-# need Google's account team to allow-list the project, and the API rejects them
-# otherwise ("hyperdisk-balanced disk type cannot be used by e2-micro machine type.").
+# need Google's account team to allow-list the project, and the API rejects
+# Hyperdisk Balanced otherwise ("hyperdisk-balanced disk type cannot be used by
+# e2-micro machine type.", launch-tested on all five); leaving them out of
+# Balanced HA, and adding m4 to Hyperdisk Throughput, are from the docs only (not
+# launch-tested).
 # https://docs.cloud.google.com/compute/docs/disks/hyperdisks#restrictions-for-machine-series-support
 _STORAGE_SERIES = {
     "hyperdisk-balanced": {
