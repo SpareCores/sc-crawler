@@ -564,6 +564,21 @@ def sync(
         )
         raise typer.Exit(code=1)
 
+    # a source without some vendors of the target would mark all their rows inactive
+    if not include_vendor:
+        with Session(source_engine) as session:
+            source_vendors = set(session.exec(select(Vendor.vendor_id)).all())
+        with Session(target_engine) as session:
+            target_vendors = set(session.exec(select(Vendor.vendor_id)).all())
+        missing = sorted(target_vendors - source_vendors)
+        if missing:
+            print(
+                "Vendors found in the target but not in the source: "
+                + ", ".join(missing)
+                + ". Use --include-vendor to sync only the source's vendors."
+            )
+            raise typer.Exit(code=1)
+
     ps = Progress(
         TimeElapsedColumn(),
         TextColumn("{task.description}"),

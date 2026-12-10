@@ -41,7 +41,7 @@ from sc_crawler.utils import (
     hash_database,
     table_name_to_model,
 )
-from sc_crawler.vendors import hcloud
+from sc_crawler.vendors import gcp, hcloud
 
 # child tables of the archived records, as listed in the RFC on archived records
 CHILD_TABLES = {
@@ -1128,6 +1128,18 @@ def test_sync_include_vendor(tmp_path):
     assert benchmarks == {"static_web:rps": Status.ACTIVE}
     assert rules == []
 
+    # nothing to sync on the second run
+    with Session(create_engine(f"sqlite:///{target}")) as session:
+        observed_at = dict(
+            session.exec(select(Region.region_id, Region.observed_at)).all()
+        )
+    result, *_ = sync("--include-vendor", "hcloud")
+    assert result.exit_code == 0, result.output
+    with Session(create_engine(f"sqlite:///{target}")) as session:
+        assert observed_at == dict(
+            session.exec(select(Region.region_id, Region.observed_at)).all()
+        )
+
     # no message when the tables without vendor_id are not synced anyway
     result, *_ = sync("--include-vendor", "hcloud", "--sync-tables", "region")
     assert result.exit_code == 0, result.output
@@ -1148,6 +1160,83 @@ def test_sync_include_vendor(tmp_path):
 
     result, *_ = sync("--include-vendor", "foo")
     assert result.exit_code != 0
+
+
+def test_sync_refuses_a_source_without_some_vendors_of_the_target(tmp_path):
+    source = tmp_path / "source.sqlite"
+    target = tmp_path / "target.sqlite"
+    with Session(_engine(source)) as session:
+        session.merge(hcloud)
+        session.add(_region("nbg1"))
+        session.commit()
+    with Session(_engine(target)) as session:
+        session.merge(hcloud)
+        session.merge(gcp)
+        session.add_all([_region("nbg1"), _region("europe-west1", vendor_id="gcp")])
+        session.commit()
+    args = [
+        "sync",
+        "--source",
+        f"sqlite:///{source}",
+        "--target",
+        f"sqlite:///{target}",
+    ]
+
+    result = runner.invoke(cli, args)
+    assert result.exit_code == 1
+    assert "Vendors found in the target but not in the source: gcp." in result.output
+    with Session(create_engine(f"sqlite:///{target}")) as session:
+        assert _statuses(session, Region)["europe-west1"] == Status.ACTIVE
+
+    result = runner.invoke(cli, [*args, "--include-vendor", "hcloud"])
+    assert result.exit_code == 0, result.output
+    with Session(create_engine(f"sqlite:///{target}")) as session:
+        assert _statuses(session, Region)["europe-west1"] == Status.ACTIVE
+
+
+def test_sync_scd_include_vendor(tmp_path):
+    source = tmp_path / "source.sqlite"
+    target = tmp_path / "target.sqlite"
+    with Session(_engine(source)) as session:
+        session.add_all([_region("nbg1"), _region("fsn1")])
+        session.commit()
+    target_engine = _engine(target)
+    for table in tables_scd:
+        table.__table__.create(target_engine)
+    with Session(target_engine) as session:
+        session.add_all(
+            [
+                _region("nbg1"),
+                _region("gone"),
+                _region("europe-west1", vendor_id="gcp"),
+            ]
+        )
+        session.commit()
+    args = [
+        "sync",
+        "--source",
+        f"sqlite:///{source}",
+        "--target",
+        f"sqlite:///{target}",
+    ]
+
+    def scd_regions():
+        with Session(create_engine(f"sqlite:///{target}")) as session:
+            region_scd = Region.get_scd()
+            return session.exec(select(region_scd.region_id, region_scd.status)).all()
+
+    # the changes of the vendor are written to the SCD table only
+    result = runner.invoke(cli, [*args, "--scd", "--include-vendor", "hcloud"])
+    assert result.exit_code == 0, result.output
+    assert sorted(scd_regions()) == [
+        ("fsn1", Status.ACTIVE),
+        ("gone", Status.INACTIVE),
+    ]
+
+    # without the filter, the other vendor is inactivated as well
+    result = runner.invoke(cli, [*args, "--scd"])
+    assert result.exit_code == 0, result.output
+    assert ("europe-west1", Status.INACTIVE) in scd_regions()
 
 
 def test_unmatched_archive_rules():
