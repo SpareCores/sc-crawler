@@ -934,8 +934,9 @@ def inventory_servers(vendor):
             # plans with storage accept their own storage tier and the slower ones
             # for the OS disk (launch-tested 2026-12-09 on PREMIUM-1xCPU-1GB:
             # standard and hdd boot; STARTER-1xCPU-1GB: hdd boots, maxiops is
-            # rejected with TIER_INVALID); the tier of plans without storage
-            # (Cloud Native, GPU) is chosen freely. Plan tiers:
+            # rejected with TIER_INVALID; other plans are assumed to work the
+            # same); the tier of plans without storage (Cloud Native, GPU) is
+            # chosen freely (docs only). Plan tiers:
             # https://upcloud.com/docs/guides/deploy-server/
             # https://upcloud.com/docs/products/cloud-servers/configurations/
             tier = server["storage_tier"]

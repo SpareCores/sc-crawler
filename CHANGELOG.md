@@ -73,7 +73,8 @@ Fixes:
 - `alicloud`: the disk categories behind `bootable_storage_ids` and
   `compatible_storage_ids` are asked for the instance types listed in a region
   in any stock status (was: in stock only), and for the types without an answer
-  in all other regions too, so sold out types, and types listed only in other regions, get them.
+  in all other regions too, so sold out types, and types listed only in
+  other regions, get them.
   `ecs.s2.small` gets its system disk categories from the API, and its data disk
   ones depend on the DataDisk answer, instead of the docs-based `cloud` (#222)
 - `gcp`: `compatible_storage_ids` of the `c2d`, `e2`, `n1`, `n2` and `n2d`
