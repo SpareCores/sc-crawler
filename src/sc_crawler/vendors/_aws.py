@@ -1449,10 +1449,13 @@ def _accelerators_of_instance_type(instance_type):
             {
                 "Count": device["Count"],
                 "Name": device["Name"],
-                # only Inferentia and Trainium (NeuronInfo) devices have no
-                # manufacturer, other unknown manufacturers stay None
-                "Manufacturer": device.get(
-                    "Manufacturer", "AWS" if info_key == "NeuronInfo" else None
+                # AWS chips have no manufacturer in NeuronInfo, and are made by
+                # Annapurna Labs (AWS) in GpuInfo; other unknown manufacturers stay None
+                "Manufacturer": (
+                    "AWS"
+                    if info_key == "NeuronInfo"
+                    or device.get("Manufacturer") == "Annapurna"
+                    else device.get("Manufacturer")
                 ),
                 # unknown memory stays None (0 would mean no memory)
                 "Memory": _DEVICE_MEMORY_OVERRIDES_MIB.get(
@@ -1462,8 +1465,10 @@ def _accelerators_of_instance_type(instance_type):
             }
             for device in info.get(devices_key) or []
         ]
-        # Habana Gaudi (dl1) is listed among the GPUs
-        if devices and "Gaudi" in devices[0]["Name"]:
+        # Habana Gaudi (dl1) and Trainium3 (trn3) are listed among the GPUs
+        if devices and any(
+            chip in devices[0]["Name"] for chip in ("Gaudi", "Trainium")
+        ):
             acc_type = AcceleratorType.NPU
         total = info.get(total_key)
         if any(device["Name"] in _DEVICE_MEMORY_OVERRIDES_MIB for device in devices):
