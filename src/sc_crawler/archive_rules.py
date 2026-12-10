@@ -82,6 +82,30 @@ _AZURE_REGIONS_WITH_DUMMY_ZONE = [
     "malaysiawest",
 ]
 
+# Regions dropped from the inventory, with their zones: closed by the vendor,
+# or excluded on purpose by the vendor module.
+_DROPPED_REGIONS = {
+    # https://www.alibabacloud.com/help/en/auto-scaling/developer-reference/api-ess-2022-02-22-endpoint
+    ("alicloud", "cn-fuzhou"): "Closed down by Alibaba Cloud.",
+    ("alicloud", "cn-nanjing"): "Closed down by Alibaba Cloud.",
+    # returned by the API for one day only, no public docs (Tamás, 2026-12-10)
+    ("alicloud", "cn-hangzhou-acdr-ut-3"): "Not a public region.",
+    # skipped in `_azure.inventory_regions`, and not listed at
+    # https://learn.microsoft.com/en-us/azure/reliability/regions-list
+    ("azure", "brazilus"): "Not a production region, excluded from the inventory.",
+    ("azure", "eastusstg"): "Staging region, excluded from the inventory.",
+    ("azure", "southcentralusstg"): "Staging region, excluded from the inventory.",
+    # skipped in `_ovh._get_regions` as offering neither instances nor databases
+    ("ovh", "AP-SOUTHEAST-SYD"): "Storage-only region, excluded from the inventory.",
+    ("ovh", "CA-EAST-TOR"): "Storage-only region, excluded from the inventory.",
+    ("ovh", "RBX-ARCHIVE"): "Storage-only region, excluded from the inventory.",
+    # no longer returned by the regions API, nor listed on
+    # https://www.vultr.com/features/datacenter-regions/ (Tamás, 2026-12-10)
+    ("vultr", "cmh"): "Not offered anymore by Vultr.",
+    ("vultr", "msp"): "Not offered anymore by Vultr.",
+    ("vultr", "stl"): "Not offered anymore by Vultr.",
+}
+
 archive_rules: List[ArchiveRule] = [
     *[
         ArchiveRule(
@@ -113,6 +137,14 @@ archive_rules: List[ArchiveRule] = [
             ),
         )
         for region in _AZURE_REGIONS_WITH_DUMMY_ZONE
+    ],
+    *[
+        ArchiveRule(
+            table_name="region",
+            match={"vendor_id": vendor_id, "region_id": region_id},
+            reason=reason,
+        )
+        for (vendor_id, region_id), reason in _DROPPED_REGIONS.items()
     ],
     *[
         ArchiveRule(
