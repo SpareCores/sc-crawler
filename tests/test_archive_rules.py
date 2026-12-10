@@ -1279,6 +1279,8 @@ def test_pull_without_vendors(tmp_path, monkeypatch, workload_profiles):
         cli, ["schemas", "upgrade", "--connection-string", connection_string]
     )
     assert result.exit_code == 0, result.output
+    # no download of the inspector task catalogue
+    monkeypatch.setattr(cli_module, "inspector_task_images", lambda: {})
     calls = []
     monkeypatch.setattr(
         cli_module, "recompute_workload_profiles", lambda session: calls.append(1) or 0
