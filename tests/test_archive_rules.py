@@ -226,6 +226,16 @@ def test_initial_archive_rules():
             "zone_id": new,
         }
     assert rules[("benchmark", "app:static_web")] == {"benchmark_id": "static_web:rps"}
+    for region in [
+        "austriaeast",
+        "belgiumcentral",
+        "chilecentral",
+        "denmarkeast",
+        "indonesiacentral",
+        "japanwest",
+        "malaysiawest",
+    ]:
+        assert rules[("zone", region, "azure", "0")] == {}
 
 
 @pytest.mark.parametrize(
@@ -1001,8 +1011,14 @@ def test_unmatched_archive_rules():
         server_messages = ArchiveRule.find_unmatched(sessions, ["server"])
         assert len(server_messages) == 12
         assert all("'vendor_id': 'gcp'" in m for m in server_messages)
-        assert len(ArchiveRule.find_unmatched(sessions)) == 32
-        assert len(ArchiveRule.find_unmatched([source_session])) == 38
+
+        # the dropped Azure dummy zones are in neither database
+        zone_messages = ArchiveRule.find_unmatched(sessions, ["zone"])
+        azure_zone_messages = [m for m in zone_messages if "'azure'" in m]
+        assert len(azure_zone_messages) == 7
+        assert all(m.endswith("for its match.") for m in azure_zone_messages)
+        assert len(ArchiveRule.find_unmatched(sessions)) == 39
+        assert len(ArchiveRule.find_unmatched([source_session])) == 45
 
         rules = [
             ArchiveRule(

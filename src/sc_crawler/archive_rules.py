@@ -70,6 +70,18 @@ _GCP_RENAMED_MACHINE_TYPES = {
     "1742001": "1742018",  # z3-highmem-176 -> z3-highmem-176-standardlssd
 }
 
+# Azure regions where `inventory_zones` created the dummy "0" zone before the
+# region got real availability zones ("1", "2" and "3").
+_AZURE_REGIONS_WITH_DUMMY_ZONE = [
+    "austriaeast",
+    "belgiumcentral",
+    "chilecentral",
+    "denmarkeast",
+    "indonesiacentral",
+    "japanwest",
+    "malaysiawest",
+]
+
 archive_rules: List[ArchiveRule] = [
     *[
         ArchiveRule(
@@ -90,6 +102,17 @@ archive_rules: List[ArchiveRule] = [
             reason=_HCLOUD_REASON,
         )
         for old, new in _HCLOUD_DATACENTER_TO_LOCATION.items()
+    ],
+    *[
+        ArchiveRule(
+            table_name="zone",
+            match={"vendor_id": "azure", "region_id": region, "zone_id": "0"},
+            reason=(
+                "Dummy zone of a region without availability zones, "
+                "not needed since the region got real zones."
+            ),
+        )
+        for region in _AZURE_REGIONS_WITH_DUMMY_ZONE
     ],
     *[
         ArchiveRule(

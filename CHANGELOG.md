@@ -36,6 +36,10 @@ Fixes:
   (`japanwest`, `austriaeast`, ...), two inactive GCP zones, and the AWS spot
   prices still reported for inactive zones. `ovh` and `oci` count only
   the active zones of a region to decide if it is multi-AZ (#215)
+- `azure`: the dummy `0` zone of the regions that got availability zones since
+  (`austriaeast`, `belgiumcentral`, `chilecentral`, `denmarkeast`,
+  `indonesiacentral`, `japanwest` and `malaysiawest`) is `ARCHIVED` with its
+  prices, instead of `INACTIVE`
 - `upcloud`: the new Piteå region (`se-pit1`) is added to the known
   locations (#213)
 - `pull`: only runs with `SENTRY_ENVIRONMENT=production` check in to the
