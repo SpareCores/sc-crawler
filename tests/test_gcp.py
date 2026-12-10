@@ -552,6 +552,55 @@ def test_gcp_inventory_server_prices_z4d(
     assert prices[0]["allocation"] == Allocation.ONDEMAND
 
 
+def test_gcp_inventory_server_prices_spot_skips_bare_metal():
+    # the z4d standardlssd SKUs, also as Spot SKUs
+    spot_skus = [
+        _sku(
+            f"Spot Preemptible Z4D-HIGHMEM-STANDARDLSSD Instance {resource} running in Iowa",
+            resource_group=resource_group,
+            regions=["us-central1"],
+            units=0,
+            nanos=nanos,
+            usage_type="Preemptible",
+        )
+        for resource, resource_group, nanos in (
+            ("Core", "CPU", 13_000_000),
+            ("Ram", "RAM", 1_400_000),
+            ("Local SSD", "LocalSSD", 98_000_000),
+        )
+    ]
+    servers = [
+        SimpleNamespace(
+            name=name,
+            server_id=name,
+            vcpus=384,
+            memory_amount=3072 * 1024,
+            accelerator_count=0,
+            accelerator_model=None,
+        )
+        for name in (
+            "z4d-highmem-384-standardlssd",
+            "z4d-highmem-384-standardlssd-metal",
+        )
+    ]
+    vendor = _gcp_vendor(servers=servers)
+    with (
+        patch("sc_crawler.vendors._gcp._skus", return_value=_z4d_skus() + spot_skus),
+        patch("sc_crawler.vendors._gcp._server_in_zone", return_value=True),
+        _gcp_accelerators({}),
+        _gcp_bundled_local_ssd({server.name: 84_000 for server in servers}),
+    ):
+        ondemand = inventory_server_prices(vendor)
+        spot = inventory_server_prices_spot(vendor)
+
+    # Spot VMs don't support bare metal instances, on-demand prices stay
+    assert sorted(price["server_id"] for price in ondemand) == [
+        "z4d-highmem-384-standardlssd",
+        "z4d-highmem-384-standardlssd-metal",
+    ]
+    assert [price["server_id"] for price in spot] == ["z4d-highmem-384-standardlssd"]
+
+
 def test_gcp_skus_dict_indexes_tpu_chip_skus():
     skus = [
         _sku(
@@ -857,12 +906,31 @@ def test_gcp_compatible_storage_names():
     assert not any(n.startswith("hyperdisk") for n in names)
 
 
-def test_gcp_compatible_storage_names_shared_core_n1():
-    # f1-micro and g1-small belong to the N1 series
-    for name, series in [("f1-micro", "f1"), ("g1-small", "g1")]:
-        assert _compatible_storage_names(
-            _srv(name, series)
-        ) == _compatible_storage_names(_srv("n1-standard-4", "n1"))
+def test_gcp_search_servers_shared_core_series_is_n1():
+    # f1-micro and g1-small belong to the N1 series, other series keep the name prefix
+    machines = [
+        SimpleNamespace(
+            id=i,
+            name=name,
+            description="",
+            guest_cpus=1,
+            is_shared_cpu=False,
+            architecture="X86_64",
+            memory_mb=1024,
+            deprecated=SimpleNamespace(state="", obsolete="", deleted=""),
+            accelerators=[],
+            bundled_local_ssds=None,
+        )
+        for i, name in enumerate(["f1-micro", "g1-small", "n2d-standard-96"])
+    ]
+    with patch("sc_crawler.vendors._gcp._servers", return_value=machines):
+        rows = _search_servers("us-central1-a")
+
+    assert {row["name"]: row["series"] for row in rows} == {
+        "f1-micro": "n1",
+        "g1-small": "n1",
+        "n2d-standard-96": "n2d",
+    }
 
 
 def test_gcp_compatible_storage_names_undocumented_tpu_copy_siblings():
@@ -900,6 +968,8 @@ def test_gcp_every_family_series_has_storage_support():
         if _support_key(_srv(f"{series}-x", series)) not in supported
         # A3 and A4X are split by GPU model in the storage tables
         and series not in ("a3", "a4x")
+        # f1 and g1 are name prefixes only, their series is n1
+        and series not in ("f1", "g1")
     ]
     assert missing == []
 
@@ -946,8 +1016,9 @@ def test_gcp_inventory_servers_adds_compatible_storage_ids():
             ],
         ),
         # older series boot from Persistent Disk only, also the shared-core N1 types
+        # (_search_servers puts f1-micro in the n1 series)
         ("n2-standard-80", "n2", 80, ["pd-standard", "pd-balanced", "pd-ssd"]),
-        ("f1-micro", "f1", 1, ["pd-standard", "pd-balanced", "pd-ssd"]),
+        ("f1-micro", "n1", 1, ["pd-standard", "pd-balanced", "pd-ssd"]),
     ],
 )
 def test_gcp_inventory_servers_adds_bootable_storage_ids(name, series, vcpus, bootable):
@@ -1358,6 +1429,8 @@ def test_gcp_inventory_server_prices_a4_uses_spot_machine_slice_sku():
         ("m4-ultramem-224", "m4ultramem224"),
         ("m4n-ultramem-224", "m4nultramem224"),
         ("z4d-highmem-16-standardlssd", "z4d-highmem-standardlssd"),
+        # bare metal uses the same SKUs
+        ("z4d-highmem-384-standardlssd-metal", "z4d-highmem-standardlssd"),
         ("z4d-highmem-192-highlssd", "z4d-highmem-highlssd"),
     ],
 )
@@ -2372,6 +2445,9 @@ def test_gcp_inventory_databases_ha_multi_zone_from_regional_billing():
         DatabaseHaLevel.NONE,
     ]
     assert by_id["db-f1-micro"]["sla"] is None
+    # shared-core tiers support read replicas too
+    assert by_id["db-f1-micro"]["max_read_replicas"] == 10
+    assert by_id["db-n1-standard-4"]["max_read_replicas"] == 10
 
 
 def test_gcp_inventory_databases_filters_engine_versions_by_edition():

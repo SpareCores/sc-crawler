@@ -178,8 +178,10 @@ def test_aws_extract_rds_storage_size():
     assert _extract_rds_bundled_storage_size(None) is None
     assert _extract_rds_bundled_storage_size("EBS Only") is None
     assert _extract_rds_bundled_storage_size("ebs only") is None
-    assert _extract_rds_bundled_storage_size("2 x 1425 NVMe SSD") == 3060
-    assert _extract_rds_bundled_storage_size("3 X 950 NVMe SSD") == 3060
+    # GB as in the EC2 instance store specs, no GiB conversion
+    assert _extract_rds_bundled_storage_size("1 x 118 NVMe SSD") == 118
+    assert _extract_rds_bundled_storage_size("2 x 1425 NVMe SSD") == 2850
+    assert _extract_rds_bundled_storage_size("3 X 950 NVMe SSD") == 2850
     assert _extract_rds_bundled_storage_size("not a size") is None
 
 
@@ -345,23 +347,48 @@ def test_aws_inventory_databases_description_server_id_and_capabilities():
     vendor = _aws_vendor(
         regions=[Mock(region_id="us-east-1", status=Status.ACTIVE)],
         servers=[
-            Mock(server_id="m5.large", api_reference="m5.large"),
-            Mock(server_id="r6gd.xlarge", api_reference="r6gd.xlarge"),
+            Mock(server_id="m5.large", api_reference="m5.large", memory_amount=8192),
+            Mock(
+                server_id="r6gd.xlarge",
+                api_reference="r6gd.xlarge",
+                memory_amount=32768,
+                storage_size=237,
+            ),
+            Mock(
+                server_id="m8g.12xlarge",
+                api_reference="m8g.12xlarge",
+                memory_amount=196608,
+            ),
         ],
     )
     prices_by_region = {
         "us-east-1": {
+            # the Price List memory is wrong: 192 GiB in the RDS and EC2 docs
+            "db.m8g.12xlarge": {
+                "instanceFamily": "General purpose",
+                "vcpu": "48",
+                "memory": "256 GiB",
+                "storage": "EBS Only",
+            },
             "db.m5.large": {
                 "instanceFamily": "General purpose",
                 "vcpu": "2",
                 "memory": "8 GiB",
                 "storage": "EBS Only",
             },
+            # the Price List storage is wrong: 1 x 237 GB in the RDS and EC2 docs
             "db.r6gd.xlarge": {
                 "instanceFamily": "Memory optimized",
                 "vcpu": "4",
                 "memory": "32 GiB",
                 "storage": "1 x 118 NVMe SSD",
+            },
+            # no EC2 instance type: Price List storage
+            "db.r5d.large": {
+                "instanceFamily": "Memory optimized",
+                "vcpu": "2",
+                "memory": "16 GiB",
+                "storage": "1 x 75 NVMe SSD",
             },
             # no orderable options: retired, storage unknown
             "db.t1.micro": {
@@ -399,6 +426,8 @@ def test_aws_inventory_databases_description_server_id_and_capabilities():
             },
         ],
         "db.t1.micro": [],
+        "db.m8g.12xlarge": [],
+        "db.r5d.large": [],
     }
     with (
         patch(
@@ -409,6 +438,8 @@ def test_aws_inventory_databases_description_server_id_and_capabilities():
                     "db.m5.large": frozenset({"Single-AZ", "Multi-AZ"}),
                     "db.r6gd.xlarge": frozenset({"Single-AZ"}),
                     "db.t1.micro": frozenset({"Single-AZ"}),
+                    "db.m8g.12xlarge": frozenset({"Single-AZ"}),
+                    "db.r5d.large": frozenset({"Single-AZ"}),
                 },
             ),
         ),
@@ -423,7 +454,24 @@ def test_aws_inventory_databases_description_server_id_and_capabilities():
     ):
         rows = aws_databases(vendor)
     by_id = {row["database_id"]: row for row in rows}
-    assert set(by_id) == {"db.m5.large", "db.r6gd.xlarge", "db.t1.micro"}
+    assert set(by_id) == {
+        "db.m5.large",
+        "db.r6gd.xlarge",
+        "db.t1.micro",
+        "db.m8g.12xlarge",
+        "db.r5d.large",
+    }
+    # memory of the EC2 instance type, not the wrong Price List value
+    assert by_id["db.m8g.12xlarge"]["memory_amount"] == 192 * 1024
+    assert by_id["db.m8g.12xlarge"]["description"] == (
+        "General purpose (48 vCPU, 192.0 GiB RAM)"
+    )
+    # no EC2 instance type: Price List memory
+    assert by_id["db.t1.micro"]["server_id"] is None
+    assert by_id["db.t1.micro"]["memory_amount"] == 1024
+    # no EC2 instance type: Price List storage
+    assert by_id["db.r5d.large"]["server_id"] is None
+    assert by_id["db.r5d.large"]["storage_size"] == 75
     assert by_id["db.m5.large"]["server_id"] == "m5.large"
     assert by_id["db.m5.large"]["family"] == "General Purpose"
     assert by_id["db.m5.large"]["series"] == "m5"
@@ -484,9 +532,10 @@ def test_aws_inventory_databases_description_server_id_and_capabilities():
         not in by_id["db.m5.large"]["security_features"]
     )
     assert by_id["db.r6gd.xlarge"]["server_id"] == "r6gd.xlarge"
-    assert by_id["db.r6gd.xlarge"]["storage_size"] == 127
+    # storage of the EC2 instance type, not the wrong Price List value
+    assert by_id["db.r6gd.xlarge"]["storage_size"] == 237
     assert by_id["db.r6gd.xlarge"]["description"] == (
-        "Memory optimized (4 vCPU, 32.0 GiB RAM, 127 GB NVMe SSD)"
+        "Memory optimized (4 vCPU, 32.0 GiB RAM, 237 GB NVMe SSD)"
     )
     assert by_id["db.r6gd.xlarge"]["ha"] == [DatabaseHaLevel.NONE]
     assert by_id["db.r6gd.xlarge"]["ha_strategy"] == [DatabaseHaStrategy.NONE]
