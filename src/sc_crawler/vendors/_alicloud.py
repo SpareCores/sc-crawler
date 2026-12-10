@@ -1003,7 +1003,7 @@ _DISK_CATEGORY_TO_STORAGE_IDS = {
 }
 
 # Data disk categories from the docs, for instance types the API cannot answer for
-# (sold out in every zone, see _get_instance_type_disk_categories). Keyed by
+# (no API answer, see _get_instance_type_disk_categories). Keyed by
 # instance type or series (the type wins). Docs wording: "standard SSD" / "SSD
 # cloud disk" = cloud_ssd, "ultra disk" = cloud_efficiency, "basic disk" = cloud,
 # "ESSD AutoPL" = cloud_auto; Regional ESSD and elastic ephemeral disks are not
@@ -1014,9 +1014,6 @@ _DOCS_DISK_CATEGORIES = {
     "ecs.d1": ["cloud_efficiency", "cloud_ssd"],
     # "Supported cloud disk types: SSD cloud disks and Ultra Disks." (same page)
     "ecs.gn5": ["cloud_efficiency", "cloud_ssd"],
-    # Series I, ecs.s2.small is only in the non-I/O optimized table: "Non-I/O
-    # optimized instance types support only basic disk." (same page)
-    "ecs.s2.small": ["cloud"],
     # "Supported cloud disk types: elastic ephemeral disk, ESSD, ESSD AutoPL disks,
     # and Regional ESSD."
     # https://www.alibabacloud.com/help/en/ecs/user-guide/gpu-accelerated-compute-optimized-and-vgpu-accelerated-instance-families-1
@@ -1026,10 +1023,6 @@ _DOCS_DISK_CATEGORIES = {
     # https://www.alibabacloud.com/help/en/ecs/user-guide/overview-of-instance-families
     "ecs.r6a": ["cloud_auto", "cloud_efficiency", "cloud_essd", "cloud_ssd"],
 }
-
-
-# the per instance type DataDisk call only answers for these
-_IN_STOCK = {"WithStock", "ClosedWithStock"}
 
 
 def _supported_resources(zones: list[dict], resource_type: str) -> list[dict]:
@@ -1059,24 +1052,27 @@ def _get_instance_type_disk_categories(
 
     Uses the `DescribeAvailableResource` API endpoint with
     `DestinationResource=DataDisk` (or `SystemDisk` for the boot disk) and the
-    instance type, one call per region where the instance type is in stock
-    (`_IN_STOCK`), and returns the union over zones and regions.
+    instance type, and returns the union over zones and regions. First one call per
+    region and instance type listed in that region's availability (in any stock
+    status), then, for the listed types without an answer, one call in every
+    other region.
 
     `DescribeZones` is not used: it lists the data disk categories of a zone,
     the same list for every instance type in it (checked 2026-11-27: e.g. ESSD for
     n4, ESSD Entry for t6, both wrong per the per type calls and the docs). The per
-    type call only answers where the instance type is in stock, so types sold out
-    everywhere are left out (unknown), as are types whose calls all failed.
+    type call also answers where the instance type is out of stock, or is not listed
+    in the region's availability but is in another one (checked 2026-12-09). Types
+    with no answer anywhere (e.g. retired ones) are left out (unknown), as are
+    types whose calls all failed.
     """
     ecs_clients: dict[str, EcsClient] = _ecs_clients(vendor)
-    # regions where the instance type is in stock in any zone
+    # instance types listed in the region in any stock status
     pairs = sorted(
         {
             (region_id, supported["Value"])
             for region_id, zones in region_availability_info.items()
             if region_id in ecs_clients
             for supported in _supported_resources(zones, "InstanceType")
-            if supported.get("StatusCategory") in _IN_STOCK
         }
     )
 
@@ -1116,28 +1112,44 @@ def _get_instance_type_disk_categories(
             }
         )
 
-    vendor.progress_tracker.start_task(
-        name=f"Fetching server {destination} categories", total=len(pairs)
-    )
     merged: dict[str, set[str]] = defaultdict(set)
-    failed = 0
-    with ThreadPoolExecutor(max_workers=8) as executor:
-        for (_, instance_type), categories in zip(
-            pairs,
-            executor.map(lambda p: fetch_disk_categories(*p, destination), pairs),
-        ):
-            if categories is None:
-                failed += 1
-            else:
-                merged[instance_type].update(categories)
-            vendor.progress_tracker.advance_task()
-    vendor.progress_tracker.hide_task()
-    if failed:
-        vendor.log(
-            f"Failed to get {destination} categories in {failed} of {len(pairs)} region and "
-            "instance type pairs.",
-            level=WARN,
+
+    def ask(pairs: list[tuple[str, str]]) -> None:
+        vendor.progress_tracker.start_task(
+            name=f"Fetching server {destination} categories", total=len(pairs)
         )
+        failed = 0
+        with ThreadPoolExecutor(max_workers=8) as executor:
+            for (_, instance_type), categories in zip(
+                pairs,
+                executor.map(lambda p: fetch_disk_categories(*p, destination), pairs),
+            ):
+                if categories is None:
+                    failed += 1
+                else:
+                    merged[instance_type].update(categories)
+                vendor.progress_tracker.advance_task()
+        vendor.progress_tracker.hide_task()
+        if failed:
+            vendor.log(
+                f"Failed to get {destination} categories in {failed} of {len(pairs)} region and "
+                "instance type pairs.",
+                level=WARN,
+            )
+
+    ask(pairs)
+    # listed types without an answer: ask in the other regions as well
+    asked = set(pairs)
+    ask(
+        [
+            (region_id, instance_type)
+            for instance_type in sorted(
+                {t for _, t in pairs} - {t for t, v in merged.items() if v}
+            )
+            for region_id in ecs_clients
+            if (region_id, instance_type) not in asked
+        ]
+    )
     # no category in any region: unknown, not "no compatible storage"
     return {k: sorted(v) for k, v in merged.items() if v}
 

@@ -257,16 +257,16 @@ in `inventory_servers` / `inventory_databases` (e.g. rows the vendor API no
 longer returns); for `STORAGE_IDS_EMPTY`, check the comment next to
 `compatible_storage_ids` in the vendor module: some SKUs cannot attach storage by
 design (bare metal), others are gaps. Alibaba only answers the disk categories
-of instance types that are in stock somewhere: types sold out everywhere stay
-NULL unless the docs list their disks (`_DOCS_DISK_CATEGORIES` in
-`_alicloud.py`); when a vendor page states the supported disks of such a family,
-propose adding it there.
+of instance types that the availability lists (in any stock status): types with
+no answer in any region stay NULL unless the docs list their disks
+(`_DOCS_DISK_CATEGORIES` in `_alicloud.py`); when a vendor page states the
+supported disks of such a family, propose adding it there.
 
 `BOOTABLE_NOT_COMPATIBLE` (a boot storage in `bootable_storage_ids` that cannot
 be attached to the server) is always a bug in the vendor module.
 `bootable_storage_ids` itself is not compared against vendor pages: its rules are
 documented next to the field in each vendor module (e.g. AWS st1/sc1, Azure Ultra
-and Premium SSD v2, GCP older series, UpCloud plan tier, Vultr VX1); check those
+and Premium SSD v2, UpCloud plan tier, Vultr VX1); check those
 docs links when a vendor changes its boot disk options.
 
 For confirmed findings, look at the `code_hint` function in

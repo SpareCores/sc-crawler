@@ -896,6 +896,16 @@ def test_gcp_compatible_storage_names():
     assert "hyperdisk-throughput" not in _compatible_storage_names(
         _srv("a4x-highgpu-4g", "a4x", "GB200")
     )
+    # M4 has Throughput
+    assert "hyperdisk-throughput" in _compatible_storage_names(
+        _srv("m4-megamem-28", "m4", vcpus=28)
+    )
+    # c2d, e2, n1, n2 and n2d need account team allow-listing for Balanced (HA):
+    # not compatible
+    for series in ("c2d", "e2", "n1", "n2", "n2d"):
+        names = _compatible_storage_names(_srv(f"{series}-standard-2", series))
+        assert "hyperdisk-balanced" not in names
+        assert "hyperdisk-balanced-high-availability" not in names
     # n1-megamem uses the M1 row: Balanced and Extreme, but no Throughput
     names = _compatible_storage_names(_srv("n1-megamem-96", "n1", vcpus=96))
     assert "hyperdisk-balanced" in names
@@ -1015,7 +1025,7 @@ def test_gcp_inventory_servers_adds_compatible_storage_ids():
                 "pd-ssd",
             ],
         ),
-        # older series boot from Persistent Disk only, also the shared-core N1 types
+        # older series have no Hyperdisk Balanced, also the shared-core N1 types
         # (_search_servers puts f1-micro in the n1 series)
         ("n2-standard-80", "n2", 80, ["pd-standard", "pd-balanced", "pd-ssd"]),
         ("f1-micro", "n1", 1, ["pd-standard", "pd-balanced", "pd-ssd"]),

@@ -510,6 +510,7 @@ UPCLOUD_STORAGES = [
 ]
 
 # Block Storage tiers, hdd is the API name of the Archive tier
+# (fastest first)
 _STORAGE_TIERS = ["maxiops", "standard", "hdd"]
 
 # Speed of the bundled storage of a plan, assumed to match its Block Storage tier
@@ -930,17 +931,19 @@ def inventory_servers(vendor):
             gpu_count = server.get("gpu_amount", 0)
             gpu_fields = _parse_gpu_model(server.get("gpu_model"), gpu_count)
             storage_speeds = _storage_tier_speeds(server["storage_tier"])
-            # the OS disk of plans with storage is their first, included device, on
-            # the plan's tier ("Standard storage on Starter plans and MaxIOPS on
-            # Premium plans"); the tier of plans without storage (Cloud Native, GPU)
-            # is chosen freely
+            # plans with storage accept their own storage tier and the slower ones
+            # for the OS disk (launch-tested 2026-12-09 on PREMIUM-1xCPU-1GB:
+            # standard and hdd boot; STARTER-1xCPU-1GB: hdd boots, maxiops is
+            # rejected with TIER_INVALID; other plans are assumed to work the
+            # same); the tier of plans without storage (Cloud Native, GPU) is
+            # chosen freely (docs only). Plan tiers:
             # https://upcloud.com/docs/guides/deploy-server/
             # https://upcloud.com/docs/products/cloud-servers/configurations/
             tier = server["storage_tier"]
             if not tier:
                 bootable_storage_ids = list(_STORAGE_TIERS)
             elif tier in _STORAGE_TIERS:
-                bootable_storage_ids = [tier]
+                bootable_storage_ids = _STORAGE_TIERS[_STORAGE_TIERS.index(tier) :]
             else:
                 # unknown tier, already warned by _storage_tier_speeds
                 bootable_storage_ids = None

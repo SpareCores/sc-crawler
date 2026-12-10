@@ -111,8 +111,8 @@ def test_upcloud_inventory_servers_maps_plans():
     # the API gives the plan disk in GiB: 25 GiB is 26.8 GB
     assert rows[0]["storage_size"] == 27
     assert [disk.size for disk in rows[0]["storages"]] == [27]
-    # the OS disk is the included device, on the plan's tier
-    assert rows[0]["bootable_storage_ids"] == ["maxiops"]
+    # the OS disk is on the plan's tier or a slower one
+    assert rows[0]["bootable_storage_ids"] == ["maxiops", "standard", "hdd"]
 
 
 def test_upcloud_inventory_servers_without_plan_disk():
@@ -144,7 +144,8 @@ def test_upcloud_inventory_servers_without_plan_disk():
     ("name", "family", "storage_size", "storage_tier", "bootable"),
     [
         # Starter plans include a Standard OS disk, MaxIOPS is refused
-        ("STARTER-1xCPU-1GB", "starter", 10, "standard", ["standard"]),
+        ("STARTER-1xCPU-1GB", "starter", 10, "standard", ["standard", "hdd"]),
+        ("STARTER-1xCPU-1GB", "starter", 10, "hdd", ["hdd"]),
         # unknown tier: unknown boot disks, not a storage id we do not have
         ("PREMIUM-1xCPU-1GB", "premium", 25, "maxiops_v2", None),
         # plans without included storage boot from any tier

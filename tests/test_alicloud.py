@@ -148,7 +148,7 @@ def test_alicloud_inventory_servers_sets_family_and_series():
         _instance_type("ecs.g7.large", "ecs.g7", "General-purpose"),
         _instance_type("ecs.gn5-c4g1.xlarge", "ecs.gn5", "Compute-optimized with GPU"),
         _instance_type("ecs.hfg5.large", "ecs.hfg5", "General-purpose"),
-        # docs entry of the instance type wins over its series
+        # no docs entry: the API answer only
         _instance_type("ecs.s2.small", "ecs.s2", "General-purpose"),
         _instance_type("ecs.s2.large", "ecs.s2", "General-purpose"),
     ]
@@ -163,7 +163,10 @@ def test_alicloud_inventory_servers_sets_family_and_series():
         ),
         patch(
             "sc_crawler.vendors._alicloud._get_instance_type_disk_categories",
-            return_value={"ecs.g7.large": ["cloud_auto", "cloud_essd", "cloud_ssd"]},
+            return_value={
+                "ecs.g7.large": ["cloud_auto", "cloud_essd", "cloud_ssd"],
+                "ecs.s2.small": ["cloud_efficiency", "cloud_ssd"],
+            },
         ),
     ):
         vendor = Mock(vendor_id="alicloud")
@@ -182,7 +185,10 @@ def test_alicloud_inventory_servers_sets_family_and_series():
         "cloud_ssd",
         "cloud_efficiency",
     ]
-    assert by_id["ecs.s2.small"]["compatible_storage_ids"] == ["cloud"]
+    assert by_id["ecs.s2.small"]["compatible_storage_ids"] == [
+        "cloud_ssd",
+        "cloud_efficiency",
+    ]
     # neither API nor docs: unknown (None) and one summary warning
     assert by_id["ecs.hfg5.large"]["compatible_storage_ids"] is None
     assert by_id["ecs.s2.large"]["compatible_storage_ids"] is None
@@ -201,8 +207,8 @@ def test_alicloud_inventory_servers_bootable_storage_ids_from_system_disks():
     instance_types = [
         _instance_type("ecs.g7.large", "ecs.g7", "General-purpose"),
         _instance_type("ecs.g8.large", "ecs.g8", "General-purpose"),
-        # compatible storage from the docs only (sold out everywhere)
-        _instance_type("ecs.s2.small", "ecs.s2", "General-purpose"),
+        # compatible storage from the docs only (no API answer)
+        _instance_type("ecs.gn5-c4g1.xlarge", "ecs.gn5", "Compute-optimized with GPU"),
         # neither data nor system disks known
         _instance_type("ecs.hfg5.large", "ecs.hfg5", "General-purpose"),
     ]
@@ -226,7 +232,7 @@ def test_alicloud_inventory_servers_bootable_storage_ids_from_system_disks():
         ),
         patch(
             "sc_crawler.vendors._alicloud._get_instance_type_disk_categories",
-            side_effect=lambda vendor, info, destination="DataDisk": categories[
+            side_effect=lambda vendor, type_ids, destination="DataDisk": categories[
                 destination
             ],
         ),
@@ -242,8 +248,8 @@ def test_alicloud_inventory_servers_bootable_storage_ids_from_system_disks():
     # no SystemDisk answer: unknown, even if the data disks are known
     assert by_id["ecs.g8.large"]["compatible_storage_ids"] is not None
     assert by_id["ecs.g8.large"]["bootable_storage_ids"] is None
-    assert by_id["ecs.s2.small"]["compatible_storage_ids"] == ["cloud"]
-    assert by_id["ecs.s2.small"]["bootable_storage_ids"] is None
+    assert by_id["ecs.gn5-c4g1.xlarge"]["compatible_storage_ids"] is not None
+    assert by_id["ecs.gn5-c4g1.xlarge"]["bootable_storage_ids"] is None
     assert by_id["ecs.hfg5.large"]["bootable_storage_ids"] is None
 
 
@@ -588,10 +594,10 @@ def test_alicloud_instance_type_disk_categories_parses_responses():
                 "InstanceType",
                 [("ecs.g7.large", "WithStock"), ("ecs.n4.large", "WithoutStock")],
             ),
-            # in stock in two zones: still one call for the region
+            # listed in two zones: still one call for the region
             _availability_zone("r1b", "InstanceType", [("ecs.g7.large", "WithStock")]),
             # other resource types are ignored
-            _availability_zone("r1c", "DataDisk", [("ecs.n4.large", "WithStock")]),
+            _availability_zone("r1c", "DataDisk", [("ecs.x.large", "WithStock")]),
         ],
         "r2": [],
     }
@@ -617,28 +623,29 @@ def test_alicloud_instance_type_disk_categories_parses_responses():
         )
 
     client = SimpleNamespace(describe_available_resource_with_options=describe)
-    with patch(
-        "sc_crawler.vendors._alicloud._ecs_clients",
-        return_value={"r1": client, "r2": client},
-    ):
+    clients = {"r1": client, "r2": client}
+    with patch("sc_crawler.vendors._alicloud._ecs_clients", return_value=clients):
         result = _get_instance_type_disk_categories(
             Mock(vendor_id="alicloud"), availability
         )
-    # union over zones; sold out n4 not asked
-    assert result == {"ecs.g7.large": ["cloud_auto", "cloud_essd"]}
-    assert calls == [("r1", "ecs.g7.large")]
+    # union over zones; the sold out n4 is asked as well
+    assert result == {
+        "ecs.g7.large": ["cloud_auto", "cloud_essd"],
+        "ecs.n4.large": ["cloud_auto", "cloud_essd"],
+    }
+    assert sorted(calls) == [("r1", "ecs.g7.large"), ("r1", "ecs.n4.large")]
     # the boot disks: the SystemDisk entries of the same kind of answer
     calls.clear()
-    with patch(
-        "sc_crawler.vendors._alicloud._ecs_clients",
-        return_value={"r1": client, "r2": client},
-    ):
+    with patch("sc_crawler.vendors._alicloud._ecs_clients", return_value=clients):
         result = _get_instance_type_disk_categories(
             Mock(vendor_id="alicloud"), availability, "SystemDisk"
         )
-    assert result == {"ecs.g7.large": ["cloud_ssd"]}
-    assert calls == [("r1", "ecs.g7.large")]
-    # nothing in stock: no calls, nothing known
+    assert result == {
+        "ecs.g7.large": ["cloud_ssd"],
+        "ecs.n4.large": ["cloud_ssd"],
+    }
+    assert sorted(calls) == [("r1", "ecs.g7.large"), ("r1", "ecs.n4.large")]
+    # no regions: no calls, nothing known
     with patch("sc_crawler.vendors._alicloud._ecs_clients", return_value={}):
         assert _get_instance_type_disk_categories(Mock(), {}) == {}
 
@@ -655,29 +662,20 @@ def _data_disk_response(categories):
 
 
 def test_alicloud_instance_type_disk_categories_per_type_and_region():
+    def listed(region, type_ids):
+        return {
+            region: [
+                _availability_zone(
+                    f"{region}a", "InstanceType", [(t, "WithStock") for t in type_ids]
+                )
+            ]
+        }
+
     availability = {
-        "r1": [
-            _availability_zone(
-                "r1a",
-                "InstanceType",
-                [
-                    ("ecs.g7.large", "WithStock"),
-                    ("ecs.n4.large", "WithStock"),
-                    ("ecs.e.large", "WithStock"),
-                    ("ecs.x.large", "WithStock"),
-                    # to be retired, still in stock: asked as well
-                    ("ecs.closing.large", "ClosedWithStock"),
-                    ("ecs.old.large", "WithoutStock"),
-                ],
-            )
-        ],
-        "r2": [
-            _availability_zone(
-                "r2a",
-                "InstanceType",
-                [("ecs.g7.large", "WithStock"), ("ecs.e.large", "WithStock")],
-            )
-        ],
+        **listed("r1", ["ecs.g7.large", "ecs.n4.large", "ecs.e.large", "ecs.x.large"]),
+        **listed("r2", ["ecs.g7.large", "ecs.e.large"]),
+        # ecs.u.large is listed only here, and answers only in r1
+        **listed("r3", ["ecs.u.large"]),
     }
     answers = {
         ("r1", "ecs.g7.large"): ["cloud_essd"],
@@ -686,9 +684,13 @@ def test_alicloud_instance_type_disk_categories_per_type_and_region():
         # failed in r1, answered in r2
         ("r1", "ecs.e.large"): _api_error("InternalError"),
         ("r2", "ecs.e.large"): ["cloud_essd_entry"],
-        # empty answer: unknown, not "no storage"
+        # empty answer where listed: second pass asks the other regions too
         ("r1", "ecs.x.large"): [],
-        ("r1", "ecs.closing.large"): ["cloud_essd"],
+        ("r2", "ecs.x.large"): [],
+        ("r3", "ecs.x.large"): [],
+        ("r3", "ecs.u.large"): [],
+        ("r1", "ecs.u.large"): ["cloud_ssd"],
+        ("r2", "ecs.u.large"): [],
     }
     calls = []
 
@@ -706,28 +708,34 @@ def test_alicloud_instance_type_disk_categories_per_type_and_region():
     vendor = Mock(vendor_id="alicloud")
     with patch(
         "sc_crawler.vendors._alicloud._ecs_clients",
-        return_value={"r1": client("r1"), "r2": client("r2")},
+        return_value={r: client(r) for r in ("r1", "r2", "r3")},
     ):
         result = _get_instance_type_disk_categories(vendor, availability)
     assert result == {
         "ecs.g7.large": ["cloud", "cloud_essd"],
         "ecs.n4.large": ["cloud_efficiency", "cloud_ssd"],
         "ecs.e.large": ["cloud_essd_entry"],
-        "ecs.closing.large": ["cloud_essd"],
+        "ecs.u.large": ["cloud_ssd"],
     }
-    # only where in stock: never for the sold out type
-    assert sorted(calls) == sorted(answers)
+    # first pass: the listed pairs (7); second pass: the types without an answer
+    # (x, u) in their other regions (x: r2 and r3, u: r1 and r2); answered types are not
+    # asked again
+    assert len(calls) == len(set(calls)) == 7 + 4
+    assert sorted(calls[7:]) == [
+        ("r1", "ecs.u.large"),
+        ("r2", "ecs.u.large"),
+        ("r2", "ecs.x.large"),
+        ("r3", "ecs.x.large"),
+    ]
     vendor.log.assert_called_once()
     assert "1 of 7" in vendor.log.call_args.args[0]
 
 
-def test_alicloud_instance_type_disk_categories_raises_non_api_errors():
-    availability = {
-        "r1": [
-            _availability_zone("r1a", "InstanceType", [("ecs.g7.large", "WithStock")])
-        ]
-    }
+def _listed(type_id):
+    return {"r1": [_availability_zone("r1a", "InstanceType", [(type_id, "WithStock")])]}
 
+
+def test_alicloud_instance_type_disk_categories_raises_non_api_errors():
     def describe(request, runtime):
         raise AttributeError("changed SDK")
 
@@ -738,14 +746,16 @@ def test_alicloud_instance_type_disk_categories_raises_non_api_errors():
         },
     ):
         with pytest.raises(AttributeError):
-            _get_instance_type_disk_categories(Mock(vendor_id="alicloud"), availability)
+            _get_instance_type_disk_categories(
+                Mock(vendor_id="alicloud"), _listed("ecs.g7.large")
+            )
 
 
 def test_alicloud_instance_type_disk_categories_raises_on_missing_instance_type():
     zone = _availability_zone("r1a", "InstanceType", [("ecs.g7.large", "WithStock")])
-    # an in-stock item without the instance type: fail loudly, never ask for None
+    # a listed item without the instance type: fail loudly, never ask for None
     supported = zone["AvailableResources"]["AvailableResource"][0]["SupportedResources"]
-    supported["SupportedResource"].append({"StatusCategory": "WithStock"})
+    supported["SupportedResource"].append({"StatusCategory": "WithoutStock"})
     with patch(
         "sc_crawler.vendors._alicloud._ecs_clients",
         return_value={"r1": SimpleNamespace()},
@@ -757,11 +767,6 @@ def test_alicloud_instance_type_disk_categories_raises_on_missing_instance_type(
 
 
 def test_alicloud_instance_type_disk_categories_retries_transient_errors():
-    availability = {
-        "r1": [
-            _availability_zone("r1a", "InstanceType", [("ecs.g7.large", "WithStock")])
-        ]
-    }
     responses = [
         _api_error("Throttling.User"),
         _network_error("Read timed out."),
@@ -784,7 +789,7 @@ def test_alicloud_instance_type_disk_categories_retries_transient_errors():
         ),
         patch("sc_crawler.vendors._alicloud.sleep") as sleep,
     ):
-        result = _get_instance_type_disk_categories(vendor, availability)
+        result = _get_instance_type_disk_categories(vendor, _listed("ecs.g7.large"))
     assert result == {"ecs.g7.large": ["cloud_essd"]}
     assert sleep.call_count == 2
     vendor.log.assert_not_called()
