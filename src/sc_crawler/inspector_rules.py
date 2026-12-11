@@ -122,6 +122,8 @@ def block_reasons(
         - `bw_mem` and `membench`: a few servers with identified performance issues while running this task.
         - `nvidia_smi` and `nvbandwidth`: servers without GPUs.
         - Not enough memory: `membench` needs 0.9 GB; `compression_text`, `ffmpeg` and `llm` 1 GB; `pgbench_postgres_ro_durable` 2 GB; `geekbench` 2.1 GB; `vllm` 8 GB.
+        - `vllm__llama_70b`: servers without GPUs, including those with only other accelerators (the bitsandbytes-quantized model
+          is GPU-only, see `model_requires_gpu` in sc-images `vllm-common/benchmark.py`).
         - `vllm`: fewer than 2 vCPUs (server and GuideLLM contend for the single core; no successful measurements observed).
         - `geekbench` and `passmark`: more than 32 vCPUs, as they don't scale beyond that.
         - `storage`: no bundled storage.
@@ -130,7 +132,8 @@ def block_reasons(
     Args:
         resource: The server or managed database.
         tasks: Name of an inspector task, or a list of them. Subtask names
-            (`<task>__<subtask>`) are checked as their parent task.
+            (`<task>__<subtask>`) are blocked by the rules of their parent task
+            and by the rules written for the subtask itself.
 
     Returns:
         The reasons per task, with an empty list for a task that can run.
@@ -141,6 +144,7 @@ def block_reasons(
     results = {task: [] for task in tasks}
     for task in tasks:
         # subtasks (e.g. `llm__phi_4`) follow the rules of their parent task
+        # (`name`), and can have rules of their own (matched on the full `task`)
         name = task.split("__")[0]
         if resource.vendor_id in _PAUSED_VENDORS and not is_credit_exempt(
             resource, name
@@ -186,6 +190,13 @@ def block_reasons(
                 AcceleratorType.GPU,
             ):
                 results[task].append("No GPUs available.")
+
+        # same GPU check as above (not listing the non-GPU accelerator types)
+        if task == "vllm__llama_70b" and (
+            resource.accelerator_count == 0
+            or resource.accelerator_type not in (None, AcceleratorType.GPU)
+        ):
+            results[task].append("No GPUs available.")
 
         for memreq in [
             ("membench", 0.9),
