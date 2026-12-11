@@ -557,6 +557,55 @@ def _log_cannot_update_server(server: "Server", key, e, exc_info=False):
     )
 
 
+def _llm_resource_tracker_note(
+    model_name: str, record: dict, measurement: str, metafields: dict
+) -> str | None:
+    """Note on LLM scores slowed down by resource-tracker 0.1.7 to 0.1.18.
+
+    These versions read `/proc/<pid>/smaps_rollup` on every sample, which walks
+    all resident pages of the memory-mapped model, so CPU inference with
+    llama.cpp got slower in proportion to the model size. Only Llama 3.3 70B
+    lost more than about 6% (see SpareCores/resource-tracker-rs#40), so only
+    its scores get a note. A note goes away when the server is benchmarked
+    again with resource-tracker 0.1.19 or later.
+
+    The affected runs are selected by date, as meta.json does not record the
+    resource-tracker version: all LLM runs from May 26 to December 10, 2026 used
+    an affected version.
+
+    Args:
+        model_name: File name of the model.
+        record: A row of the llama-bench JSON output.
+        measurement: `text_generation` or `prompt_processing`.
+        metafields: The benchmark metafields, including `environment.measured_at`.
+
+    Returns:
+        The note for CPU runs of Llama 3.3 70B measured with the affected
+        resource-tracker versions (May 26 to December 10, 2026), otherwise `None`.
+    """
+    if model_name != "Llama-3.3-70B-Instruct-Q4_K_M.gguf":
+        return None
+    # 999 is the full GPU offload of benchmark.py, lower values are its
+    # fallbacks to (partial) CPU inference
+    if record.get("n_gpu_layers", 0) >= 999:
+        return None
+    measured_at = datetime.fromisoformat(metafields["environment"]["measured_at"])
+    if not (
+        datetime(2026, 5, 26, tzinfo=UTC)
+        <= measured_at
+        < datetime(2026, 12, 11, tzinfo=UTC)
+    ):
+        return None
+    underestimate = {
+        "text_generation": "about 30%",
+        "prompt_processing": "5-17%",
+    }[measurement]
+    return (
+        "Measured with resource-tracker <0.1.19, which slowed down CPU inference "
+        f"of large models: this score is likely underestimated by {underestimate}."
+    )
+
+
 def inspect_server_benchmarks(server: "Server") -> List[dict]:
     """Generate a list of BenchmarkScore-like dicts for the Server."""
     benchmarks = []
@@ -971,15 +1020,19 @@ def inspect_server_benchmarks(server: "Server") -> List[dict]:
                         "model": model_name,
                         "tokens": tokens,
                     }
+                    metafields = _benchmark_metafields(
+                        server,
+                        framework=llm_folder,
+                        benchmark_id=":".join([framework, measurement]),
+                    )
                     rows.append(
                         {
-                            **_benchmark_metafields(
-                                server,
-                                framework=llm_folder,
-                                benchmark_id=":".join([framework, measurement]),
-                            ),
+                            **metafields,
                             "config": config,
                             "score": float(record["avg_ts"]),
+                            "note": _llm_resource_tracker_note(
+                                model_name, record, measurement, metafields
+                            ),
                         }
                     )
             benchmarks.extend(rows)

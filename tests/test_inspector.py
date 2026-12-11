@@ -533,6 +533,88 @@ def test_llm_scores_fall_back_to_legacy_folder(tmp_path, monkeypatch):
     }
 
 
+@pytest.mark.parametrize(
+    "folder, end, n_gpu_layers, notes",
+    [
+        # CPU run in the window: one note per measurement
+        (
+            "llm__llama_3_3_70b",
+            "2026-12-10T15:00:00",
+            0,
+            {
+                "llm_speed:prompt_processing": "5-17%",
+                "llm_speed:text_generation": "about 30%",
+            },
+        ),
+        # partial GPU offload is still mostly CPU inference
+        (
+            "llm__llama_3_3_70b",
+            "2026-06-10T00:00:00",
+            40,
+            {
+                "llm_speed:prompt_processing": "5-17%",
+                "llm_speed:text_generation": "about 30%",
+            },
+        ),
+        # inclusive start of the window
+        (
+            "llm__llama_3_3_70b",
+            "2026-05-26T00:00:00",
+            0,
+            {
+                "llm_speed:prompt_processing": "5-17%",
+                "llm_speed:text_generation": "about 30%",
+            },
+        ),
+        # no `n_gpu_layers` in the row: CPU run
+        (
+            "llm__llama_3_3_70b",
+            "2026-07-01T00:00:00",
+            None,
+            {
+                "llm_speed:prompt_processing": "5-17%",
+                "llm_speed:text_generation": "about 30%",
+            },
+        ),
+        # full GPU offload, or measured before or after the window
+        ("llm__llama_3_3_70b", "2026-07-01T00:00:00", 999, {}),
+        ("llm__llama_3_3_70b", "2026-05-22T00:00:00", 0, {}),
+        ("llm__llama_3_3_70b", "2026-12-11T00:00:00", 0, {}),
+        # smaller models are slowed down much less, so they get no note
+        ("llm__phi_4", "2026-07-01T00:00:00", 0, {}),
+    ],
+)
+def test_llm_resource_tracker_slowdown_note(
+    tmp_path, monkeypatch, folder, end, n_gpu_layers, notes
+):
+    model = (
+        "Llama-3.3-70B-Instruct-Q4_K_M" if folder == "llm__llama_3_3_70b" else "phi-4"
+    )
+    gpu_layers = "" if n_gpu_layers is None else f', "n_gpu_layers": {n_gpu_layers}'
+    rows = "".join(
+        f'{{"model_filename": "/models/{model}.gguf", "n_prompt": {n_prompt}, '
+        f'"n_gen": {n_gen}, "avg_ts": 1.0{gpu_layers}}}\n'
+        for n_prompt, n_gen in [(512, 0), (0, 128)]
+    )
+    server = _variant_server(
+        tmp_path,
+        monkeypatch,
+        {f"0/{folder}/stdout": rows, f"0/{folder}/meta.json": _llm_meta(0, end)},
+    )
+    scores = [
+        b
+        for b in inspect_server_benchmarks(server)
+        if b["benchmark_id"].startswith("llm_speed")
+    ]
+    assert len(scores) == 2
+    for score in scores:
+        expected = notes.get(score["benchmark_id"])
+        if expected is None:
+            assert score["note"] is None
+        else:
+            assert score["note"].endswith(f"underestimated by {expected}.")
+
+
 def test_inspector_task_images(tmp_path, monkeypatch):
     catalogue = tmp_path / "tasks.yaml"
     catalogue.write_text(
