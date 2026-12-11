@@ -347,6 +347,7 @@ class ScModel(SQLModel, metaclass=ScMetaModel):
         session: Session,
         ignored: List[str] = ["observed_at"],
         progress: Optional[Progress] = None,
+        vendors: Optional[List[str]] = None,
     ) -> dict:
         """Hash the content of the rows.
 
@@ -354,13 +355,20 @@ class ScModel(SQLModel, metaclass=ScMetaModel):
             session: Database connection to use for object lookups.
             ignored: List of column names to exclude from hashing.
             progress: Optional progress bar to track the status of the hashing.
+            vendors: Optional list of vendor ids to hash only their rows.
+                The table must have a `vendor_id` column.
 
         Returns:
             Dictionary of the row hashes keyed by the JSON dump of primary keys.
         """
         pks = sorted(cls.get_columns()["primary_keys"])
-        rows = session.exec(statement=select(cls))
-        row_count = session.exec(select(func.count()).select_from(cls)).one()
+        query = select(cls)
+        count_query = select(func.count()).select_from(cls)
+        if vendors:
+            query = query.where(cls.vendor_id.in_(vendors))
+            count_query = count_query.where(cls.vendor_id.in_(vendors))
+        rows = session.exec(statement=query)
+        row_count = session.exec(count_query).one()
         if progress:
             table_task_id = progress.add_task(
                 cls.get_table_name(),

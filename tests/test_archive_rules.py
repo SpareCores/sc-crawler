@@ -1,6 +1,8 @@
 from datetime import datetime
-from json import dumps
+from json import dumps, loads
 from os.path import join
+from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 from alembic.script import ScriptDirectory
@@ -11,6 +13,7 @@ from sqlmodel import Session, create_engine, select, update
 from typer.testing import CliRunner
 
 from sc_crawler import cli as cli_module
+from sc_crawler import tables as tables_module
 from sc_crawler.alembic_helpers import get_revision, pkg_folder
 from sc_crawler.archive_rules import archive_rules
 from sc_crawler.cli import cli, supported_vendors
@@ -25,6 +28,7 @@ from sc_crawler.tables import (
     ArchiveRule,
     Benchmark,
     BenchmarkScore,
+    Country,
     Region,
     Server,
     ServerPrice,
@@ -37,6 +41,7 @@ from sc_crawler.utils import (
     hash_database,
     table_name_to_model,
 )
+from sc_crawler.vendors import gcp, hcloud
 
 # child tables of the archived records, as listed in the RFC on archived records
 CHILD_TABLES = {
@@ -761,6 +766,76 @@ def test_copy_exclude_status_leaves_out_rows_referencing_left_out_rows(tmp_path)
             assert _statuses(session, model) == {"static_web:rps": Status.ACTIVE}
 
 
+def test_copy_include_vendor(tmp_path):
+    source = tmp_path / "source.sqlite"
+    with Session(_engine(source)) as session:
+        session.add_all(
+            [
+                _region("nbg1"),
+                _region("old", Status.INACTIVE),
+                _region("europe-west1", vendor_id="gcp"),
+                _region("eastus", vendor_id="azure"),
+                _benchmark("static_web:rps"),
+                _score("static_web:rps"),
+            ]
+        )
+        ArchiveRule.apply(session)
+        session.commit()
+    args = ["copy", "--source", f"sqlite:///{source}", "--target"]
+
+    target = f"sqlite:///{tmp_path / 'hcloud.sqlite'}"
+    result = runner.invoke(cli, [*args, target, "--include-vendor", "hcloud"])
+    assert result.exit_code == 0, result.output
+    with Session(create_engine(target)) as session:
+        assert _statuses(session, Region) == {
+            "nbg1": Status.ACTIVE,
+            "old": Status.INACTIVE,
+        }
+        assert _statuses(session, BenchmarkScore) == {"static_web:rps": Status.ACTIVE}
+        # tables without a vendor are copied whole
+        assert _statuses(session, Benchmark) == {"static_web:rps": Status.ACTIVE}
+        assert len(session.exec(select(ArchiveRule)).all()) == len(archive_rules)
+
+    target = f"sqlite:///{tmp_path / 'gcp.sqlite'}"
+    result = runner.invoke(cli, [*args, target, "--include-vendor", "gcp"])
+    assert result.exit_code == 0, result.output
+    with Session(create_engine(target)) as session:
+        assert _statuses(session, Region) == {"europe-west1": Status.ACTIVE}
+        assert _statuses(session, BenchmarkScore) == {}
+        assert _statuses(session, Benchmark) == {"static_web:rps": Status.ACTIVE}
+
+    target = f"sqlite:///{tmp_path / 'two.sqlite'}"
+    result = runner.invoke(
+        cli,
+        [
+            *[*args, target, "--include-vendor", "hcloud", "--include-vendor", "gcp"],
+            *["--exclude-status", "inactive"],
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    with Session(create_engine(target)) as session:
+        assert _statuses(session, Region) == {
+            "nbg1": Status.ACTIVE,
+            "europe-west1": Status.ACTIVE,
+        }
+
+    target = f"sqlite:///{tmp_path / 'all.sqlite'}"
+    result = runner.invoke(cli, [*args, target])
+    assert result.exit_code == 0, result.output
+    with Session(create_engine(target)) as session:
+        assert set(_statuses(session, Region)) == {
+            "nbg1",
+            "old",
+            "europe-west1",
+            "eastus",
+        }
+
+    result = runner.invoke(
+        cli, [*args, f"sqlite:///{tmp_path / 'x.sqlite'}", "--include-vendor", "foo"]
+    )
+    assert result.exit_code != 0
+
+
 def test_copy_validates_only_the_copied_rows(tmp_path):
     source = tmp_path / "source.sqlite"
     with Session(_engine(source)) as session:
@@ -983,6 +1058,187 @@ def test_sync_applies_the_rules_to_the_synced_tables_only(tmp_path):
         assert _statuses(session, Zone) == {"2": Status.ACTIVE}
 
 
+def test_hash_vendors():
+    with Session(_engine()) as session:
+        session.add_all(
+            [
+                _region("nbg1"),
+                _region("europe-west1", vendor_id="gcp"),
+                _region("eastus", vendor_id="azure"),
+            ]
+        )
+        session.commit()
+        assert len(Region.hash(session)) == 3
+        assert len(Region.hash(session, vendors=[])) == 3
+        hashes = Region.hash(session, vendors=["hcloud", "gcp"])
+        assert {loads(k)["region_id"] for k in hashes} == {"nbg1", "europe-west1"}
+        assert Region.hash(session, vendors=["aws"]) == {}
+
+
+def test_sync_include_vendor(tmp_path):
+    source = tmp_path / "source.sqlite"
+    target = tmp_path / "target.sqlite"
+    with Session(_engine(source)) as session:
+        session.add_all([_region("nbg1"), _region("fsn1")])
+        ArchiveRule.apply(session)
+        session.commit()
+    with Session(_engine(target)) as session:
+        session.add_all(
+            [
+                _region("nbg1"),
+                _region("gone"),
+                _region("europe-west1", vendor_id="gcp"),
+                _region("eastus", vendor_id="azure"),
+                _benchmark("static_web:rps"),
+            ]
+        )
+        session.commit()
+
+    def sync(*args):
+        result = runner.invoke(
+            cli,
+            [
+                "sync",
+                *["--source", f"sqlite:///{source}", "--target", f"sqlite:///{target}"],
+                *args,
+            ],
+        )
+        with Session(create_engine(f"sqlite:///{target}")) as session:
+            return (
+                result,
+                _statuses(session, Region),
+                _statuses(session, Benchmark),
+                session.exec(select(ArchiveRule)).all(),
+            )
+
+    # the other vendors and the tables without vendor_id are left unchanged
+    result, regions, benchmarks, rules = sync("--include-vendor", "hcloud")
+    assert result.exit_code == 0, result.output
+    assert (
+        "Skipping tables without vendor_id: "
+        "country, compliance_framework, benchmark, archive_rule"
+    ) in result.output
+    assert regions == {
+        "nbg1": Status.ACTIVE,
+        "fsn1": Status.ACTIVE,
+        "gone": Status.INACTIVE,
+        "europe-west1": Status.ACTIVE,
+        "eastus": Status.ACTIVE,
+    }
+    assert benchmarks == {"static_web:rps": Status.ACTIVE}
+    assert rules == []
+
+    # nothing to sync on the second run
+    with Session(create_engine(f"sqlite:///{target}")) as session:
+        observed_at = dict(
+            session.exec(select(Region.region_id, Region.observed_at)).all()
+        )
+    result, *_ = sync("--include-vendor", "hcloud")
+    assert result.exit_code == 0, result.output
+    with Session(create_engine(f"sqlite:///{target}")) as session:
+        assert observed_at == dict(
+            session.exec(select(Region.region_id, Region.observed_at)).all()
+        )
+
+    # no message when the tables without vendor_id are not synced anyway
+    result, *_ = sync("--include-vendor", "hcloud", "--sync-tables", "region")
+    assert result.exit_code == 0, result.output
+    assert "Skipping tables" not in result.output
+
+    # several vendors: the rows of each missing from the source are inactivated
+    result, regions, *_ = sync("--include-vendor", "hcloud", "--include-vendor", "gcp")
+    assert result.exit_code == 0, result.output
+    assert regions["europe-west1"] == Status.INACTIVE
+    assert regions["eastus"] == Status.ACTIVE
+
+    # without the filter, all rows missing from the source are inactivated
+    result, regions, benchmarks, rules = sync()
+    assert result.exit_code == 0, result.output
+    assert regions["eastus"] == Status.INACTIVE
+    assert benchmarks == {"static_web:rps": Status.INACTIVE}
+    assert len(rules) == len(archive_rules)
+
+    result, *_ = sync("--include-vendor", "foo")
+    assert result.exit_code != 0
+
+
+def test_sync_refuses_a_source_without_some_vendors_of_the_target(tmp_path):
+    source = tmp_path / "source.sqlite"
+    target = tmp_path / "target.sqlite"
+    with Session(_engine(source)) as session:
+        session.merge(hcloud)
+        session.add(_region("nbg1"))
+        session.commit()
+    with Session(_engine(target)) as session:
+        session.merge(hcloud)
+        session.merge(gcp)
+        session.add_all([_region("nbg1"), _region("europe-west1", vendor_id="gcp")])
+        session.commit()
+    args = [
+        "sync",
+        "--source",
+        f"sqlite:///{source}",
+        "--target",
+        f"sqlite:///{target}",
+    ]
+
+    result = runner.invoke(cli, args)
+    assert result.exit_code == 1
+    assert "Vendors found in the target but not in the source: gcp." in result.output
+    with Session(create_engine(f"sqlite:///{target}")) as session:
+        assert _statuses(session, Region)["europe-west1"] == Status.ACTIVE
+
+    result = runner.invoke(cli, [*args, "--include-vendor", "hcloud"])
+    assert result.exit_code == 0, result.output
+    with Session(create_engine(f"sqlite:///{target}")) as session:
+        assert _statuses(session, Region)["europe-west1"] == Status.ACTIVE
+
+
+def test_sync_scd_include_vendor(tmp_path):
+    source = tmp_path / "source.sqlite"
+    target = tmp_path / "target.sqlite"
+    with Session(_engine(source)) as session:
+        session.add_all([_region("nbg1"), _region("fsn1")])
+        session.commit()
+    target_engine = _engine(target)
+    for table in tables_scd:
+        table.__table__.create(target_engine)
+    with Session(target_engine) as session:
+        session.add_all(
+            [
+                _region("nbg1"),
+                _region("gone"),
+                _region("europe-west1", vendor_id="gcp"),
+            ]
+        )
+        session.commit()
+    args = [
+        "sync",
+        "--source",
+        f"sqlite:///{source}",
+        "--target",
+        f"sqlite:///{target}",
+    ]
+
+    def scd_regions():
+        with Session(create_engine(f"sqlite:///{target}")) as session:
+            region_scd = Region.get_scd()
+            return session.exec(select(region_scd.region_id, region_scd.status)).all()
+
+    # the changes of the vendor are written to the SCD table only
+    result = runner.invoke(cli, [*args, "--scd", "--include-vendor", "hcloud"])
+    assert result.exit_code == 0, result.output
+    assert sorted(scd_regions()) == [
+        ("fsn1", Status.ACTIVE),
+        ("gone", Status.INACTIVE),
+    ]
+
+    # without the filter, the other vendor is inactivated as well
+    result = runner.invoke(cli, [*args, "--scd"])
+    assert result.exit_code == 0, result.output
+    assert ("europe-west1", Status.INACTIVE) in scd_regions()
+
+
 def test_unmatched_archive_rules():
     source, target = _engine(), _engine()
     with Session(source) as source_session, Session(target) as target_session:
@@ -1102,3 +1358,52 @@ def test_pull_applies_the_archive_rules_as_last_step(tmp_path):
         assert [r.match for r in rules if r.status == Status.INACTIVE] == [
             {"benchmark_id": "removed-rule"}
         ]
+
+
+@pytest.mark.parametrize("workload_profiles", [True, False])
+def test_pull_without_vendors(tmp_path, monkeypatch, workload_profiles):
+    """The final job of the parallel crawl: only the steps shared by the vendors."""
+    connection_string = f"sqlite:///{tmp_path / 'db.sqlite'}"
+    result = runner.invoke(
+        cli, ["schemas", "upgrade", "--connection-string", connection_string]
+    )
+    assert result.exit_code == 0, result.output
+    # no download of the inspector task catalogue
+    monkeypatch.setattr(cli_module, "inspector_task_images", lambda: {})
+    calls = []
+    monkeypatch.setattr(
+        cli_module, "recompute_workload_profiles", lambda session: calls.append(1) or 0
+    )
+
+    args = ["pull", "--connection-string", connection_string]
+    for vendor in supported_vendors:
+        args += ["--exclude-vendor", vendor.vendor_id]
+    if not workload_profiles:
+        args.append("--no-workload-profiles")
+    result = runner.invoke(cli, args)
+    assert result.exit_code == 0, result.output
+    assert "All vendors failed" not in result.output
+
+    assert len(calls) == (1 if workload_profiles else 0)
+    with Session(create_sc_engine(connection_string)) as session:
+        assert session.exec(select(Country)).first()
+        assert session.exec(select(Benchmark)).first()
+        assert len(session.exec(select(ArchiveRule)).all()) == len(archive_rules)
+
+
+def test_inventory_servers_keeps_the_workload_profile_scores(monkeypatch):
+    """Only `recompute_workload_profiles` resets them, so that `pull --no-workload-profiles` keeps them."""
+    monkeypatch.setattr(tables_module, "inspector_data_path", lambda: None)
+    monkeypatch.setattr(tables_module, "descriptions_data_path", lambda: None)
+    with Session(_engine()) as session:
+        session.add_all([_score("static_web:rps"), _score("workload_profile:web")])
+        vendor = session.merge(hcloud)
+        session.commit()
+        vendor.session = session
+        vendor.progress_tracker = MagicMock()
+        vendor._methods = SimpleNamespace(inventory_servers=lambda vendor: [])
+        vendor.inventory_servers()
+        assert _statuses(session, BenchmarkScore) == {
+            "static_web:rps": Status.INACTIVE,
+            "workload_profile:web": Status.ACTIVE,
+        }

@@ -358,12 +358,19 @@ def copy(
             help="Leave out the rows with this status, e.g. `archived`. Can be specified multiple times.",
         ),
     ] = [],
+    include_vendor: Annotated[
+        List[Vendors],
+        typer.Option(
+            help="Copy only the rows of this vendor, plus the tables without a vendor (e.g. countries). Can be specified multiple times."
+        ),
+    ] = [],
 ):
     """Copy the standard Crawler tables of a database into a blank database.
 
     All rows are copied by default. Use `--exclude-status` to leave out rows,
     e.g. the archived records that are kept only for history. Rows referencing
     a left out row (e.g. the zones of an excluded region) are also left out.
+    Use `--include-vendor` to copy only some vendors' rows.
     """
 
     source_engine = create_engine(source, pool_pre_ping=True)
@@ -412,6 +419,10 @@ def copy(
             ]
             copied = 0
             query = select(table.__table__)
+            if include_vendor and "vendor_id" in table.__table__.c:
+                query = query.where(
+                    table.__table__.c.vendor_id.in_([v.value for v in include_vendor])
+                )
             primary_keys = table.get_columns()["primary_keys"]
             # rows differing only in the key order of a JSON primary key become
             # duplicates when validated, so keep the last observed one
@@ -500,6 +511,12 @@ def sync(
             help="New/updated/deleted rows of a table to be logged. Can be specified multiple times."
         ),
     ] = table_names,
+    include_vendor: Annotated[
+        List[Vendors],
+        typer.Option(
+            help="Sync only the rows of this vendor, skipping the tables without a vendor (e.g. countries). Can be specified multiple times."
+        ),
+    ] = [],
 ):
     """Sync a database to another one.
 
@@ -522,6 +539,14 @@ def sync(
     standard or SCD tables. When updating the SCD tables, the hashing still
     happens on the standard tables/views, which are probably based on the
     most recent records of the SCD tables.
+
+    Use `--include-vendor` to sync only some vendors' rows, e.g. when the
+    `source` database has only those vendors' rows: the rows of the other
+    vendors are not compared, so they are not marked inactive. The tables
+    without a `vendor_id` column (e.g. benchmarks and archive rules) are
+    skipped, so that parallel syncs of different vendors don't write the same
+    rows: sync them with a run without `--include-vendor`, e.g. once after all
+    the vendors.
     """
 
     source_engine = create_engine(source, pool_pre_ping=True)
@@ -538,6 +563,21 @@ def sync(
             "Upgrade the database(s) before trying again!"
         )
         raise typer.Exit(code=1)
+
+    # a source without some vendors of the target would mark all their rows inactive
+    if not include_vendor:
+        with Session(source_engine) as session:
+            source_vendors = set(session.exec(select(Vendor.vendor_id)).all())
+        with Session(target_engine) as session:
+            target_vendors = set(session.exec(select(Vendor.vendor_id)).all())
+        missing = sorted(target_vendors - source_vendors)
+        if missing:
+            print(
+                "Vendors found in the target but not in the source: "
+                + ", ".join(missing)
+                + ". Use --include-vendor to sync only the source's vendors."
+            )
+            raise typer.Exit(code=1)
 
     ps = Progress(
         TimeElapsedColumn(),
@@ -560,12 +600,33 @@ def sync(
     exclude_tables = [
         t for t in tables if t.get_table_name() not in [t.value for t in sync_tables]
     ]
+    vendors = [v.value for v in include_vendor]
+    if vendors:
+        skipped_tables = [
+            t
+            for t in tables
+            if "vendor_id" not in t.__table__.c and t not in exclude_tables
+        ]
+        if skipped_tables:
+            print(
+                "Skipping tables without vendor_id: "
+                + ", ".join(t.get_table_name() for t in skipped_tables)
+            )
+        exclude_tables += skipped_tables
     with Live(g):
         source_hash = hash_database(
-            source, level=HashLevels.ROW, progress=ps, exclude_tables=exclude_tables
+            source,
+            level=HashLevels.ROW,
+            progress=ps,
+            exclude_tables=exclude_tables,
+            vendors=vendors,
         )
         target_hash = hash_database(
-            target, level=HashLevels.ROW, progress=pt, exclude_tables=exclude_tables
+            target,
+            level=HashLevels.ROW,
+            progress=pt,
+            exclude_tables=exclude_tables,
+            vendors=vendors,
         )
     actions = {
         k: {table: [] for table in source_hash.keys()}
@@ -629,9 +690,10 @@ def sync(
                     # look up the status of all rows at once instead of
                     # loading the rows found only in the target one by one
                     pks = model.get_columns()["primary_keys"]
-                    rows = session.exec(
-                        select(*[getattr(model, pk) for pk in pks], model.status)
-                    )
+                    query = select(*[getattr(model, pk) for pk in pks], model.status)
+                    if vendors:
+                        query = query.where(model.vendor_id.in_(vendors))
+                    rows = session.exec(query)
                     statuses = {
                         model.pk_key(dict(zip(pks, row[:-1]))): row[-1] for row in rows
                     }
@@ -913,9 +975,19 @@ def pull(
         int,
         typer.Option(help="Cache Time-to-live in minutes. Defaults to one day."),
     ] = 60 * 24,  # 1 day
+    workload_profiles: Annotated[
+        bool,
+        typer.Option(
+            help="Compute the workload profile scores after pulling the servers."
+        ),
+    ] = True,
 ):
     """
     Pull data from available vendor APIs and store in a database.
+
+    The workload profile scores are computed from the benchmark scores of all
+    vendors in the database, so use `--no-workload-profiles` when the database
+    has only some vendors' data.
 
     As the last step, the archive rules (see `sc_crawler.archive_rules`) are
     stored in the database, and the records they match are marked as archived.
@@ -1110,7 +1182,7 @@ def pull(
                     "All vendors failed due to errors: " + ", ".join(failed_vendors)
                 )
 
-            if Records.servers in records:
+            if workload_profiles and Records.servers in records:
                 task_id = pbars.tasks.add_task(
                     "Computing workload profile scores", total=None
                 )

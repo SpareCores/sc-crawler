@@ -69,6 +69,7 @@ def hash_database(
     ignored: List[str] = ["observed_at"],
     progress: Optional[Progress] = None,
     exclude_tables: List[ScModel] = [],
+    vendors: Optional[List[str]] = None,
 ) -> Union[str, dict]:
     """Hash the content of a database.
 
@@ -78,6 +79,8 @@ def hash_database(
         ignored: List of column names to be ignored during hashing.
         progress: Optional progress bar to track the status of the hashing.
         exclude_tables: Optional list of tables not to be hashed.
+        vendors: Optional list of vendor ids to hash only their rows.
+            All tables to be hashed must have a `vendor_id` column.
 
     Returns:
         A single SHA1 hash or dict of hashes, depending on the level.
@@ -95,7 +98,9 @@ def hash_database(
         hashes = {}
         for table in tables_to_sync:
             table_name = table.get_table_name()
-            hashes[table_name] = table.hash(session, ignored=ignored, progress=progress)
+            hashes[table_name] = table.hash(
+                session, ignored=ignored, progress=progress, vendors=vendors
+            )
             if progress:
                 progress.update(tables_task_id, advance=1)
 
