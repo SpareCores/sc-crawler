@@ -70,6 +70,44 @@ _GCP_RENAMED_MACHINE_TYPES = {
     "1742001": "1742018",  # z3-highmem-176 -> z3-highmem-176-standardlssd
 }
 
+# Azure regions where `inventory_zones` created the dummy "0" zone before the
+# region got real availability zones ("1", "2" and "3"). If the zone mappings
+# API leaves out one of these regions on a run, its fallback "0" zone and
+# prices are archived as well.
+_AZURE_REGIONS_WITH_DUMMY_ZONE = [
+    "austriaeast",
+    "belgiumcentral",
+    "chilecentral",
+    "denmarkeast",
+    "indonesiacentral",
+    "japanwest",
+    "malaysiawest",
+]
+
+# Regions dropped from the inventory, with their zones: closed by the vendor,
+# or excluded on purpose by the vendor module.
+_DROPPED_REGIONS = {
+    # https://www.alibabacloud.com/help/en/auto-scaling/developer-reference/api-ess-2022-02-22-endpoint
+    ("alicloud", "cn-fuzhou"): "Closed down by Alibaba Cloud.",
+    ("alicloud", "cn-nanjing"): "Closed down by Alibaba Cloud.",
+    # returned by the API for one day only, no public docs (Tamás, 2026-12-10)
+    ("alicloud", "cn-hangzhou-acdr-ut-3"): "Not a public region.",
+    # skipped in `_azure.inventory_regions`, and not listed at
+    # https://learn.microsoft.com/en-us/azure/reliability/regions-list
+    ("azure", "brazilus"): "Not a production region, excluded from the inventory.",
+    ("azure", "eastusstg"): "Staging region, excluded from the inventory.",
+    ("azure", "southcentralusstg"): "Staging region, excluded from the inventory.",
+    # skipped in `_ovh._get_regions` as offering neither instances nor databases
+    ("ovh", "AP-SOUTHEAST-SYD"): "Storage-only region, excluded from the inventory.",
+    ("ovh", "CA-EAST-TOR"): "Storage-only region, excluded from the inventory.",
+    ("ovh", "RBX-ARCHIVE"): "Storage-only region, excluded from the inventory.",
+    # no longer returned by the regions API, nor listed on
+    # https://www.vultr.com/features/datacenter-regions/ (Tamás, 2026-12-10)
+    ("vultr", "cmh"): "Not offered anymore by Vultr.",
+    ("vultr", "msp"): "Not offered anymore by Vultr.",
+    ("vultr", "stl"): "Not offered anymore by Vultr.",
+}
+
 archive_rules: List[ArchiveRule] = [
     *[
         ArchiveRule(
@@ -90,6 +128,25 @@ archive_rules: List[ArchiveRule] = [
             reason=_HCLOUD_REASON,
         )
         for old, new in _HCLOUD_DATACENTER_TO_LOCATION.items()
+    ],
+    *[
+        ArchiveRule(
+            table_name="zone",
+            match={"vendor_id": "azure", "region_id": region, "zone_id": "0"},
+            reason=(
+                "Dummy zone of a region without availability zones, "
+                "not needed since the region got real zones."
+            ),
+        )
+        for region in _AZURE_REGIONS_WITH_DUMMY_ZONE
+    ],
+    *[
+        ArchiveRule(
+            table_name="region",
+            match={"vendor_id": vendor_id, "region_id": region_id},
+            reason=reason,
+        )
+        for (vendor_id, region_id), reason in _DROPPED_REGIONS.items()
     ],
     *[
         ArchiveRule(
