@@ -558,7 +558,7 @@ def _log_cannot_update_server(server: "Server", key, e, exc_info=False):
 
 
 def _llm_resource_tracker_note(
-    record: dict, measurement: str, metafields: dict
+    model_name: str, record: dict, measurement: str, metafields: dict
 ) -> str | None:
     """Note on LLM scores slowed down by resource-tracker 0.1.7 to 0.1.18.
 
@@ -569,7 +569,12 @@ def _llm_resource_tracker_note(
     its scores get a note. A note goes away when the server is benchmarked
     again with resource-tracker 0.1.19 or later.
 
+    The affected runs are selected by date, as meta.json does not record the
+    resource-tracker version: all LLM runs from May 26 to December 10, 2026 used
+    an affected version.
+
     Args:
+        model_name: File name of the model.
         record: A row of the llama-bench JSON output.
         measurement: `text_generation` or `prompt_processing`.
         metafields: The benchmark metafields, including `environment.measured_at`.
@@ -578,7 +583,7 @@ def _llm_resource_tracker_note(
         The note for CPU runs of Llama 3.3 70B measured with the affected
         resource-tracker versions (May 26 to December 10, 2026), otherwise `None`.
     """
-    if path.basename(record["model_filename"]) != "Llama-3.3-70B-Instruct-Q4_K_M.gguf":
+    if model_name != "Llama-3.3-70B-Instruct-Q4_K_M.gguf":
         return None
     # 999 is the full GPU offload of benchmark.py, lower values are its
     # fallbacks to (partial) CPU inference
@@ -1026,7 +1031,7 @@ def inspect_server_benchmarks(server: "Server") -> List[dict]:
                             "config": config,
                             "score": float(record["avg_ts"]),
                             "note": _llm_resource_tracker_note(
-                                record, measurement, metafields
+                                model_name, record, measurement, metafields
                             ),
                         }
                     )

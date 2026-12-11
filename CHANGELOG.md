@@ -20,11 +20,12 @@ Improvements:
 
 - `llm_speed:text_generation` and `llm_speed:prompt_processing` scores of
   the Llama 3.3 70B model measured on CPU between May 26 and December 10, 2026
-  have a `note`: resource-tracker versions 0.1.7 to 0.1.18 slowed down these
-  runs, so their text generation speed is likely underestimated by about 30%
-  and their prompt processing speed by 5-17%. CPU runs of the smaller models
-  were slowed down by up to about 6% in the same period, and their scores have
-  no note. The notes go away when the servers are benchmarked again
+  have a value in the `note` column of the `benchmark_score` table:
+  resource-tracker versions 0.1.7 to 0.1.18 slowed down these runs, so their
+  text generation speed is likely underestimated by about 30% and their prompt
+  processing speed by 5-17%. CPU runs of the smaller models were slowed down by
+  up to about 6% in the same period, and their scores have no note. The notes
+  go away when the servers are benchmarked again (#227)
 
 Fixes:
 
