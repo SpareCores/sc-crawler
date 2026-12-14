@@ -90,7 +90,7 @@ _DROPPED_REGIONS = {
     # https://www.alibabacloud.com/help/en/auto-scaling/developer-reference/api-ess-2022-02-22-endpoint
     ("alicloud", "cn-fuzhou"): "Closed down by Alibaba Cloud.",
     ("alicloud", "cn-nanjing"): "Closed down by Alibaba Cloud.",
-    # returned by the API for one day only, no public docs (Tamás, 2026-12-10)
+    # returned by the API for one day only, no public docs
     ("alicloud", "cn-hangzhou-acdr-ut-3"): "Not a public region.",
     # skipped in `_azure.inventory_regions`, and not listed at
     # https://learn.microsoft.com/en-us/azure/reliability/regions-list
@@ -102,7 +102,7 @@ _DROPPED_REGIONS = {
     ("ovh", "CA-EAST-TOR"): "Storage-only region, excluded from the inventory.",
     ("ovh", "RBX-ARCHIVE"): "Storage-only region, excluded from the inventory.",
     # no longer returned by the regions API, nor listed on
-    # https://www.vultr.com/features/datacenter-regions/ (Tamás, 2026-12-10)
+    # https://www.vultr.com/features/datacenter-regions/
     ("vultr", "cmh"): "Not offered anymore by Vultr.",
     ("vultr", "msp"): "Not offered anymore by Vultr.",
     ("vultr", "stl"): "Not offered anymore by Vultr.",
