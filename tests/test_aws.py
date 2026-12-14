@@ -1745,6 +1745,16 @@ def _device(name, manufacturer, count, memory):
             },
             (8, 32768, 262144, "Habana", "Gaudi HL-205", AcceleratorType.NPU),
         ),
+        # Trainium3 is listed among the GPUs, made by Annapurna Labs (AWS)
+        (
+            {
+                "GpuInfo": {
+                    "Gpus": [_device("Trainium3", "Annapurna", 16, 147456)],
+                    "TotalGpuMemoryInMiB": 2359296,
+                }
+            },
+            (16, 147456, 2359296, "AWS", "Trainium3", AcceleratorType.NPU),
+        ),
         # Inferentia and Trainium have no manufacturer
         (
             {
