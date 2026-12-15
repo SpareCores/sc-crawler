@@ -281,13 +281,16 @@ def test_multiple_reasons_can_stack():
 def test_has_related_database():
     vendor = SimpleNamespace(
         databases=[
-            SimpleNamespace(server_id="Standard_D2ds_v5"),
-            SimpleNamespace(server_id=None),
+            SimpleNamespace(server_id="Standard_D2ds_v5", status=Status.ACTIVE),
+            SimpleNamespace(server_id="Standard_M64ds_v2", status=Status.INACTIVE),
+            SimpleNamespace(server_id=None, status=Status.ACTIVE),
         ]
     )
     related = _server(vendor_id="azure", server_id="Standard_D2ds_v5", vendor=vendor)
     unrelated = _server(vendor_id="azure", server_id="Standard_F2s_v2", vendor=vendor)
+    inactive = _server(vendor_id="azure", server_id="Standard_M64ds_v2", vendor=vendor)
     assert has_related_database(related)
+    assert not has_related_database(inactive)
     assert not has_related_database(unrelated)
     assert not has_related_database(
         _server(server_id="cx22", vendor=SimpleNamespace(databases=[]))
@@ -296,7 +299,9 @@ def test_has_related_database():
 
 def _server_with_database(vendor_id="azure", **overrides):
     """Server stub that is the underlying server of a managed database."""
-    vendor = SimpleNamespace(databases=[SimpleNamespace(server_id="related")])
+    vendor = SimpleNamespace(
+        databases=[SimpleNamespace(server_id="related", status=Status.ACTIVE)]
+    )
     return _server(vendor_id=vendor_id, server_id="related", vendor=vendor, **overrides)
 
 

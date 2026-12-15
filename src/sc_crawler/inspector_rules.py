@@ -3,7 +3,7 @@
 from typing import TYPE_CHECKING, List
 
 from .table_bases import DatabaseBase
-from .table_fields import AcceleratorType, DatabaseHaLevel, DatabaseHaStrategy
+from .table_fields import AcceleratorType, DatabaseHaLevel, DatabaseHaStrategy, Status
 
 if TYPE_CHECKING:
     from .tables import Database, Server
@@ -63,16 +63,17 @@ _PAUSED_VENDORS = ["alicloud", "azure", "gcp"]
 
 
 def has_related_database(server: "Server") -> bool:
-    """Check if the server is the underlying server of any Database of the same Vendor.
+    """Check if the server is the underlying server of any active Database of the same Vendor.
 
     Args:
         server: The server to look up in the `server_id` of the Vendor's Databases.
 
     Returns:
-        True if at least one Database of the Vendor references the server.
+        True if at least one active Database of the Vendor references the server.
     """
     return any(
-        database.server_id == server.server_id for database in server.vendor.databases
+        database.server_id == server.server_id and database.status == Status.ACTIVE
+        for database in server.vendor.databases
     )
 
 
