@@ -35,7 +35,11 @@ from ..table_fields import (
     TrafficDirection,
 )
 from ..utils import _MIB_PER_GIB
-from ..vendor_helpers import parallel_fetch_servers, retirement_date_from_rules
+from ..vendor_helpers import (
+    parallel_fetch_servers,
+    region_status_from_rules,
+    retirement_date_from_rules,
+)
 
 _API_TIMEOUT = 30
 # https://docs.oracle.com/en-us/iaas/Content/GSG/Tasks/signingup_topic-Estimating_Costs.htm
@@ -1393,6 +1397,12 @@ def inventory_compliance_frameworks(vendor):
     )
 
 
+# Region retirement dates published only in docs or announcements (e.g. found
+# by the monthly vendor audit), with the source URL next to each rule.
+# Rule format: (compiled regex on the region id, retirement date).
+_OCI_REGION_RETIREMENT_RULES = ()
+
+
 def inventory_regions(vendor):
     """List all regions of the commercial realm.
 
@@ -1435,8 +1445,10 @@ def inventory_regions(vendor):
                     "lat": location["lat"],
                     "founding_year": location.get("founding_year"),
                     "green_energy": location.get("green_energy"),
-                    "status": (
-                        Status.ACTIVE if region_id in subscribed else Status.INACTIVE
+                    "status": region_status_from_rules(
+                        region_id,
+                        _OCI_REGION_RETIREMENT_RULES,
+                        Status.ACTIVE if region_id in subscribed else Status.INACTIVE,
                     ),
                 }
             )

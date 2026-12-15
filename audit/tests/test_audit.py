@@ -168,6 +168,37 @@ def test_missing_in_db_and_status(tmp_path):
     assert [f.our_id for f in _by(findings, "STATUS_MISMATCH")] == ["cpx11"]
 
 
+def test_region_status_from_the_vendor_page(tmp_path):
+    regions = [
+        # closing, without a date: ours is ACTIVE
+        {"region": "fsn1", "name": "Falkenstein", "status": "retiring",
+         "evidence_quote": "Falkenstein Closing Down"},
+        # closed with a date: ours is INACTIVE
+        {"region": "ash", "name": "Ashburn", "status": "retired",
+         "retirement_date": "2026-07-14", "evidence_quote": "Ashburn closed"},
+        # retiring at the vendor, already retired in our data: fine
+        {"region": "hel1", "name": "Helsinki", "status": "retiring",
+         "evidence_quote": "Helsinki closing"},
+        # no status stated: no finding
+        {"region": "nbg1", "name": "Nuremberg", "evidence_quote": "Nuremberg"},
+    ]  # fmt: skip
+    _write_extraction(tmp_path, regions=regions)
+    ours = _ours()
+    ours.regions += [
+        _region("hel1", "Helsinki", status="RETIRED"),
+        _region("nbg1", "Nuremberg"),
+    ]
+    findings, _ = compare_vendor("hcloud", _vendor(), ours, tmp_path)
+    status = {f.region: f for f in _by(findings, "STATUS_MISMATCH", "status")}
+    assert sorted(status) == ["ash", "fsn1"]
+    assert status["fsn1"].ours == "ACTIVE"
+    assert status["fsn1"].theirs == "retiring, retirement date: not stated"
+    assert "No retirement date stated" in status["fsn1"].note
+    assert status["ash"].ours == "INACTIVE"
+    assert status["ash"].theirs == "retired, retirement date: 2026-07-14"
+    assert "_<VENDOR>_REGION_RETIREMENT_RULES" in status["ash"].note
+
+
 def test_prices_monthly_conversion_tolerance_and_inactive_regions(tmp_path):
     prices = [
         # 7.008 / 730 = 0.0096 -> matches

@@ -1487,3 +1487,16 @@ def test_inventory_servers_gen3_ipv4_and_flex_variants(mock_ovh_client):
     ]
     assert servers["b3-16"]["storage_size"] == 100
     assert servers["b2-15-flex"]["storages"][0].storage_type == StorageType.SSD
+
+
+def test_inventory_regions_status_from_region_retirement_rules():
+    from datetime import date
+    from re import compile as recompile
+
+    rules = ((recompile(r"EU-WEST-PAR"), date(2000, 1, 1)),)
+    with patch("sc_crawler.vendors._ovh._OVH_REGION_RETIREMENT_RULES", rules):
+        result = inventory_regions(Mock(vendor_id="ovh"))
+    assert {item["region_id"]: item["status"] for item in result} == {
+        "EU-WEST-PAR": Status.RETIRED,
+        "AP-SOUTH-MUM": Status.ACTIVE,
+    }

@@ -20,7 +20,7 @@ from ..table_fields import (
     StorageType,
     TrafficDirection,
 )
-from ..vendor_helpers import retirement_date_from_rules
+from ..vendor_helpers import region_status_from_rules, retirement_date_from_rules
 
 # ##############################################################################
 # Cached client wrappers
@@ -375,6 +375,12 @@ def inventory_compliance_frameworks(vendor):
     return map_compliance_frameworks_to_vendor(vendor.vendor_id, ["iso27001"])
 
 
+# Region retirement dates published only in docs or announcements (e.g. found
+# by the monthly vendor audit), with the source URL next to each rule.
+# Rule format: (compiled regex on the region id, retirement date).
+_HCLOUD_REGION_RETIREMENT_RULES = ()
+
+
 def inventory_regions(vendor):
     """List all regions via API call.
 
@@ -417,6 +423,9 @@ def inventory_regions(vendor):
                     "lon": location.longitude,
                     "founding_year": None,
                     "green_energy": True,
+                    "status": region_status_from_rules(
+                        location.name, _HCLOUD_REGION_RETIREMENT_RULES
+                    ),
                 }
             )
     return items

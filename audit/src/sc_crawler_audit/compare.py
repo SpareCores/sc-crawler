@@ -829,6 +829,7 @@ class Comparer:
 
     def compare_regions(self, page: SourcePage, regions):
         listed = set()
+        our_status = {r["region_id"]: r["status"] for r in self.ours.regions}
         for region in regions:
             self.stats["regions"] += 1
             region_id = self.ours.find_region(region.region) or self.ours.find_region(
@@ -843,6 +844,27 @@ class Comparer:
                 )  # fmt: skip
                 continue
             listed.add(region_id)
+            expected_status = {
+                "retired": {"RETIRED"},
+                # retiring regions may be still orderable for a while
+                "retiring": {"PLANNED_FOR_RETIREMENT", "RETIRED"},
+            }.get(region.status)
+            if expected_status and our_status[region_id] not in expected_status:
+                if region.retirement_date:
+                    todo = (
+                        "Add the retirement date to the vendor's region retirement "
+                        "rules (`_<VENDOR>_REGION_RETIREMENT_RULES`) with this source."
+                    )
+                else:
+                    todo = "No retirement date stated, so no rule can be added yet."
+                self.add(
+                    page, "STATUS_MISMATCH", "medium", "region", region=region_id,
+                    field="status", ours=our_status[region_id],
+                    theirs=f"{region.status}, retirement date: "
+                    f"{region.retirement_date or 'not stated'}",
+                    quote=region.evidence_quote,
+                    note=f"Expected {' or '.join(sorted(expected_status))}. {todo}",
+                )  # fmt: skip
         self.seen_regions |= listed
 
     # ##########################################################################

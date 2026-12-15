@@ -39,10 +39,11 @@ def server_status_from_availability_categories(
 def retirement_date_from_rules(
     name: str, rules: Collection[tuple[Pattern, date]]
 ) -> Optional[date]:
-    """Retirement date of the first `(pattern, date)` rule fully matching the SKU `name`.
+    """Retirement date of the first `(pattern, date)` rule fully matching `name`.
 
     The rules are the vendor-documented retirement dates, e.g.
-    `_AZURE_RETIREMENT_RULES`. Returns `None` if no rule matches.
+    `_AZURE_RETIREMENT_RULES` on SKU names or `_AZURE_REGION_RETIREMENT_RULES`
+    on region ids. Returns `None` if no rule matches.
     """
     for pattern, retirement_date in rules:
         if pattern.fullmatch(name):
@@ -53,7 +54,7 @@ def retirement_date_from_rules(
 def status_from_retirement_date(
     retirement_date: Optional[date], as_of: Optional[date] = None
 ) -> Status:
-    """Server/Database status from a retirement date.
+    """Server, Database, Region or Zone status from a retirement date.
 
     `RETIRED` from the retirement date (inclusive), `PLANNED_FOR_RETIREMENT`
     before, and `ACTIVE` without a retirement date.
@@ -63,6 +64,22 @@ def status_from_retirement_date(
     if (as_of or datetime.now(UTC).date()) >= retirement_date:
         return Status.RETIRED
     return Status.PLANNED_FOR_RETIREMENT
+
+
+def region_status_from_rules(
+    region_id: str,
+    rules: Collection[tuple[Pattern, date]],
+    default: Status = Status.ACTIVE,
+) -> Status:
+    """Region status from the vendor-documented region retirement rules.
+
+    `PLANNED_FOR_RETIREMENT` before the retirement date, `RETIRED` from it, and
+    `default` (e.g. the status from the API) if no rule matches the region id.
+    """
+    retirement_date = retirement_date_from_rules(region_id, rules)
+    if retirement_date is None:
+        return default
+    return status_from_retirement_date(retirement_date)
 
 
 def fetch_servers(fn: Callable, where: str, vendor: Optional[Vendor]) -> List[dict]:

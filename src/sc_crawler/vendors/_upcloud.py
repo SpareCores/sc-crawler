@@ -30,7 +30,7 @@ from ..table_fields import (
     TrafficDirection,
 )
 from ..utils import _GIB_TO_GB, _HOURS_PER_MONTH, _MIB_PER_GIB, jsoned_hash
-from ..vendor_helpers import disk_speed_totals
+from ..vendor_helpers import disk_speed_totals, region_status_from_rules
 
 # ##############################################################################
 # Cached client wrappers
@@ -703,6 +703,12 @@ def inventory_compliance_frameworks(vendor):
     )
 
 
+# Region retirement dates published only in docs or announcements (e.g. found
+# by the monthly vendor audit), with the source URL next to each rule.
+# Rule format: (compiled regex on the region id, retirement date).
+_UPCLOUD_REGION_RETIREMENT_RULES = ()
+
+
 def inventory_regions(vendor):
     """List all regions via API call.
 
@@ -886,6 +892,9 @@ def inventory_regions(vendor):
                         "lat": region_data["lat"],
                         "founding_year": region_data["founding_year"],
                         "green_energy": region_data["green_energy"],
+                        "status": region_status_from_rules(
+                            region["id"], _UPCLOUD_REGION_RETIREMENT_RULES
+                        ),
                     }
                 )
     return items

@@ -53,6 +53,7 @@ from ..utils import (
 from ..vendor_helpers import (
     bootable_storage_ids,
     preprocess_servers,
+    region_status_from_rules,
     retirement_date_from_rules,
     split_disk_speed,
     status_from_retirement_date,
@@ -1429,6 +1430,12 @@ def inventory_compliance_frameworks(vendor):
     )
 
 
+# Region retirement dates published only in docs or announcements (e.g. found
+# by the monthly vendor audit), with the source URL next to each rule.
+# Rule format: (compiled regex on the region id, retirement date).
+_AZURE_REGION_RETIREMENT_RULES = ()
+
+
 def inventory_regions(vendor):
     """List all regions via API call.
 
@@ -1952,6 +1959,9 @@ def inventory_regions(vendor):
                     ),
                     "founding_year": manual_data.get("founding_year"),
                     "green_energy": manual_data.get("green_energy"),
+                    "status": region_status_from_rules(
+                        region["name"], _AZURE_REGION_RETIREMENT_RULES
+                    ),
                 }
             )
     return items

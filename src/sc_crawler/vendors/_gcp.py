@@ -974,7 +974,7 @@ STORAGE_PERFORMANCE = {
 # Capacity-priced disk types. Provisioned IOPS/throughput meters are not tracked.
 STORAGE_ALLOWLIST = list(STORAGE_PERFORMANCE)
 
-# Compute Engine machineTypes.deprecated.state.
+# Compute Engine deprecated.state of machine types, regions and zones.
 # https://cloud.google.com/compute/docs/reference/rest/v1/machineTypes
 # DEPRECATED: still creatable, with a replacement warning.
 # OBSOLETE / DELETED: create is rejected.
@@ -987,8 +987,8 @@ _GCP_DEPRECATION_STATE_TO_STATUS = {
 }
 
 
-def _gcp_machine_type_status(deprecated_state: str | None) -> Status:
-    """Map Compute Engine DeprecationStatus.state to Server/Database status."""
+def _gcp_deprecation_status(deprecated_state: str | None) -> Status:
+    """Map Compute Engine DeprecationStatus.state to a Server, Database, Region or Zone status."""
     return _GCP_DEPRECATION_STATE_TO_STATUS.get(deprecated_state or "", Status.ACTIVE)
 
 
@@ -1357,7 +1357,7 @@ def _search_servers(zone_name: str) -> List[dict]:
                 "inbound_traffic": 0,
                 "outbound_traffic": 0,
                 "ipv4": 0,
-                "status": _gcp_machine_type_status(server.deprecated.state),
+                "status": _gcp_deprecation_status(server.deprecated.state),
                 "retirement_date": _gcp_machine_type_retirement_date(server.deprecated),
             }
         )
@@ -1632,9 +1632,7 @@ def _inventory_server_prices(vendor: Vendor, allocation: Allocation) -> List[dic
 
             for zone in region.zones:
                 # server might not be actually available in the the region
-                if zone.status == Status.ACTIVE and _server_in_zone(
-                    server.name, zone.name
-                ):
+                if zone.status.is_orderable and _server_in_zone(server.name, zone.name):
                     items.append(
                         {
                             "vendor_id": vendor.vendor_id,
@@ -2091,6 +2089,7 @@ def inventory_regions(vendor):
                 "vendor_id": vendor.vendor_id,
                 "region_id": str(region.id),
                 "name": region.name,
+                "status": _gcp_deprecation_status(region.deprecated.state),
             }
             for k, v in manual_data[region.name].items():
                 item[k] = v
@@ -2113,6 +2112,7 @@ def inventory_zones(vendor):
                 "name": zone.name,
                 "api_reference": zone.name,
                 "display_name": zone.name,
+                "status": _gcp_deprecation_status(zone.deprecated.state),
             }
         )
     return items
@@ -2123,7 +2123,7 @@ def inventory_servers(vendor):
 
     Lifecycle (`machineTypes.deprecated.state`): DEPRECATED -> PLANNED_FOR_RETIREMENT,
     OBSOLETE / DELETED -> RETIRED, empty / ACTIVE -> ACTIVE.
-    See `_gcp_machine_type_status`.
+    See `_gcp_deprecation_status`.
     """
     servers = parallel_fetch_servers(vendor, _search_servers, "name", "zones")
     servers = preprocess_servers(servers, vendor, add_vendor_id)
@@ -2203,7 +2203,7 @@ def inventory_storages(vendor):
     ha_name = "hyperdisk-balanced-high-availability"
     by_name: dict[str, dict] = {}
     for zone in vendor.zones:
-        if zone.status != Status.ACTIVE:
+        if not zone.status.is_orderable:
             continue
         for storage in _storages(zone.name):
             if storage.name not in STORAGE_ALLOWLIST or storage.name == ha_name:
@@ -2215,7 +2215,7 @@ def inventory_storages(vendor):
 
     # Hyperdisk Balanced HA is regional-only (regionDiskTypes).
     for region in vendor.regions:
-        if region.status != Status.ACTIVE:
+        if not region.status.is_orderable:
             continue
         for storage in _region_storages(region.name):
             if storage.name != ha_name:

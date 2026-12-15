@@ -1,3 +1,6 @@
+from datetime import UTC, date, datetime, timedelta
+from re import compile as recompile
+
 from sqlmodel import Session, SQLModel, create_engine, select
 
 from sc_crawler.table_fields import (
@@ -11,6 +14,7 @@ from sc_crawler.tables import Country, Region
 from sc_crawler.vendor_helpers import (
     bootable_storage_ids,
     disk_speed_totals,
+    region_status_from_rules,
     server_status_from_availability_categories,
     split_disk_speed,
 )
@@ -272,3 +276,29 @@ def test_bootable_storage_ids_keep_the_compatible_order():
     assert bootable_storage_ids(["c", "a", "b"], {"a", "zz"}) == ["c", "b"]
     assert bootable_storage_ids(["a"], set()) == ["a"]
     assert bootable_storage_ids(["a"], {"a"}) == []
+
+
+def test_region_status_from_rules():
+    today = datetime.now(UTC).date()
+    rules = (
+        (recompile(r"cn-nanjing"), date(2026, 7, 15)),
+        (recompile(r"cn-today"), today),
+        (recompile(r"cn-future"), today + timedelta(days=30)),
+    )
+    assert region_status_from_rules("cn-nanjing", rules) == Status.RETIRED
+    # RETIRED from the retirement date
+    assert region_status_from_rules("cn-today", rules) == Status.RETIRED
+    assert region_status_from_rules("cn-future", rules) == Status.PLANNED_FOR_RETIREMENT
+    # no matching rule: the default, which is ACTIVE unless given
+    assert region_status_from_rules("eu-central-1", rules) == Status.ACTIVE
+    assert (
+        region_status_from_rules("eu-central-1", rules, Status.INACTIVE)
+        == Status.INACTIVE
+    )
+    # the rule replaces the default (e.g. the status from the API)
+    assert region_status_from_rules("cn-nanjing", rules, Status.INACTIVE) == (
+        Status.RETIRED
+    )
+    # the pattern has to match the full region id
+    assert region_status_from_rules("cn-nanjing-2", rules) == Status.ACTIVE
+    assert region_status_from_rules("eu-central-1", ()) == Status.ACTIVE

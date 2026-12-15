@@ -54,6 +54,7 @@ from ..vendor_helpers import (
     bootable_storage_ids,
     parallel_fetch_servers,
     preprocess_servers,
+    region_status_from_rules,
     retirement_date_from_rules,
     split_disk_speed,
 )
@@ -2100,6 +2101,12 @@ def inventory_compliance_frameworks(vendor):
     )
 
 
+# Region retirement dates published only in docs or announcements (e.g. found
+# by the monthly vendor audit), with the source URL next to each rule.
+# Rule format: (compiled regex on the region id, retirement date).
+_AWS_REGION_RETIREMENT_RULES = ()
+
+
 def inventory_regions(vendor):
     """List all available AWS regions via `boto3` calls.
 
@@ -2514,9 +2521,12 @@ def inventory_regions(vendor):
     active_regions = [region["RegionName"] for region in available_regions]
     for region in regions:
         if region["region_id"] in active_regions:
-            region["status"] = "active"
+            region["status"] = Status.ACTIVE
         else:
-            region["status"] = "inactive"
+            region["status"] = Status.INACTIVE
+        region["status"] = region_status_from_rules(
+            region["region_id"], _AWS_REGION_RETIREMENT_RULES, region["status"]
+        )
 
     # all regions are matched with 100% renewable energy
     # https://www.aboutamazon.com/news/sustainability/amazon-renewable-energy-goal

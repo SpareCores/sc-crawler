@@ -159,7 +159,10 @@ the page says, without being anchored on our values.
 >   `retiring`, `retired`) and nothing else, one row per size when sizes are listed,
 >   otherwise one row per series with the series name as `sku`.
 > - Regions: one row per region with the vendor's region code, name and zone count
->   if stated.
+>   if stated. Set `status` to `retiring` (closure announced) or `retired` (closed)
+>   only when the page says so for that region (e.g. "Closing Down", "closed",
+>   "will be retired"), with `retirement_date` when a closure or end of service
+>   date is stated; otherwise leave both null.
 > - Put anything that limits the extraction (truncated tables, JS placeholders,
 >   prices shown only for a different region or currency) in `notes`.
 >

@@ -1246,3 +1246,36 @@ def test_inventory_database_storage_prices_without_service(database_api):
 )
 def test_oci_previous_generation_retirement_dates(name, expected):
     assert retirement_date_from_rules(name, _OCI_RETIREMENT_RULES) == expected
+
+
+def test_inventory_regions_status_from_region_retirement_rules():
+    from re import compile as recompile
+
+    rules = (
+        (recompile(r"eu-frankfurt-1"), date(2999, 1, 1)),
+        (recompile(r"ap-tokyo-1"), date(2000, 1, 1)),
+    )
+    with (
+        patch.object(
+            _oci,
+            "_get_regions",
+            return_value=[
+                {"key": "FRA", "name": "eu-frankfurt-1"},
+                {"key": "PHX", "name": "us-phoenix-1"},
+                {"key": "NRT", "name": "ap-tokyo-1"},
+            ],
+        ),
+        patch.object(
+            _oci,
+            "_get_region_subscriptions",
+            return_value=[{"region_name": "eu-frankfurt-1", "status": "READY"}],
+        ),
+        patch.object(_oci, "_OCI_REGION_RETIREMENT_RULES", rules),
+    ):
+        rows = {
+            row["region_id"]: row for row in inventory_regions(Mock(vendor_id="oci"))
+        }
+    # the rules replace the status from the subscriptions, which is kept otherwise
+    assert rows["eu-frankfurt-1"]["status"] == Status.PLANNED_FOR_RETIREMENT
+    assert rows["ap-tokyo-1"]["status"] == Status.RETIRED
+    assert rows["us-phoenix-1"]["status"] == Status.INACTIVE

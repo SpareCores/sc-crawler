@@ -2701,3 +2701,23 @@ def test_alicloud_inventory_database_storage_prices_none_in_failed_regions():
         prices = inventory_database_storage_prices(vendor)
     assert {price["region_id"] for price in prices} == {"eu-central-1"}
     assert "eu-west-1" in vendor.log.call_args.args[0]
+
+
+def test_alicloud_inventory_regions_status_from_region_retirement_rules():
+    from datetime import date
+    from re import compile as recompile
+
+    regions = [
+        {"RegionId": "eu-central-1", "LocalName": "Germany (Frankfurt)"},
+        {"RegionId": "ap-southeast-1", "LocalName": "Singapore"},
+    ]
+    rules = ((recompile(r"eu-central-1"), date(2999, 1, 1)),)
+    with (
+        patch("sc_crawler.vendors._alicloud._get_regions", return_value=regions),
+        patch("sc_crawler.vendors._alicloud._ALICLOUD_REGION_RETIREMENT_RULES", rules),
+    ):
+        items = inventory_regions(Mock(vendor_id="alicloud"))
+    assert {item["region_id"]: item["status"] for item in items} == {
+        "eu-central-1": Status.PLANNED_FOR_RETIREMENT,
+        "ap-southeast-1": Status.ACTIVE,
+    }

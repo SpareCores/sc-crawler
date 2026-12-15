@@ -119,7 +119,7 @@ class Status(str, Enum):
 
     @property
     def is_orderable(self) -> bool:
-        """Whether a Server/Database with this status can still be ordered."""
+        """Whether a Server, Database, Region or Zone with this status can still be ordered."""
         return self in (Status.ACTIVE, Status.PLANNED_FOR_RETIREMENT)
 
     @property

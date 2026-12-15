@@ -37,6 +37,7 @@ from ..utils import (
 )
 from ..vendor_helpers import (
     disk_speed_totals,
+    region_status_from_rules,
     split_disk_speed,
     status_from_retirement_date,
 )
@@ -1019,6 +1020,12 @@ def inventory_compliance_frameworks(vendor):
     return map_compliance_frameworks_to_vendor(vendor.vendor_id, ["iso27001", "soc2t2"])
 
 
+# Region retirement dates published only in docs or announcements (e.g. found
+# by the monthly vendor audit), with the source URL next to each rule.
+# Rule format: (compiled regex on the region id, retirement date).
+_OVH_REGION_RETIREMENT_RULES = ()
+
+
 def inventory_regions(vendor) -> list[dict]:
     """List all available OVHcloud Public Cloud regions.
 
@@ -1182,6 +1189,9 @@ def inventory_regions(vendor) -> list[dict]:
                     if datacenter in ["DE", "WAW", "UK"]
                     else None,
                     "green_energy": None,
+                    "status": region_status_from_rules(
+                        region, _OVH_REGION_RETIREMENT_RULES
+                    ),
                 }
             )
         vendor.progress_tracker.advance_task()

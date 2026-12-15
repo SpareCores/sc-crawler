@@ -1925,3 +1925,32 @@ def test_aws_hypervisor_unknown_captured_with_sentry(monkeypatch):
         server = _make_server_from_instance_type(raw, Mock(vendor_id="aws"))
     assert server["hypervisor"] is None
     sentry_sdk.capture_exception.assert_called_once()
+
+
+def test_aws_inventory_regions_status_from_region_retirement_rules():
+    from datetime import date
+    from re import compile as recompile
+
+    from sc_crawler.vendors._aws import inventory_regions
+
+    rules = (
+        (recompile(r"us-east-1"), date(2999, 1, 1)),
+        (recompile(r"eu-west-1"), date(2000, 1, 1)),
+    )
+    with (
+        patch.object(
+            _aws,
+            "_boto_describe_regions",
+            return_value=[{"RegionName": "us-east-1"}, {"RegionName": "us-west-2"}],
+        ),
+        patch.object(_aws, "_AWS_REGION_RETIREMENT_RULES", rules),
+    ):
+        statuses = {
+            item["region_id"]: item["status"]
+            for item in inventory_regions(Mock(vendor_id="aws"))
+        }
+    # the rules replace the status from the API, which is kept otherwise
+    assert statuses["us-east-1"] == Status.PLANNED_FOR_RETIREMENT
+    assert statuses["eu-west-1"] == Status.RETIRED
+    assert statuses["us-west-2"] == Status.ACTIVE
+    assert statuses["eu-central-1"] == Status.INACTIVE

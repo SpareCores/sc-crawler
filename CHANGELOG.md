@@ -29,6 +29,10 @@ Improvements:
   processing speed by 5-17%. CPU runs of the smaller models were slowed down by
   up to about 6% in the same period, and their scores have no note. The notes
   go away when the servers are benchmarked again (#227)
+- `gcp`: regions and zones are `PLANNED_FOR_RETIREMENT` or `RETIRED` when
+  the API marks them as deprecated (`DEPRECATED`) or obsolete/deleted
+  (`OBSOLETE`, `DELETED`). Retiring zones keep their server prices and
+  storages, as they can still be ordered (#225)
 
 Fixes:
 
@@ -110,6 +114,16 @@ Fixes:
   `trn3.48xlarge`), listed among the GPUs by the API, have the `NPU`
   accelerator type (was `GPU`) and `AWS` as their manufacturer (was
   `Annapurna`), like the other Trainium and Inferentia servers (#226)
+
+Maintenance:
+
+- Every vendor except `gcp` has an empty `_<VENDOR>_REGION_RETIREMENT_RULES`
+  tuple of `(region id pattern, retirement date)` rules for the region
+  retirement dates published only in docs or announcements, as the region
+  APIs have no lifecycle field. A matching rule sets the region
+  `PLANNED_FOR_RETIREMENT` before the date and `RETIRED` from it. The
+  vendor audit reports regions marked as closing or closed on the vendor's
+  region pages (#225)
 
 ## v0.13.1 (December 4, 2026)
 

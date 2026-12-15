@@ -28,6 +28,7 @@ from ..table_fields import (
     TrafficDirection,
 )
 from ..utils import _HOURS_PER_MONTH, _MIB_PER_GIB
+from ..vendor_helpers import region_status_from_rules
 
 _API_TIMEOUT = 30
 
@@ -797,6 +798,12 @@ def inventory_compliance_frameworks(vendor):
     )
 
 
+# Region retirement dates published only in docs or announcements (e.g. found
+# by the monthly vendor audit), with the source URL next to each rule.
+# Rule format: (compiled regex on the region id, retirement date).
+_VULTR_REGION_RETIREMENT_RULES = ()
+
+
 def inventory_regions(vendor):
     """List all regions from Vultr API."""
     items = []
@@ -821,6 +828,9 @@ def inventory_regions(vendor):
                     "lat": location.get("lat"),
                     "founding_year": location.get("founding_year"),
                     "green_energy": location.get("green_energy"),
+                    "status": region_status_from_rules(
+                        region["id"], _VULTR_REGION_RETIREMENT_RULES
+                    ),
                 }
             )
     return items

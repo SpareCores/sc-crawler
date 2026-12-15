@@ -2552,3 +2552,33 @@ def test_azure_server_prices_skip_inactive_zones():
         prices = session.exec(select(ServerPrice)).all()
     _server_locations.cache_clear()
     assert sorted(price.zone_id for price in prices) == ["1", "2", "3"]
+
+
+def test_azure_inventory_regions_status_from_region_retirement_rules():
+    from re import compile as recompile
+
+    from sc_crawler.vendors._azure import inventory_regions
+
+    def location(name, display_name):
+        return {
+            "name": name,
+            "displayName": display_name,
+            "metadata": {"regionType": "Physical", "latitude": "0", "longitude": "0"},
+        }
+
+    rules = ((recompile(r"westeurope"), date(2000, 1, 1)),)
+    with (
+        patch(
+            "sc_crawler.vendors._azure._regions",
+            return_value=[
+                location("eastus", "East US"),
+                location("westeurope", "West Europe"),
+            ],
+        ),
+        patch("sc_crawler.vendors._azure._AZURE_REGION_RETIREMENT_RULES", rules),
+    ):
+        items = inventory_regions(Mock(vendor_id="azure"))
+    assert {item["region_id"]: item["status"] for item in items} == {
+        "eastus": Status.ACTIVE,
+        "westeurope": Status.RETIRED,
+    }

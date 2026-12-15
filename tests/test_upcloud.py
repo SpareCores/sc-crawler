@@ -1031,3 +1031,29 @@ def test_upcloud_unknown_storage_tier_is_empty_and_warned_once():
     warnings = [call.args[0] for call in logger.warning.call_args_list]
     assert len(warnings) == 1
     assert "new-tier" in warnings[0]
+
+
+def test_inventory_regions_status_from_region_retirement_rules():
+    from datetime import date
+    from re import compile as recompile
+
+    from sc_crawler.vendors._upcloud import inventory_regions
+
+    zones = {
+        "zones": {
+            "zone": [
+                {"id": "au-syd1", "description": "Sydney #1", "public": "yes"},
+                {"id": "de-fra1", "description": "Frankfurt #1", "public": "yes"},
+            ]
+        }
+    }
+    rules = ((recompile(r"au-syd1"), date(2000, 1, 1)),)
+    with (
+        patch("sc_crawler.vendors._upcloud._get_zones", return_value=zones),
+        patch("sc_crawler.vendors._upcloud._UPCLOUD_REGION_RETIREMENT_RULES", rules),
+    ):
+        items = inventory_regions(Mock(vendor_id="upcloud"))
+    assert {item["region_id"]: item["status"] for item in items} == {
+        "au-syd1": Status.RETIRED,
+        "de-fra1": Status.ACTIVE,
+    }

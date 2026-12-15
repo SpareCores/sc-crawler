@@ -379,3 +379,29 @@ def test_inventory_servers_loads_known_servers_after_retired_servers_lookup(
 
     assert benchmarked == ["1"]
     assert described == ["1"]
+
+
+def test_hcloud_inventory_regions_status_from_region_retirement_rules():
+    from re import compile as recompile
+
+    from sc_crawler.vendors._hcloud import inventory_regions
+
+    def location(name, city, country):
+        return SimpleNamespace(
+            name=name, city=city, country=country, latitude=0.0, longitude=0.0
+        )
+
+    locations = [
+        location("fsn1", "Falkenstein", "DE"),
+        location("ash", "Ashburn, VA", "US"),
+    ]
+    rules = ((recompile(r"fsn1"), date(2999, 1, 1)),)
+    with (
+        patch("sc_crawler.vendors._hcloud._get_locations", return_value=locations),
+        patch("sc_crawler.vendors._hcloud._HCLOUD_REGION_RETIREMENT_RULES", rules),
+    ):
+        items = inventory_regions(hcloud)
+    assert {item["region_id"]: item["status"] for item in items} == {
+        "fsn1": Status.PLANNED_FOR_RETIREMENT,
+        "ash": Status.ACTIVE,
+    }

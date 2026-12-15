@@ -82,6 +82,7 @@ from ..tables import (
 from ..utils import _GIB_TO_GB, _HOURS_PER_MONTH, jsoned_hash
 from ..vendor_helpers import (
     get_region_by_id,
+    region_status_from_rules,
     retirement_date_from_rules,
     server_status_from_availability_categories,
     split_disk_speed,
@@ -1918,6 +1919,12 @@ def inventory_compliance_frameworks(vendor):
     )
 
 
+# Region retirement dates published only in docs or announcements (e.g. found
+# by the monthly vendor audit), with the source URL next to each rule.
+# Rule format: (compiled regex on the region id, retirement date).
+_ALICLOUD_REGION_RETIREMENT_RULES = ()
+
+
 def inventory_regions(vendor):
     """
     List all available Alibaba Cloud regions.
@@ -1957,6 +1964,9 @@ def inventory_regions(vendor):
                     # "Clean electricity accounted for 56.0% of the total electricity consumption at Alibaba Cloud's self-built data centers"
                     # https://www.alibabagroup.com/en-US/esg?spm=a3c0i.28208492.4078276800.1.3ee123b78lagGT
                     "green_energy": None,
+                    "status": region_status_from_rules(
+                        region.get("RegionId"), _ALICLOUD_REGION_RETIREMENT_RULES
+                    ),
                 }
             )
     return items

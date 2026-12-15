@@ -454,3 +454,30 @@ def test_vultr_unknown_database_tier_and_type_are_empty_and_warned():
         assert _database_series(plan) is None
     warnings = [call.args[0] for call in logger.warning.call_args_list]
     assert len(warnings) == 2
+
+
+def test_inventory_regions_status_from_region_retirement_rules():
+    from datetime import date
+    from re import compile as recompile
+
+    from sc_crawler.vendors._vultr import inventory_regions
+
+    regions = [
+        {"id": "ams", "city": "Amsterdam", "country": "NL", "continent": "Europe"},
+        {
+            "id": "ewr",
+            "city": "New Jersey",
+            "country": "US",
+            "continent": "North America",
+        },
+    ]
+    rules = ((recompile(r"ewr"), date(2999, 1, 1)),)
+    with (
+        patch("sc_crawler.vendors._vultr._get_regions", return_value=regions),
+        patch("sc_crawler.vendors._vultr._VULTR_REGION_RETIREMENT_RULES", rules),
+    ):
+        items = inventory_regions(Mock(vendor_id="vultr"))
+    assert {item["region_id"]: item["status"] for item in items} == {
+        "ams": Status.ACTIVE,
+        "ewr": Status.PLANNED_FOR_RETIREMENT,
+    }
