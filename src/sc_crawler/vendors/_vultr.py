@@ -285,9 +285,9 @@ def _storage_type_from_plan(plan: dict) -> StorageType:
 
 
 @cache
-def _warn_unknown(field: str, name: str) -> None:
+def _warn_unknown(name: str) -> None:
     """Warn about a plan without known family, once per name and run."""
-    logger.warning(f"Unknown Vultr plan {field} of {name}, leaving {field} empty.")
+    logger.warning(f"Unknown Vultr plan family of {name}, leaving family empty.")
 
 
 def _server_family(server: dict) -> str | None:
@@ -298,7 +298,7 @@ def _server_family(server: dict) -> str | None:
     """
     family = _PLAN_TYPES.get(server["type"])
     if family is None:
-        _warn_unknown("family", server["type"])
+        _warn_unknown(server["type"])
     return family
 
 
@@ -327,7 +327,7 @@ def _database_family(plan: dict) -> str | None:
     """
     tier = _database_plan_tier(plan.get("id", ""))
     if not tier:
-        _warn_unknown("family", plan.get("id", ""))
+        _warn_unknown(plan.get("id", ""))
         return None
     return tier.title()
 

@@ -88,7 +88,8 @@ Fixes:
   `vc2`, `vhp-amd`, and the GPU model `a100` of the GPU plans, also for
   databases), `alicloud` databases (e.g. `pg.x4`) and the `gcp` TPU machine
   types (e.g. `ct5lp`, which the docs call TPU v5e). The column comments of
-  `family` and `series` say so
+  `family` and `series` say so. Servers and databases that the vendor API no
+  longer returns keep their earlier series, also in the `aws` entry below
 - `gcp`: the `a4x-maxgpu-4g-metal` server is in the `a4x-max` series (A4X Max
   in the Google docs, was `a4x`)
 - `aws`: the series of the high memory and Trn2 servers follow the AWS product

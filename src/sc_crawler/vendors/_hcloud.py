@@ -186,9 +186,9 @@ def _get_server_types():
 
 
 @cache
-def _warn_unknown_server(kind: str, name: str) -> None:
+def _warn_unknown_server(name: str) -> None:
     """Warn about a server type without family, once per name and run."""
-    logger.warning(f"Unknown Hetzner server {kind} of {name}, leaving {kind} empty.")
+    logger.warning(f"Unknown Hetzner server family of {name}, leaving family empty.")
 
 
 def _server_family(server):
@@ -198,7 +198,7 @@ def _server_family(server):
     """
     if server.category:
         return server.category.replace("_", " ").title()
-    _warn_unknown_server("family", server.name)
+    _warn_unknown_server(server.name)
     return None
 
 

@@ -251,9 +251,10 @@ usually real bugs in the series rules of the vendor module; `SERIES_NAME` is a
 spelling difference only, triaged as `expected` (one entry per pattern) once the
 naming is accepted.
 Our `series` is only what the vendor defines, NULL otherwise (not made up from
-the SKU name): Hetzner, OVH, UpCloud and Vultr servers and databases, Alibaba
-RDS and GCP TPU machine types have none. The series check skips such rows
-(`series_missing_in_db` in the stats); do not report them as missing.
+the SKU name): the servers of Hetzner, OVH, UpCloud and Vultr, the databases of
+OVH, UpCloud, Vultr and Alibaba (RDS), and the GCP TPU machine types have none.
+The series check skips such rows (`series_missing_in_db` in the stats); do not
+report them as missing.
 
 Storage findings (`STORAGE_IDS_MISSING`, `STORAGE_IDS_EMPTY`) check our data
 only, so there is no page to open: `STORAGE_IDS_MISSING` (NULL) is usually a gap
