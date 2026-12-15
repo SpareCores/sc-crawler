@@ -25,9 +25,13 @@ from sc_crawler.vendors._vultr import (
     inventory_database_storage_prices,
     inventory_database_storages,
     inventory_databases,
+    inventory_ipv4_prices,
     inventory_server_prices,
     inventory_server_prices_spot,
     inventory_servers,
+    inventory_storage_prices,
+    inventory_traffic_prices,
+    inventory_zones,
 )
 
 
@@ -480,4 +484,61 @@ def test_inventory_regions_status_from_region_retirement_rules():
     assert {item["region_id"]: item["status"] for item in items} == {
         "ams": Status.ACTIVE,
         "ewr": Status.PLANNED_FOR_RETIREMENT,
+    }
+
+
+@pytest.mark.parametrize(
+    "inventory",
+    [
+        inventory_zones,
+        inventory_server_prices,
+        inventory_server_prices_spot,
+        inventory_storage_prices,
+        inventory_traffic_prices,
+        inventory_ipv4_prices,
+        inventory_database_prices,
+    ],
+)
+def test_vultr_zones_and_prices_only_in_orderable_regions(inventory):
+    # one region for each status, using the name of the status as the region id
+    region_ids = [status.name.lower() for status in Status]
+    vendor = Mock(vendor_id="vultr", databases=[Mock(database_id="db")])
+    vendor.regions = [
+        Mock(region_id=status.name.lower(), status=status) for status in Status
+    ]
+    # the API still returns all of them
+    api_regions = [
+        {"id": region_id, "options": ["block_storage_high_perf"]}
+        for region_id in region_ids
+    ]
+    plan = {
+        "id": "plan",
+        "hourly_cost": 0.1,
+        "monthly_cost": 60,
+        "hourly_cost_preemptible": 0.05,
+        "monthly_cost_preemptible": 30,
+        "deploy_ondemand": True,
+        "deploy_preemptible": True,
+        "locations": region_ids,
+    }
+    database_plan = {
+        "id": "db",
+        "hourly_cost": 0.1,
+        "monthly_cost": 60,
+        "number_of_nodes": 1,
+        "locations": [region_id.upper() for region_id in region_ids],
+    }
+    with (
+        patch("sc_crawler.vendors._vultr._get_regions", return_value=api_regions),
+        patch("sc_crawler.vendors._vultr._get_plans", return_value=[plan]),
+        patch("sc_crawler.vendors._vultr._get_plans_metal", return_value=[]),
+        patch(
+            "sc_crawler.vendors._vultr._get_database_plans",
+            return_value=[database_plan],
+        ),
+    ):
+        items = inventory(vendor)
+    assert {item["region_id"] for item in items} == {
+        "active",
+        "planned_for_retirement",
     }

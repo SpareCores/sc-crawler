@@ -36,6 +36,9 @@ Improvements:
 - `hcloud`: `PLANNED_FOR_RETIREMENT` regions keep their zones and prices, as
   they can still be ordered, and the server prices of `RETIRED` regions are
   `INACTIVE` even if the API still returns them (#225)
+- `vultr`: `PLANNED_FOR_RETIREMENT` regions keep their zones and prices, as
+  they can still be ordered. Zones and prices of `RETIRED` regions, and zones
+  of `INACTIVE` regions, are no longer kept `ACTIVE` (#225)
 
 Fixes:
 

@@ -28,7 +28,7 @@ from ..table_fields import (
     TrafficDirection,
 )
 from ..utils import _HOURS_PER_MONTH, _MIB_PER_GIB
-from ..vendor_helpers import region_status_from_rules
+from ..vendor_helpers import orderable_regions, region_status_from_rules
 
 _API_TIMEOUT = 30
 
@@ -845,7 +845,7 @@ def inventory_zones(vendor):
 
     """
     items = []
-    for region in vendor.regions:
+    for region in orderable_regions(vendor):
         items.append(
             {
                 "vendor_id": vendor.vendor_id,
@@ -1060,11 +1060,9 @@ def inventory_servers(vendor):
     return items
 
 
-def _active_region_ids(vendor) -> set[str]:
-    """Regions returned by /v2/regions: plan locations can list retired regions (e.g. `cmh`)."""
-    return {
-        region.region_id for region in vendor.regions if region.status == Status.ACTIVE
-    }
+def _orderable_region_ids(vendor) -> set[str]:
+    """Regions still on sale: plan locations can list ones missing from /v2/regions (e.g. `cmh`)."""
+    return {region.region_id for region in orderable_regions(vendor)}
 
 
 def inventory_server_prices(vendor):
@@ -1073,7 +1071,7 @@ def inventory_server_prices(vendor):
     Servers are billed hourly up to a monthly cap, described as tiered prices."""
     plans = _get_plans()
     plans_metal = _get_plans_metal()
-    region_ids = _active_region_ids(vendor)
+    region_ids = _orderable_region_ids(vendor)
 
     items = []
     for server in plans + plans_metal:
@@ -1119,7 +1117,7 @@ def inventory_server_prices_spot(vendor):
     Servers are billed hourly up to a monthly cap, described as tiered prices."""
     plans = _get_plans()
     plans_metal = _get_plans_metal()
-    region_ids = _active_region_ids(vendor)
+    region_ids = _orderable_region_ids(vendor)
 
     items = []
     for server in plans + plans_metal:
@@ -1187,7 +1185,10 @@ def inventory_storage_prices(vendor):
     """Block storage prices collected manually, in the regions offering them per Vultr API."""
     items = []
     regions = _get_regions()
+    region_ids = _orderable_region_ids(vendor)
     for region in regions:
+        if region["id"] not in region_ids:
+            continue
         options = region.get("options", [])
         for storage_id in _BLOCK_STORAGE.keys():
             if storage_id not in options:
@@ -1214,12 +1215,11 @@ def inventory_traffic_prices(vendor):
     Source: <https://docs.vultr.com/support/platform/billing/what-is-the-bandwidth-overage-rate>
     """
     items = []
-    regions = _get_regions()
-    for region in regions:
+    for region in orderable_regions(vendor):
         items.append(
             {
                 "vendor_id": vendor.vendor_id,
-                "region_id": region["id"],
+                "region_id": region.region_id,
                 "price": 0,
                 "price_tiered": [],
                 "currency": "USD",
@@ -1230,7 +1230,7 @@ def inventory_traffic_prices(vendor):
         items.append(
             {
                 "vendor_id": vendor.vendor_id,
-                "region_id": region["id"],
+                "region_id": region.region_id,
                 "price": 0.01,
                 "price_tiered": [],
                 "currency": "USD",
@@ -1250,12 +1250,11 @@ def inventory_ipv4_prices(vendor):
     Source: <https://docs.vultr.com/support/products/network/are-reserved-ips-free>
     """
     items = []
-    regions = _get_regions()
-    for region in regions:
+    for region in orderable_regions(vendor):
         items.append(
             {
                 "vendor_id": vendor.vendor_id,
-                "region_id": region["id"],
+                "region_id": region.region_id,
                 "price": 3.0,
                 "currency": "USD",
                 "unit": PriceUnit.MONTH,
@@ -1399,7 +1398,7 @@ def inventory_database_prices(vendor):
     Plans with more than one node are highly available within a single zone."""
     databases = {database.database_id: database for database in vendor.databases}
     plans = _get_database_plans()
-    region_ids = _active_region_ids(vendor)
+    region_ids = _orderable_region_ids(vendor)
     items = []
     for plan in plans:
         database_id = plan.get("id")
