@@ -1,3 +1,4 @@
+from datetime import date
 from unittest.mock import Mock, patch
 
 import pytest
@@ -113,6 +114,36 @@ def test_upcloud_inventory_servers_maps_plans():
     assert [disk.size for disk in rows[0]["storages"]] == [27]
     # the OS disk is on the plan's tier or a slower one
     assert rows[0]["bootable_storage_ids"] == ["maxiops", "standard", "hdd"]
+
+
+@pytest.mark.parametrize(
+    ("current_offering", "status", "retirement_date"),
+    [
+        ("no", Status.RETIRED, date(2026, 4, 16)),
+        # the date is set only on RETIRED plans
+        ("yes", Status.ACTIVE, None),
+    ],
+)
+def test_upcloud_inventory_servers_retirement_date(
+    current_offering, status, retirement_date
+):
+    server = {
+        "name": "2xCPU-4GB",
+        "core_number": 2,
+        "memory_amount": 4096,
+        "storage_size": 80,
+        "storage_tier": "maxiops",
+        "public_traffic_out": 4096,
+        "current_offering": current_offering,
+        "family": "general_purpose",
+    }
+    with patch(
+        "sc_crawler.vendors._upcloud._get_server_plans",
+        return_value={"plans": {"plan": [server]}},
+    ):
+        rows = inventory_servers(Mock(vendor_id="upcloud"))
+    assert rows[0]["status"] == status
+    assert rows[0]["retirement_date"] == retirement_date
 
 
 def test_upcloud_inventory_servers_without_plan_disk():

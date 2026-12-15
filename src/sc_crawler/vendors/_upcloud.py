@@ -1,5 +1,6 @@
 """Inventory of UpCloud via its API: servers, storages, traffic, IPv4 addresses and managed PostgreSQL, with their prices."""
 
+from datetime import date
 from functools import cache
 from os import environ
 from re import compile as recompile
@@ -30,7 +31,7 @@ from ..table_fields import (
     TrafficDirection,
 )
 from ..utils import _GIB_TO_GB, _HOURS_PER_MONTH, _MIB_PER_GIB, jsoned_hash
-from ..vendor_helpers import disk_speed_totals
+from ..vendor_helpers import disk_speed_totals, retirement_date_from_rules
 
 # ##############################################################################
 # Cached client wrappers
@@ -621,6 +622,17 @@ def _parse_server_name(name, family=None):
     return data
 
 
+# Developer, General Purpose, High CPU and High Memory plans, replaced by the
+# Starter and Premium plans. The docs say "discontinued" without a date:
+# https://upcloud.com/docs/products/cloud-servers/configurations/general-purpose-plans/
+# the date is from the blog:
+# https://upcloud.com/blog/introducing-starter-and-premium-plans/
+# Rule format: (compiled regex on the plan name, retirement date).
+_UPCLOUD_RETIREMENT_RULES = (
+    (recompile(r"^(DEV|HICPU|HIMEM)-.*$|^\d+xCPU-\d+GB$"), date(2026, 4, 16)),
+)
+
+
 def _upcloud_server_status(vendor, server: dict) -> Status:
     """Map plan current_offering and GPU stock to Server status."""
     if server.get("current_offering") == "no":
@@ -918,7 +930,8 @@ def inventory_servers(vendor):
 
     Lifecycle: `current_offering == "no"` -> RETIRED; GPU plans with zero stock
     in `/device/availability` across all regions -> INACTIVE; otherwise ACTIVE.
-    See `_upcloud_server_status`.
+    See `_upcloud_server_status`. RETIRED plans get their retirement date from
+    `_UPCLOUD_RETIREMENT_RULES`.
     """
     servers = _get_server_plans()["plans"]["plan"]
     items = []
@@ -974,6 +987,7 @@ def inventory_servers(vendor):
                 if storage_type and storage_size_gb
                 else []
             )
+            status = _upcloud_server_status(vendor, server)
             items.append(
                 {
                     "vendor_id": vendor.vendor_id,
@@ -1031,7 +1045,14 @@ def inventory_servers(vendor):
                     # public IPv4 is billed separately; the other plans include one
                     # https://upcloud.com/docs/guides/cloud-server-plans/
                     "ipv4": 0 if server.get("family") == "cloud_native" else 1,
-                    "status": _upcloud_server_status(vendor, server),
+                    "status": status,
+                    "retirement_date": (
+                        retirement_date_from_rules(
+                            server["name"], _UPCLOUD_RETIREMENT_RULES
+                        )
+                        if status == Status.RETIRED
+                        else None
+                    ),
                 }
             )
     return items

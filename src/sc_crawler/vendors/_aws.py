@@ -360,15 +360,33 @@ def _price_list_server_ids() -> Tuple[set[str], set[str]]:
     return priced, reserved
 
 
-# Documented end of sale dates of EC2 instance types, used as the retirement
-# date of the RETIRED ones. There is no such field in the APIs, and the
-# previous generation types are listed without dates:
+# End of sale dates of EC2 instance types (documented, except where a rule says
+# otherwise), used as the retirement date of the RETIRED ones. There is no such
+# field in the APIs, and the previous generation types are listed without dates:
 # https://docs.aws.amazon.com/ec2/latest/instancetypes/pg.html
 # Rule format: (compiled regex on the instance type, retirement date).
 _AWS_EC2_RETIREMENT_RULES = (
     # https://docs.aws.amazon.com/ec2/latest/instancetypes/instance-types.html
     # https://docs.aws.amazon.com/ec2/latest/instancetypes/doc-history.html
     (re.compile(r"^u-(9|12|18|24)tb1\..*$"), date(2025, 6, 20)),
+    # "Removed P3 instance family", January 1, 2026:
+    # https://docs.aws.amazon.com/ec2/latest/instancetypes/doc-history.html
+    (re.compile(r"^p3\..*$"), date(2026, 1, 1)),
+    # "We are retiring the F1 instances on December 20, 2025":
+    # https://github.com/aws/aws-fpga/blob/8b9e1c61f12e55d8934821498b8bfdf5de666be2/README.md
+    (re.compile(r"^f1\..*$"), date(2025, 12, 20)),
+    # AWS end of life notice, "Amazon will retire EC2 G3 by October 31, 2025",
+    # copied in https://github.com/SummitRoute/aws_breaking_changes/issues/114
+    (re.compile(r"^g3s?\..*$"), date(2025, 10, 31)),
+    # start of the launch restrictions, AWS support answer quoted on re:Post:
+    # "G4ad instance family has indeed been marked for retirement. The launch
+    # restrictions came into effect on Sep 1, 2026, and the final discontinuation
+    # date is Aug 31, 2027": https://repost.aws/questions/QU-Y6iEgEMQce-s64i5vSbMg
+    (re.compile(r"^g4ad\..*$"), date(2026, 9, 1)),
+    # not documented by AWS: the last a1 price in the spot price history was on
+    # 2026-12-06, and on 2026-12-14 no region offered a1 or had a spot price for
+    # it (34 regions checked, me-south-1 did not answer)
+    (re.compile(r"^a1\..*$"), date(2026, 12, 6)),
 )
 
 # Documented end of support dates of the RDS DB instance classes, or the start

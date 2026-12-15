@@ -14,6 +14,7 @@ from sc_crawler.vendors._aws import _AWS_EC2_RETIREMENT_RULES, _AWS_RDS_RETIREME
 from sc_crawler.vendors._azure import _azure_sku_retirement_date
 from sc_crawler.vendors._gcp import _gcp_machine_type_retirement_date
 from sc_crawler.vendors._ovh import _database_end_of_sale
+from sc_crawler.vendors._upcloud import _UPCLOUD_RETIREMENT_RULES
 
 
 def test_status_from_retirement_date():
@@ -34,6 +35,24 @@ def test_status_from_retirement_date():
         (_AWS_EC2_RETIREMENT_RULES, "u-24tb1.metal", date(2025, 6, 20)),
         (_AWS_EC2_RETIREMENT_RULES, "u-6tb1.112xlarge", None),
         (_AWS_EC2_RETIREMENT_RULES, "u7i-12tb.224xlarge", None),
+        (_AWS_EC2_RETIREMENT_RULES, "a1.medium", date(2026, 12, 6)),
+        (_AWS_EC2_RETIREMENT_RULES, "a1.metal", date(2026, 12, 6)),
+        (_AWS_EC2_RETIREMENT_RULES, "ma1.large", None),
+        (_AWS_EC2_RETIREMENT_RULES, "p3.2xlarge", date(2026, 1, 1)),
+        (_AWS_EC2_RETIREMENT_RULES, "p3dn.24xlarge", None),
+        (_AWS_EC2_RETIREMENT_RULES, "f1.2xlarge", date(2025, 12, 20)),
+        (_AWS_EC2_RETIREMENT_RULES, "f2.12xlarge", None),
+        (_AWS_EC2_RETIREMENT_RULES, "g3.4xlarge", date(2025, 10, 31)),
+        (_AWS_EC2_RETIREMENT_RULES, "g3s.xlarge", date(2025, 10, 31)),
+        (_AWS_EC2_RETIREMENT_RULES, "g4ad.xlarge", date(2026, 9, 1)),
+        (_AWS_EC2_RETIREMENT_RULES, "g4dn.xlarge", None),
+        (_UPCLOUD_RETIREMENT_RULES, "DEV-1xCPU-1GB-10GB", date(2026, 4, 16)),
+        (_UPCLOUD_RETIREMENT_RULES, "2xCPU-4GB", date(2026, 4, 16)),
+        (_UPCLOUD_RETIREMENT_RULES, "HICPU-8xCPU-12GB", date(2026, 4, 16)),
+        (_UPCLOUD_RETIREMENT_RULES, "HIMEM-2xCPU-8GB", date(2026, 4, 16)),
+        (_UPCLOUD_RETIREMENT_RULES, "CLOUDNATIVE-2xCPU-4GB", None),
+        (_UPCLOUD_RETIREMENT_RULES, "PREMIUM-1xCPU-2GB", None),
+        (_UPCLOUD_RETIREMENT_RULES, "GPU-8xCPU-64GB-1xL4", None),
         (_AWS_RDS_RETIREMENT_RULES, "db.m3.large", date(2023, 2, 1)),
         (_AWS_RDS_RETIREMENT_RULES, "db.r3.xlarge", date(2023, 2, 1)),
         (_AWS_RDS_RETIREMENT_RULES, "db.t2.micro", date(2024, 12, 31)),
