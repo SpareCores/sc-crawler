@@ -86,8 +86,8 @@ def is_credit_exempt(resource: "Server | Database", task: str) -> bool:
     Returns:
         True if the cloud credit block reason doesn't apply.
     """
-    if resource.vendor_id == "azure" and resource.memory_amount < 1024**2:
-        # need full DBaaS coverage at Azure for analysis (at least below 1TB RAM)
+    if resource.vendor_id in ["azure", "gcp"]:
+        # need full DBaaS coverage for analysis, along with the underlying servers
         if isinstance(resource, DatabaseBase):
             return True
         if task in [
@@ -109,7 +109,8 @@ def block_reasons(
 
     - All tasks:
         - Cloud credits or budget exhausted: Alibaba Cloud, Azure and GCP,
-          except for a few explicitly exempted resources and tasks (see
+          except for the managed databases of Azure and GCP, and the cheap tasks
+          and `pgbench_postgres_ro_durable` on their underlying servers (see
           `is_credit_exempt`).
         - Very expensive, specialized AWS server types that the standard workloads
           don't represent well: high-memory SAP HANA (`u7i`, `u-6tb1`) and
