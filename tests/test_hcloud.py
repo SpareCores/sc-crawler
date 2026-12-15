@@ -17,7 +17,12 @@ from sc_crawler.vendors._hcloud import (
     _server_family,
     _server_series,
     _warn_unknown_server,
+    inventory_ipv4_prices,
+    inventory_server_prices,
     inventory_servers,
+    inventory_storage_prices,
+    inventory_traffic_prices,
+    inventory_zones,
 )
 
 _NOW = datetime(2026, 8, 17, tzinfo=UTC)
@@ -405,3 +410,67 @@ def test_hcloud_inventory_regions_status_from_region_retirement_rules():
         "fsn1": Status.PLANNED_FOR_RETIREMENT,
         "ash": Status.ACTIVE,
     }
+
+
+def _vendor_with_a_region_per_status():
+    """One region for each status, using the name of the status as the region id."""
+    return SimpleNamespace(
+        vendor_id="hcloud",
+        regions=[
+            SimpleNamespace(region_id=status.name, name=status.name, status=status)
+            for status in Status
+        ],
+    )
+
+
+@pytest.mark.parametrize(
+    "inventory",
+    [
+        inventory_zones,
+        inventory_storage_prices,
+        inventory_traffic_prices,
+        inventory_ipv4_prices,
+    ],
+)
+def test_hcloud_zones_and_prices_only_in_orderable_regions(inventory):
+    items = inventory(_vendor_with_a_region_per_status())
+    assert {item["region_id"] for item in items} == {
+        "ACTIVE",
+        "PLANNED_FOR_RETIREMENT",
+    }
+
+
+def test_hcloud_server_prices_are_active_only_in_orderable_regions():
+    def server(server_id, available):
+        # the API still returns prices and locations for all regions
+        region_ids = [status.name for status in Status]
+        return SimpleNamespace(
+            id=server_id,
+            locations=[
+                _location(name=region_id, available=available)
+                for region_id in region_ids
+            ],
+            prices=[
+                {
+                    "location": region_id,
+                    "price_hourly": {"net": "0.01"},
+                    "price_monthly": {"net": "6"},
+                }
+                for region_id in region_ids
+            ],
+        )
+
+    servers = [server(1, available=True), server(2, available=False)]
+    with patch("sc_crawler.vendors._hcloud._get_server_types", return_value=servers):
+        items = inventory_server_prices(_vendor_with_a_region_per_status())
+
+    # no price is dropped, only marked as inactive
+    assert len(items) == 2 * len(Status)
+    active = {
+        (item["server_id"], item["region_id"])
+        for item in items
+        if item["status"] == Status.ACTIVE
+    }
+    # sold out (server 2) stays inactive also in the orderable regions
+    assert active == {("1", "ACTIVE"), ("1", "PLANNED_FOR_RETIREMENT")}
+    assert {item["status"] for item in items} == {Status.ACTIVE, Status.INACTIVE}

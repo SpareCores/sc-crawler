@@ -167,6 +167,15 @@ def add_vendor_id(obj: dict, vendor: Vendor) -> dict:
     return obj
 
 
+def orderable_regions(vendor: Vendor) -> List[Region]:
+    """Regions of the vendor where resources can still be ordered.
+
+    Skips the RETIRED and ARCHIVED regions, and the INACTIVE ones, which are
+    e.g. stale records in the database no longer returned by the vendor's API.
+    """
+    return [region for region in vendor.regions if region.status.is_orderable]
+
+
 def get_region_by_id(region_id: str, vendor: Vendor) -> Optional[Region]:
     """Get a [region][sc_crawler.tables.Region] by its ID or alias.
 

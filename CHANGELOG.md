@@ -33,6 +33,9 @@ Improvements:
   the API marks them as deprecated (`DEPRECATED`) or obsolete/deleted
   (`OBSOLETE`, `DELETED`). Retiring zones keep their server prices and
   storages, as they can still be ordered (#225)
+- `hcloud`: `PLANNED_FOR_RETIREMENT` regions keep their zones and prices, as
+  they can still be ordered, and the server prices of `RETIRED` regions are
+  `INACTIVE` even if the API still returns them (#225)
 
 Fixes:
 
