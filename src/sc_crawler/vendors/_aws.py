@@ -369,9 +369,10 @@ _AWS_EC2_RETIREMENT_RULES = (
     # https://docs.aws.amazon.com/ec2/latest/instancetypes/instance-types.html
     # https://docs.aws.amazon.com/ec2/latest/instancetypes/doc-history.html
     (re.compile(r"^u-(9|12|18|24)tb1\..*$"), date(2025, 6, 20)),
-    # "Removed P3 instance family", January 1, 2026:
-    # https://docs.aws.amazon.com/ec2/latest/instancetypes/doc-history.html
-    (re.compile(r"^p3\..*$"), date(2026, 1, 1)),
+    # AWS notice quoted on re:Post: "We are retiring the P3 instances and you need
+    # to migrate your usage by December 20, 2025":
+    # https://repost.aws/questions/QU7NI7vi4-RGaHn33Mwrr_ig
+    (re.compile(r"^p3\..*$"), date(2025, 12, 20)),
     # "We are retiring the F1 instances on December 20, 2025":
     # https://github.com/aws/aws-fpga/blob/8b9e1c61f12e55d8934821498b8bfdf5de666be2/README.md
     (re.compile(r"^f1\..*$"), date(2025, 12, 20)),

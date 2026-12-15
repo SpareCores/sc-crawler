@@ -38,7 +38,7 @@ def test_status_from_retirement_date():
         (_AWS_EC2_RETIREMENT_RULES, "a1.medium", date(2026, 12, 6)),
         (_AWS_EC2_RETIREMENT_RULES, "a1.metal", date(2026, 12, 6)),
         (_AWS_EC2_RETIREMENT_RULES, "ma1.large", None),
-        (_AWS_EC2_RETIREMENT_RULES, "p3.2xlarge", date(2026, 1, 1)),
+        (_AWS_EC2_RETIREMENT_RULES, "p3.2xlarge", date(2025, 12, 20)),
         (_AWS_EC2_RETIREMENT_RULES, "p3dn.24xlarge", None),
         (_AWS_EC2_RETIREMENT_RULES, "f1.2xlarge", date(2025, 12, 20)),
         (_AWS_EC2_RETIREMENT_RULES, "f2.12xlarge", None),
