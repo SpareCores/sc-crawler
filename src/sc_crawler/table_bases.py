@@ -829,15 +829,17 @@ class ServerFields(
     family: Optional[str] = Field(
         default=None,
         description=(
-            "Broad workload class of the server in the vendor's own naming, "
-            "e.g. General Purpose, Compute Optimized or Memory Optimized."
+            "Broad workload class of the server as named by the vendor, "
+            "e.g. General Purpose, Compute Optimized or Memory Optimized. "
+            "Empty if the vendor does not provide it."
         ),
     )
     series: Optional[str] = Field(
         default=None,
         description=(
-            "Hardware line and generation of the server, "
-            "e.g. m5 (AWS), n2 (GCP) or b3 (OVH)."
+            "Hardware line and generation of the server as named by the vendor, "
+            "e.g. m5 (AWS), n2 (GCP) or Ddsv5 (Azure). "
+            "Empty if the vendor does not define one."
         ),
     )
     # inspector_status: str = Field(
@@ -1185,15 +1187,17 @@ class DatabaseFields(
     family: Optional[str] = Field(
         default=None,
         description=(
-            "Broad workload class of the database in the vendor's own naming, "
-            "e.g. General Purpose or Memory Optimized."
+            "Broad workload class of the database as named by the vendor, "
+            "e.g. General Purpose or Memory Optimized. "
+            "Empty if the vendor does not provide it."
         ),
     )
     series: Optional[str] = Field(
         default=None,
         description=(
-            "Hardware line and generation of the database, "
-            "matching the series of the server it runs on, where known."
+            "Hardware line and generation of the database as named by the vendor, "
+            "matching the series of the server it runs on, where known. "
+            "Empty if the vendor does not define one."
         ),
     )
     server_id: Optional[str] = Field(

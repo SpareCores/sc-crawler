@@ -30,7 +30,6 @@ from sc_crawler.vendors._ovh import (
     _get_region,
     _get_regions,
     _get_server_family,
-    _get_server_series,
     _get_volume_types,
     inventory_compliance_frameworks,
     inventory_database_prices,
@@ -157,34 +156,6 @@ class TestGetServerFamily:
             )
             is None
         )
-
-
-class TestGetServerSeries:
-    """Tests for _get_server_series function."""
-
-    @pytest.mark.parametrize(
-        "server_id,series",
-        [
-            ("b3-16", "b3"),
-            ("c3-64", "c3"),
-            ("r2-120", "r2"),
-            ("d2-8", "d2"),
-            ("i1-90", "i1"),
-            ("bm-s1", "bm"),
-            ("l40s-90", "l40s"),
-            ("h200-1920", "h200"),
-            ("rtx5000-28", "rtx5000"),
-            # legacy flavors
-            ("eg-7", "eg"),
-            ("sp-30", "sp"),
-            ("vps-ssd-1", "vps"),
-            # flavors of the same prefix are kept in one series
-            ("t1-45", "t1"),
-            ("t1-le-45", "t1"),
-        ],
-    )
-    def test_series_is_flavor_prefix(self, server_id, series):
-        assert _get_server_series(server_id) == series
 
 
 class TestGetGpuInfo:
@@ -622,7 +593,7 @@ def test_ovh_inventory_servers_metal_has_no_compatible_storage(mock_ovh_client):
     ]
 
 
-def test_ovh_inventory_servers_sets_family_and_series(mock_ovh_client):
+def test_ovh_inventory_servers_sets_family_and_no_series(mock_ovh_client):
     plans = [
         _server_inventory_plan(
             "b3-8", brick="guaranteed-resources", brick_subtype="general-purpose"
@@ -643,11 +614,11 @@ def test_ovh_inventory_servers_sets_family_and_series(mock_ovh_client):
     by_id = {row["server_id"]: row for row in rows}
 
     assert by_id["b3-8"]["family"] == "General Purpose"
-    assert by_id["b3-8"]["series"] == "b3"
     assert by_id["h200-1920"]["family"] == "Cloud GPU"
-    assert by_id["h200-1920"]["series"] == "h200"
     assert by_id["eg-7"]["family"] is None
-    assert by_id["eg-7"]["series"] == "eg"
+    # the catalog has no series: not made up from the flavor name prefix
+    for row in rows:
+        assert row["series"] is None
     # one summary warning for the flavors without category
     warnings = [call.args[0] for call in logger.warning.call_args_list]
     assert len(warnings) == 1
@@ -707,8 +678,8 @@ def test_inventory_databases_collapses_versions_and_maps_fields(mock_ovh_client)
     assert production["wire_protocol"] == DatabaseWireProtocol.POSTGRESQL
     assert production["engine_versions"] == ["16", "17"]
     assert production["family"] == "Production"
-    # series is the flavor prefix, the family stays the service plan
-    assert production["series"] == "b3"
+    # the family is the service plan, the API has no series
+    assert production["series"] is None
     assert production["name"] == "postgresql-production-b3-8"
     assert production["database_id"] == "postgresql-production-b3-8"
     assert production["vcpus"] == 2
@@ -758,7 +729,7 @@ def test_inventory_databases_collapses_versions_and_maps_fields(mock_ovh_client)
     assert retired["status"] == Status.RETIRED
 
 
-def test_inventory_databases_series_of_dbaas_only_flavor(mock_ovh_client):
+def test_inventory_databases_no_series_of_dbaas_only_flavor(mock_ovh_client):
     capabilities = _pg_capabilities()
     capabilities["flavors"].append(
         {
@@ -791,9 +762,9 @@ def test_inventory_databases_series_of_dbaas_only_flavor(mock_ovh_client):
     )
     rows = inventory_databases(_ovh_vendor())
     assert len(rows) == 1
-    # the family stays the service plan, the series is the db1 flavor prefix
+    # the family stays the service plan, no series from the db1 flavor prefix
     assert rows[0]["family"] == "Essential"
-    assert rows[0]["series"] == "db1"
+    assert rows[0]["series"] is None
 
 
 def test_inventory_databases_uses_availability_storage_not_flavor_nvme(mock_ovh_client):
@@ -1479,7 +1450,7 @@ def test_inventory_servers_gen3_ipv4_and_flex_variants(mock_ovh_client):
         (50, StorageType.NVME_SSD)
     ]
     assert flex["description"] == "General Purpose (4 vCPUs, 16 GiB RAM, 50 GB NVMe)"
-    assert flex["series"] == "b3"
+    assert flex["series"] is None
     assert flex["compatible_storage_ids"] == [
         "classic",
         "high-speed",

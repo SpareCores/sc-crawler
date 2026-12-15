@@ -838,10 +838,9 @@ def test_upcloud_inventory_servers_sets_family_and_series():
     assert by_id["HICPU-2xCPU-4GB"]["family"] == "High CPU"
     assert by_id["CLOUDNATIVE-2xCPU-8GB"]["family"] == "Cloud Native"
     assert by_id["GPU-8xCPU-64GB-1xL40S"]["family"] == "GPU"
-    # series is only set for GPU plans, as the GPU model
-    assert by_id["GPU-8xCPU-64GB-1xL40S"]["series"] == "L40S"
-    for name in ["STARTER-1xCPU-4GB", "HIMEM-2xCPU-8GB", "CLOUDNATIVE-2xCPU-8GB"]:
-        assert by_id[name]["series"] is None
+    # UpCloud has no series, the GPU model of GPU plans is not one either
+    for row in rows:
+        assert row["series"] is None
 
     # Cloud Native plans do not include a public IPv4 address, the others do
     assert by_id["CLOUDNATIVE-2xCPU-8GB"]["ipv4"] == 0

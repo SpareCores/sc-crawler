@@ -560,12 +560,11 @@ def _is_n1_memory_optimized(server_name: str) -> bool:
 
 def _support_key(server: dict) -> str:
     """Map our series to the row names Google uses in the table."""
-    series = server["series"]
+    # TPU machine types have no series, their table rows use the name prefix
+    series = server["series"] or server["name"].split("-")[0]
     gpu = server["accelerator_model"]
     if series == "a3":
         return "a3-h200" if gpu == "H200" else "a3-h100"
-    if series == "a4x":
-        return "a4x-max" if gpu == "GB300" else "a4x"
     if _is_n1_memory_optimized(server["name"]):
         return "m1"
     # tpu7 and ct4p come from the Compute Engine API, but no doc lists their disks:
@@ -1298,6 +1297,18 @@ def _search_servers(zone_name: str) -> List[dict]:
     zone_servers = []
     for server in _servers(zone_name):
         name_prefix = server.name.split("-")[0]
+        # f1-micro and g1-small are the shared-core machine types of the N1 series
+        # https://docs.cloud.google.com/compute/docs/machine-resource#shared-core-types
+        series = {"f1": "n1", "g1": "n1"}.get(name_prefix, name_prefix)
+        if server.name.startswith("a4x-maxgpu"):
+            # A4X Max is a separate series from A4X, named as in Google's disk tables
+            # https://docs.cloud.google.com/compute/docs/machine-resource
+            series = "a4x-max"
+        elif _SERIES_TO_FAMILY.get(name_prefix) == "TPU Machines":
+            # TPU machine types are in no machine series: the docs name TPU versions
+            # (TPU v5e for ct5lp-hightpu-1t), not the machine type name prefix
+            # https://docs.cloud.google.com/tpu/docs/v5e
+            series = None
         zone_servers.append(
             {
                 "server_id": str(server.id),
@@ -1308,9 +1319,7 @@ def _search_servers(zone_name: str) -> List[dict]:
                 "display_name": server.name,
                 "description": server.description,
                 "family": _machine_family(server.name),
-                # f1-micro and g1-small are the shared-core machine types of the N1 series
-                # https://docs.cloud.google.com/compute/docs/machine-resource#shared-core-types
-                "series": {"f1": "n1", "g1": "n1"}.get(name_prefix, name_prefix),
+                "series": series,
                 "vcpus": server.guest_cpus,
                 # bare metal machine types end with -metal, VMs run on a KVM-based hypervisor:
                 # https://docs.cloud.google.com/compute/docs/instances/bare-metal-instances

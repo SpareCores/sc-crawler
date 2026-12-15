@@ -81,6 +81,26 @@ Fixes:
   series no longer lists Hyperdisk Balanced and Balanced HA, which the API
   rejects without Google's account team allow-listing the project. `m4` also
   lists Hyperdisk Throughput (#222)
+- `Server.series` and `Database.series` columns: only the series the vendor
+  defines, empty otherwise, instead of a value made up from the server or plan
+  name. Empty now: `hcloud` (was e.g. `cx`), `ovh` (e.g. `b3`, `l40s`, and
+  `db1` for databases), `upcloud` GPU plans (e.g. `L40S`), `vultr` (e.g.
+  `vc2`, `vhp-amd`, and the GPU model `a100` of the GPU plans, also for
+  databases), `alicloud` databases (e.g. `pg.x4`) and the `gcp` TPU machine
+  types (e.g. `ct5lp`, which the docs call TPU v5e). The column comments of
+  `family` and `series` say so
+- `gcp`: the `a4x-maxgpu-4g-metal` server is in the `a4x-max` series (A4X Max
+  in the Google docs, was `a4x`)
+- `aws`: the series of the high memory and Trn2 servers follow the AWS product
+  pages: the U7i servers are in one `u7i` series (was e.g. `u7i-12tb` and
+  `u7in-16tb`), the older High Memory (U-1) ones in `u-1` (was e.g. `u-6tb1`),
+  and `trn2u.48xlarge` is in `trn2` (was `trn2u`)
+
+Database migrations:
+
+- Updated the comments of the `family` and `series` columns of the `server`,
+  `server_scd`, `database` and `database_scd` tables (PostgreSQL only, SQLite
+  has no column comments). No rows are changed
 
 ## v0.13.1 (December 4, 2026)
 
