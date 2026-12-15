@@ -3,7 +3,7 @@
 from typing import TYPE_CHECKING, List
 
 from .table_bases import DatabaseBase
-from .table_fields import AcceleratorType, DatabaseHaLevel, DatabaseHaStrategy
+from .table_fields import AcceleratorType, DatabaseHaLevel, DatabaseHaStrategy, Status
 
 if TYPE_CHECKING:
     from .tables import Database, Server
@@ -63,16 +63,17 @@ _PAUSED_VENDORS = ["alicloud", "azure", "gcp"]
 
 
 def has_related_database(server: "Server") -> bool:
-    """Check if the server is the underlying server of any Database of the same Vendor.
+    """Check if the server is the underlying server of any active Database of the same Vendor.
 
     Args:
         server: The server to look up in the `server_id` of the Vendor's Databases.
 
     Returns:
-        True if at least one Database of the Vendor references the server.
+        True if at least one active Database of the Vendor references the server.
     """
     return any(
-        database.server_id == server.server_id for database in server.vendor.databases
+        database.server_id == server.server_id and database.status == Status.ACTIVE
+        for database in server.vendor.databases
     )
 
 
@@ -86,8 +87,8 @@ def is_credit_exempt(resource: "Server | Database", task: str) -> bool:
     Returns:
         True if the cloud credit block reason doesn't apply.
     """
-    if resource.vendor_id == "azure" and resource.memory_amount < 1024**2:
-        # need full DBaaS coverage at Azure for analysis (at least below 1TB RAM)
+    if resource.vendor_id in ["azure", "gcp"]:
+        # need full DBaaS coverage for analysis, along with the underlying servers
         if isinstance(resource, DatabaseBase):
             return True
         if task in [
@@ -109,7 +110,8 @@ def block_reasons(
 
     - All tasks:
         - Cloud credits or budget exhausted: Alibaba Cloud, Azure and GCP,
-          except for a few explicitly exempted resources and tasks (see
+          except for the managed databases of Azure and GCP, and the cheap tasks
+          and `pgbench_postgres_ro_durable` on their underlying servers (see
           `is_credit_exempt`).
         - Very expensive, specialized AWS server types that the standard workloads
           don't represent well: high-memory SAP HANA (`u7i`, `u-6tb1`) and

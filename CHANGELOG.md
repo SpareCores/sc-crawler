@@ -33,6 +33,12 @@ Improvements:
   their end of sale (#228)
 - `upcloud`: the `Server.retirement_date` column of the RETIRED Developer,
   General Purpose, High CPU and High Memory plans is April 16, 2026 (#228)
+- `azure`, `gcp`: the task rules (`block_reasons`) allow benchmarking all
+  managed databases that support single-node deployment, and the cheaper tasks
+  and `pgbench_postgres_ro_durable` on their underlying servers, despite the
+  exhausted cloud credits. Before, only the `azure` ones with less than 1 TiB of
+  memory were allowed. Servers related only to inactive databases are no longer
+  allowed (#229)
 
 Fixes:
 
