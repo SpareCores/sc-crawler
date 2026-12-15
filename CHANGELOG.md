@@ -26,6 +26,12 @@ Improvements:
   processing speed by 5-17%. CPU runs of the smaller models were slowed down by
   up to about 6% in the same period, and their scores have no note. The notes
   go away when the servers are benchmarked again (#227)
+- `azure`, `gcp`: the task rules (`block_reasons`) allow benchmarking all
+  managed databases that support single-node deployment, and the cheaper tasks
+  and `pgbench_postgres_ro_durable` on their underlying servers, despite the
+  exhausted cloud credits. Before, only the `azure` ones with less than 1 TiB of
+  memory were allowed. Servers related only to inactive databases are no longer
+  allowed (#229)
 
 Fixes:
 
