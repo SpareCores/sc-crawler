@@ -236,9 +236,9 @@ class Vendor(VendorBase, table=True):
         model object with SQLModel syntax.
 
         Records marked as [ARCHIVED][sc_crawler.table_fields.Status] are kept as-is,
-        just like the `PLANNED_FOR_RETIREMENT` and `RETIRED` servers and databases,
-        so that these keep their status and retirement date when no longer returned
-        by the vendor.
+        just like the `PLANNED_FOR_RETIREMENT` and `RETIRED` servers, databases,
+        regions and zones, so that these keep their status (and retirement date)
+        when no longer returned by the vendor.
 
         Examples:
             >>> aws.set_table_rows_inactive(ServerPrice, ServerPrice.price < 10)  # doctest: +SKIP

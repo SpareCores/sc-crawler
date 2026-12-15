@@ -15,6 +15,9 @@ New features:
   catalogue from GitHub, or from a local copy set in the
   `SC_CRAWLER_INSPECTOR_TASKS_PATH` environment variable, and fails if the
   catalogue is not available
+- `PLANNED_FOR_RETIREMENT` and `RETIRED` statuses are also valid for the
+  `region` and `zone` tables, not only for servers and databases. No vendor
+  sets them yet (#225)
 
 Improvements:
 

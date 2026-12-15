@@ -789,13 +789,12 @@ def test_copy_exclude_status_leaves_out_rows_referencing_left_out_rows(tmp_path)
 def test_copy_validates_only_the_copied_rows(tmp_path):
     source = tmp_path / "source.sqlite"
     with Session(_engine(source)) as session:
-        # statuses valid only for servers and databases
         session.add_all([_region("old", Status.RETIRED), _zone("old", Status.RETIRED)])
         session.add_all([_region("nbg1"), _zone("nbg1")])
+        # statuses not valid for prices
+        session.add(_server_price("nbg1", Status.RETIRED))
         # left out due to its region, also invalid due to its status
-        zone = _zone("old", Status.PLANNED_FOR_RETIREMENT)
-        zone.zone_id = "planned"
-        session.add(zone)
+        session.add(_server_price("old", Status.PLANNED_FOR_RETIREMENT))
         session.commit()
 
     args = ["copy", "--source", f"sqlite:///{source}", "--target"]
@@ -808,6 +807,7 @@ def test_copy_validates_only_the_copied_rows(tmp_path):
     with Session(create_engine(target)) as session:
         for model in (Region, Zone):
             assert _statuses(session, model) == {"nbg1": Status.ACTIVE}
+        assert _statuses(session, ServerPrice) == {}
 
 
 def test_copy_streams_partitions(tmp_path):

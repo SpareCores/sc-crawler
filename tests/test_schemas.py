@@ -592,10 +592,10 @@ def test_benchmark_score_rejects_both_ids():
         raise AssertionError("expected ValidationError")
 
 
-def test_status_retired_only_allowed_on_server_and_database():
+def test_status_retired_only_allowed_on_server_database_region_and_zone():
     from pydantic import ValidationError
 
-    from sc_crawler.table_bases import DatabaseBase, VendorBase
+    from sc_crawler.table_bases import DatabaseBase, RegionBase, VendorBase, ZoneBase
 
     server = ServerBase(
         vendor_id="test",
@@ -623,7 +623,31 @@ def test_status_retired_only_allowed_on_server_and_database():
     )
     assert database.status == Status.PLANNED_FOR_RETIREMENT
 
-    with pytest.raises(ValidationError, match="only valid for Server and Database"):
+    for status in (Status.PLANNED_FOR_RETIREMENT, Status.RETIRED):
+        region = RegionBase(
+            vendor_id="test",
+            region_id="test-region",
+            name="Test Region",
+            api_reference="test-region",
+            display_name="Test Region",
+            country_id="US",
+            status=status,
+        )
+        assert region.status == status
+
+        zone = ZoneBase(
+            vendor_id="test",
+            region_id="test-region",
+            zone_id="test-zone",
+            name="Test Zone",
+            api_reference="test-zone",
+            display_name="Test Zone",
+            status=status,
+        )
+        assert zone.status == status
+
+    match = "only valid for Server, Database, Region and Zone"
+    with pytest.raises(ValidationError, match=match):
         VendorBase(
             vendor_id="test",
             name="Test",
@@ -632,7 +656,7 @@ def test_status_retired_only_allowed_on_server_and_database():
             status=Status.RETIRED,
         )
 
-    with pytest.raises(ValidationError, match="only valid for Server and Database"):
+    with pytest.raises(ValidationError, match=match):
         StoragePriceBase(
             vendor_id="test",
             region_id="us-east-1",

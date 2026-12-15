@@ -77,8 +77,8 @@ class Status(str, Enum):
       or defined are set to `INACTIVE` by `pull`, as well as records missing
       from the source by `sync`. Regions listed by the vendor but not
       accessible to us (e.g. not subscribed OCI regions) are `INACTIVE` too.
-    - `PLANNED_FOR_RETIREMENT` and `RETIRED` are only valid for Server and
-      Database, and are set only from explicit vendor signals. These are kept
+    - `PLANNED_FOR_RETIREMENT` and `RETIRED` are only valid for Server,
+      Database, Region and Zone, and are set only from explicit vendor signals. These are kept
       by `pull` when the record is no longer returned by the vendor. `RETIRED`
       follows the vendor's own terms, which usually but not always mean end
       of sale: e.g. OCI still offers many shapes it retired years ago.
@@ -97,9 +97,9 @@ class Status(str, Enum):
     INACTIVE = "inactive"
     """Currently not available, without a known retirement. May become available again."""
     PLANNED_FOR_RETIREMENT = "planned-for-retirement"
-    """Retirement was announced by the vendor, but can still be ordered. Only used for servers and databases."""
+    """Retirement was announced by the vendor, but can still be ordered. Only used for servers, databases, regions and zones."""
     RETIRED = "retired"
-    """Retired by the vendor and usually cannot be ordered anymore, but prices may still exist (e.g. for active multi-year contracts). Only used for servers and databases."""
+    """Retired by the vendor and usually cannot be ordered anymore, but prices may still exist (e.g. for active multi-year contracts). Only used for servers, databases, regions and zones."""
     ARCHIVED = "archived"
     """Kept only for historical reference: replaced by another record (e.g. renamed, merged or split) or dropped from the dataset."""
 
@@ -124,7 +124,7 @@ class Status(str, Enum):
 
     @property
     def is_general(self) -> bool:
-        """Whether this status is valid for non-server/database models (ACTIVE, INACTIVE or ARCHIVED only)."""
+        """Whether this status is valid for all models (ACTIVE, INACTIVE or ARCHIVED), not only for servers, databases, regions and zones."""
         return self in (Status.ACTIVE, Status.INACTIVE, Status.ARCHIVED)
 
 

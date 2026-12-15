@@ -417,7 +417,7 @@ class MetaColumns(ScModel):
     def _validate_status(cls, value: Status) -> Status:
         if not value.is_general:
             raise ValueError(
-                f"{value!r} is only valid for Server and Database. "
+                f"{value!r} is only valid for Server, Database, Region and Zone. "
                 f"Use ACTIVE, INACTIVE or ARCHIVED for {cls.__name__}."
             )
         return value
@@ -780,7 +780,10 @@ class RegionFields(
 
 
 class RegionBase(MetaColumns, RegionFields):
-    pass
+    @field_validator("status")
+    @classmethod
+    def _validate_status(cls, value: Status) -> Status:
+        return value
 
 
 class ZoneBase(
@@ -792,7 +795,10 @@ class ZoneBase(
     HasRegionPK,
     HasVendorPKFK,
 ):
-    pass
+    @field_validator("status")
+    @classmethod
+    def _validate_status(cls, value: Status) -> Status:
+        return value
 
 
 class StorageFields(HasDescription, HasName, HasStorageIdPK, HasVendorPKFK):

@@ -1,4 +1,4 @@
-from sqlmodel import Session, SQLModel, create_engine, select, update
+from sqlmodel import Session, SQLModel, create_engine, select
 
 from sc_crawler.table_fields import (
     DatabaseHaLevel,
@@ -75,8 +75,6 @@ def test_set_table_rows_inactive_keeps_archived():
 
 
 def test_set_table_rows_inactive_keeps_retiring_and_retired():
-    # these statuses are only valid for servers and databases, but the filter is
-    # generic, so it is checked on the minimal Region rows
     statuses = {
         "fsn1": Status.PLANNED_FOR_RETIREMENT,
         "hel1": Status.RETIRED,
@@ -87,7 +85,7 @@ def test_set_table_rows_inactive_keeps_retiring_and_retired():
     with Session(engine) as session:
         session.add(Country(country_id="DE", continent="Europe"))
         vendor = session.merge(vendors.hcloud.model_copy())
-        for region_id in statuses:
+        for region_id, status in statuses.items():
             session.add(
                 Region(
                     vendor_id="hcloud",
@@ -97,15 +95,10 @@ def test_set_table_rows_inactive_keeps_retiring_and_retired():
                     display_name=region_id,
                     country_id="DE",
                     green_energy=True,
+                    status=status,
                 )
             )
         session.commit()
-        for region_id, status in statuses.items():
-            session.exec(
-                update(Region)
-                .where(Region.region_id == region_id)
-                .values(status=status)
-            )
         vendor.session = session
         vendor.set_table_rows_inactive(Region)
         result = dict(session.exec(select(Region.region_id, Region.status)).all())
