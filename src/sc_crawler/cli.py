@@ -1273,7 +1273,7 @@ def rehash(
     ] = False,
     batch_size: Annotated[
         int, typer.Option(help="Number of rows read and updated at once.")
-    ] = 10_000,
+    ] = 100_000,
 ):
     """
     Recompute the stored content hashes of the out-of-date tables.
