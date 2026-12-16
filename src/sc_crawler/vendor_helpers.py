@@ -75,11 +75,18 @@ def region_status_from_rules(
 
     `PLANNED_FOR_RETIREMENT` before the retirement date, `RETIRED` from it, and
     `default` (e.g. the status from the API) if no rule matches the region id.
+
+    Regions not accessible to us (`INACTIVE` by default, e.g. not subscribed OCI
+    regions) stay `INACTIVE` until the retirement date, as `PLANNED_FOR_RETIREMENT`
+    ones are considered orderable, so their zones and servers would be looked up.
     """
     retirement_date = retirement_date_from_rules(region_id, rules)
     if retirement_date is None:
         return default
-    return status_from_retirement_date(retirement_date)
+    status = status_from_retirement_date(retirement_date)
+    if status == Status.PLANNED_FOR_RETIREMENT and default == Status.INACTIVE:
+        return default
+    return status
 
 
 def fetch_servers(fn: Callable, where: str, vendor: Optional[Vendor]) -> List[dict]:

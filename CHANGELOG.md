@@ -39,6 +39,11 @@ Improvements:
 - `vultr`, `upcloud`: `PLANNED_FOR_RETIREMENT` regions keep their zones and
   prices, as they can still be ordered. Zones and prices of `RETIRED` regions,
   and zones of `INACTIVE` regions, are no longer kept `ACTIVE` (#225)
+- `oci`: `PLANNED_FOR_RETIREMENT` regions keep their zones, servers, databases
+  and prices, as they can still be ordered, and `RETIRED` regions have no
+  active storage, traffic and IPv4 prices. The regions our tenancy is not
+  subscribed to (`INACTIVE`) keep these prices, as the price list is the same
+  in all regions (#225)
 - `azure`, `gcp`: the task rules (`block_reasons`) allow benchmarking all
   managed databases that support single-node deployment, and the cheaper tasks
   and `pgbench_postgres_ro_durable` on their underlying servers, despite the

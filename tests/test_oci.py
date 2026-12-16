@@ -855,7 +855,11 @@ def test_inventory_server_prices_spot(price_list):
 
 def test_inventory_storages_and_prices(price_list):
     vendor = Mock(vendor_id="oci")
-    vendor.regions = [Mock(region_id="eu-frankfurt-1"), Mock(region_id="ap-tokyo-1")]
+    vendor.regions = [
+        Mock(region_id="eu-frankfurt-1", status=Status.ACTIVE),
+        # not subscribed, but the price list is the same
+        Mock(region_id="ap-tokyo-1", status=Status.INACTIVE),
+    ]
     storages = {row["storage_id"]: row for row in inventory_storages(vendor)}
     assert list(storages) == [
         "lower-cost",
@@ -884,9 +888,9 @@ def test_inventory_storages_and_prices(price_list):
 def test_inventory_traffic_prices(price_list):
     vendor = Mock(vendor_id="oci")
     vendor.regions = [
-        Mock(region_id="eu-frankfurt-1"),
-        Mock(region_id="sa-saopaulo-1"),
-        Mock(region_id="il-jerusalem-1"),
+        Mock(region_id="eu-frankfurt-1", status=Status.ACTIVE),
+        Mock(region_id="sa-saopaulo-1", status=Status.ACTIVE),
+        Mock(region_id="il-jerusalem-1", status=Status.ACTIVE),
     ]
     rows = inventory_traffic_prices(vendor)
     assert len(rows) == 6
@@ -910,14 +914,18 @@ def test_inventory_traffic_prices(price_list):
 def test_inventory_traffic_prices_unknown_region_group(price_list, monkeypatch):
     monkeypatch.delenv("SENTRY_DSN", raising=False)
     vendor = Mock(vendor_id="oci")
-    vendor.regions = [Mock(region_id="xx-new-1")]
+    vendor.regions = [Mock(region_id="xx-new-1", status=Status.ACTIVE)]
     with pytest.raises(KeyError):
         inventory_traffic_prices(vendor)
 
 
 def test_inventory_ipv4_prices_are_free():
     vendor = Mock(vendor_id="oci")
-    vendor.regions = [Mock(region_id="eu-frankfurt-1"), Mock(region_id="ap-tokyo-1")]
+    vendor.regions = [
+        Mock(region_id="eu-frankfurt-1", status=Status.ACTIVE),
+        # not subscribed, but the price list is the same
+        Mock(region_id="ap-tokyo-1", status=Status.INACTIVE),
+    ]
     rows = inventory_ipv4_prices(vendor)
     assert [(row["region_id"], row["price"]) for row in rows] == [
         ("eu-frankfurt-1", 0),
@@ -1254,6 +1262,7 @@ def test_inventory_regions_status_from_region_retirement_rules():
     rules = (
         (recompile(r"eu-frankfurt-1"), date(2999, 1, 1)),
         (recompile(r"ap-tokyo-1"), date(2000, 1, 1)),
+        (recompile(r"sa-saopaulo-1"), date(2999, 1, 1)),
     )
     with (
         patch.object(
@@ -1263,6 +1272,7 @@ def test_inventory_regions_status_from_region_retirement_rules():
                 {"key": "FRA", "name": "eu-frankfurt-1"},
                 {"key": "PHX", "name": "us-phoenix-1"},
                 {"key": "NRT", "name": "ap-tokyo-1"},
+                {"key": "GRU", "name": "sa-saopaulo-1"},
             ],
         ),
         patch.object(
@@ -1279,3 +1289,96 @@ def test_inventory_regions_status_from_region_retirement_rules():
     assert rows["eu-frankfurt-1"]["status"] == Status.PLANNED_FOR_RETIREMENT
     assert rows["ap-tokyo-1"]["status"] == Status.RETIRED
     assert rows["us-phoenix-1"]["status"] == Status.INACTIVE
+    # not subscribed, so its zones cannot be listed: not PLANNED_FOR_RETIREMENT
+    assert rows["sa-saopaulo-1"]["status"] == Status.INACTIVE
+
+
+def _vendor_with_a_region_per_status():
+    """One region with two zones for each status, named after the status.
+
+    The names start with `eu-`, as the traffic prices depend on the prefix.
+    """
+    vendor = Mock(vendor_id="oci", servers=[])
+    vendor.regions = [
+        Mock(
+            region_id=f"eu-{status.name}",
+            api_reference=f"eu-{status.name}",
+            status=status,
+            zones=[Mock(status=status), Mock(status=status)],
+        )
+        for status in Status
+    ]
+    return vendor
+
+
+def test_inventory_zones_only_in_orderable_regions():
+    vendor = _vendor_with_a_region_per_status()
+    with patch.object(
+        _oci,
+        "_get_availability_domains",
+        side_effect=lambda region, tenancy: [f"Uocm:{region}-AD-1"],
+    ) as get_availability_domains:
+        rows = inventory_zones(vendor)
+    expected = {"eu-ACTIVE", "eu-PLANNED_FOR_RETIREMENT"}
+    assert {row["region_id"] for row in rows} == expected
+    # the API is not even called for the other regions
+    called = {call.args[0] for call in get_availability_domains.call_args_list}
+    assert called == expected
+
+
+@pytest.mark.parametrize(
+    "inventory", [inventory_server_prices, inventory_server_prices_spot]
+)
+def test_inventory_server_prices_only_in_orderable_zones(price_list, inventory):
+    vendor = Mock(vendor_id="oci")
+    vendor.zones = [
+        Mock(
+            region_id="eu-frankfurt-1",
+            zone_id=status.name,
+            api_reference="EU-FRANKFURT-1-AD-1",
+            status=status,
+        )
+        for status in Status
+    ]
+    shapes = [_fixed_shape("VM.Standard2.4", 4, 60)]
+    with (
+        patch.object(_oci, "_availability_domain", return_value=AD),
+        patch.object(_oci, "_get_shapes", return_value=shapes),
+    ):
+        rows = inventory(vendor)
+    assert {row["zone_id"] for row in rows} == {"ACTIVE", "PLANNED_FOR_RETIREMENT"}
+
+
+@pytest.mark.parametrize(
+    "inventory",
+    [inventory_storage_prices, inventory_traffic_prices, inventory_ipv4_prices],
+)
+def test_inventory_region_prices_not_in_retired_and_archived_regions(
+    price_list, inventory
+):
+    rows = inventory(_vendor_with_a_region_per_status())
+    # the not subscribed (INACTIVE) regions have the same prices
+    assert {row["region_id"] for row in rows} == {
+        "eu-ACTIVE",
+        "eu-INACTIVE",
+        "eu-PLANNED_FOR_RETIREMENT",
+    }
+
+
+@pytest.mark.parametrize(
+    "inventory", [inventory_database_prices, inventory_database_storage_prices]
+)
+def test_inventory_database_prices_only_in_orderable_regions(database_api, inventory):
+    rows = inventory(_vendor_with_a_region_per_status())
+    assert {row["region_id"] for row in rows} == {
+        "eu-ACTIVE",
+        "eu-PLANNED_FOR_RETIREMENT",
+    }
+
+
+def test_inventory_database_prices_multi_zone_in_retiring_zones(database_api):
+    rows = inventory_database_prices(_vendor_with_a_region_per_status())
+    multi_zone = {
+        row["region_id"] for row in rows if row["ha"] == DatabaseHaLevel.MULTI_ZONE
+    }
+    assert multi_zone == {"eu-ACTIVE", "eu-PLANNED_FOR_RETIREMENT"}

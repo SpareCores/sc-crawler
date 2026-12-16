@@ -302,6 +302,10 @@ def test_region_status_from_rules():
     assert region_status_from_rules("cn-nanjing", rules, Status.INACTIVE) == (
         Status.RETIRED
     )
+    # not accessible to us: INACTIVE until the retirement date
+    assert region_status_from_rules("cn-future", rules, Status.INACTIVE) == (
+        Status.INACTIVE
+    )
     # the pattern has to match the full region id
     assert region_status_from_rules("cn-nanjing-2", rules) == Status.ACTIVE
     assert region_status_from_rules("eu-central-1", ()) == Status.ACTIVE
