@@ -382,7 +382,6 @@ def rehash_table(
     """
     table = model.__table__
     query = select(table)
-    total = None
     if standard_table(model) is not model:
         newer = table.alias("_newer")
         pks = standard_table(model).get_columns()["primary_keys"]
@@ -392,9 +391,11 @@ def rehash_table(
                 newer.c.observed_at > table.c.observed_at,
             )
         )
-    else:
-        with engine.connect() as connection:
-            total = connection.execute(select(func.count()).select_from(table)).scalar()
+    # the rows to be read, i.e. the rows of the view over an SCD table
+    with engine.connect() as connection:
+        total = connection.execute(
+            select(func.count()).select_from(query.subquery())
+        ).scalar()
     task_id = progress.add_task(model.get_table_name(), total=total)
     mismatches = {"null": [], "differ": []}
     if engine.dialect.name not in ("sqlite", "postgresql"):
