@@ -24,9 +24,14 @@ from sc_crawler.vendors._upcloud import (
     inventory_database_storage_prices,
     inventory_database_storages,
     inventory_databases,
+    inventory_ipv4_prices,
+    inventory_server_prices,
+    inventory_server_prices_spot,
     inventory_servers,
     inventory_storage_prices,
     inventory_storages,
+    inventory_traffic_prices,
+    inventory_zones,
 )
 
 
@@ -57,7 +62,7 @@ def test_upcloud_server_status_from_current_offering():
 
 
 def test_upcloud_server_status_gpu_stock():
-    vendor = Mock(regions=[Mock(region_id="de-fra1")])
+    vendor = Mock(regions=[Mock(region_id="de-fra1", status=Status.ACTIVE)])
     server = {
         "name": "GPU-8xCPU-64GB-1xL40S",
         "family": "gpu",
@@ -504,6 +509,7 @@ def test_upcloud_inventory_databases_legacy_storage_support_missing_is_unknown()
 
 def test_upcloud_inventory_database_prices_from_price_list():
     vendor = Mock(vendor_id="upcloud")
+    vendor.regions = [Mock(region_id="fi-hel1", status=Status.ACTIVE)]
     vendor.databases = [
         Mock(
             database_id="1x2xCPU-4GB-50GB",
@@ -718,6 +724,10 @@ def test_upcloud_database_storage_bounds_keep_per_node_sizes_of_multi_node_plans
 
 def test_upcloud_inventory_database_storage_prices_from_zone_list():
     vendor = Mock(vendor_id="upcloud")
+    vendor.regions = [
+        Mock(region_id="fi-hel1", status=Status.ACTIVE),
+        Mock(region_id="de-fra1", status=Status.ACTIVE),
+    ]
     vendor.database_storages = [
         Mock(database_storage_id="standard"),
         Mock(database_storage_id="maxiops"),
@@ -905,6 +915,8 @@ def test_upcloud_inventory_storages_converts_gib_to_gb():
 
 
 def test_upcloud_inventory_storage_prices_per_gb_month():
+    vendor = Mock(vendor_id="upcloud")
+    vendor.regions = [Mock(region_id="fi-hel1", status=Status.ACTIVE)]
     mock_client = Mock()
     mock_client.get_prices.return_value = {
         "prices": {
@@ -918,7 +930,7 @@ def test_upcloud_inventory_storage_prices_per_gb_month():
         }
     }
     with patch("sc_crawler.vendors._upcloud._client", return_value=mock_client):
-        rows = inventory_storage_prices(Mock(vendor_id="upcloud"))
+        rows = inventory_storage_prices(vendor)
     assert len(rows) == 1
     assert rows[0]["storage_id"] == "maxiops"
     assert rows[0]["unit"] == PriceUnit.GB_MONTH
@@ -1057,3 +1069,83 @@ def test_inventory_regions_status_from_region_retirement_rules():
         "au-syd1": Status.RETIRED,
         "de-fra1": Status.ACTIVE,
     }
+
+
+def _vendor_with_a_region_per_status():
+    """One region for each status, using the name of the status as the region id."""
+    vendor = Mock(vendor_id="upcloud")
+    vendor.regions = [Mock(region_id=status.name, status=status) for status in Status]
+    vendor.databases = [
+        Mock(
+            database_id="db",
+            ha=[DatabaseHaLevel.NONE],
+            ha_strategy=[DatabaseHaStrategy.NONE],
+        )
+    ]
+    vendor.database_storages = [Mock(database_storage_id="standard")]
+    return vendor
+
+
+@pytest.mark.parametrize(
+    "inventory",
+    [
+        inventory_zones,
+        inventory_server_prices,
+        inventory_server_prices_spot,
+        inventory_storage_prices,
+        inventory_traffic_prices,
+        inventory_ipv4_prices,
+        inventory_database_prices,
+        inventory_database_storage_prices,
+    ],
+)
+def test_upcloud_zones_and_prices_only_in_orderable_regions(inventory):
+    # the price list still has all regions, and one that is not in our data
+    zones = [
+        {
+            "name": name,
+            "server_plan_1xCPU-1GB": {"price": 1},
+            "server_plan_SPOT-1xCPU-1GB": {"price": 1},
+            "storage_maxiops": {"price": 1},
+            "public_ipv4_bandwidth_out": {"price": 1},
+            "ipv4_address": {"price": 1},
+            "managed_database_db": {"price": 1},
+            "managed_database_tiered_storage_standard": {"price": 1},
+        }
+        for name in [status.name for status in Status] + ["unknown"]
+    ]
+    with (
+        patch(
+            "sc_crawler.vendors._upcloud._get_prices",
+            return_value={"prices": {"currency": "EUR", "zone": zones}},
+        ),
+        patch(
+            "sc_crawler.vendors._upcloud._get_gpu_region_availability", return_value={}
+        ),
+    ):
+        items = inventory(_vendor_with_a_region_per_status())
+    assert {item["region_id"] for item in items} == {
+        "ACTIVE",
+        "PLANNED_FOR_RETIREMENT",
+    }
+
+
+@pytest.mark.parametrize(
+    "in_stock,expected",
+    [
+        ("ACTIVE", Status.ACTIVE),
+        ("PLANNED_FOR_RETIREMENT", Status.ACTIVE),
+        ("RETIRED", Status.INACTIVE),
+        ("INACTIVE", Status.INACTIVE),
+    ],
+)
+def test_upcloud_gpu_server_stock_counts_only_in_orderable_regions(in_stock, expected):
+    server = {"name": "GPU-x", "family": "gpu", "current_offering": "yes"}
+    with patch(
+        "sc_crawler.vendors._upcloud._get_gpu_region_availability",
+        side_effect=lambda region_id: (
+            {"GPU-x": {"amount": 2}} if region_id == in_stock else {}
+        ),
+    ):
+        status = _upcloud_server_status(_vendor_with_a_region_per_status(), server)
+    assert status == expected
