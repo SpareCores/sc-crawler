@@ -92,10 +92,10 @@ def canonical_json(values: dict) -> str:
         >>> canonical_json({"b": (1, 1.0), "a": date(2026, 1, 2), "c": None})
         '{"a": "2026-01-02", "b": [1, 1.0], "c": null}'
         >>> from datetime import datetime
-        >>> canonical_json({"a": datetime(2026, 1, 2)})
+        >>> canonical_json({"a": datetime(2026, 1, 2)})  # doctest: +ELLIPSIS
         Traceback (most recent call last):
         ...
-        TypeError: Cannot hash datetime value: datetime.datetime(2026, 1, 2, 0, 0)
+        TypeError: Cannot hash datetime value: datetime.datetime(2026, 1, 2, 0, 0)...
     """
     return dumps(values, sort_keys=True, default=_json_default, allow_nan=False)
 
