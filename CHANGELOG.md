@@ -1,7 +1,39 @@
-## v0.13.x (DEVELOPMENT)
+## v0.14.0 (December 17, 2026)
+
+Breaking changes:
+
+- Run `sc-crawler rehash` after upgrading a database to this version: the
+  `pull`, `sync`, `copy` and `hash` commands stop with an error on a database
+  until its `content_hash` columns are filled. After every later schema
+  upgrade, `sc-crawler rehash` recomputes the tables that the migration put
+  out of date (#231)
+- Every table has a new `content_hash` column, so code selecting the columns
+  of a table by position, or checking an exact list of columns, needs an
+  update (#231)
+- `sc-crawler hash` returns a different value for the same data once, as it
+  hashes the stored content hashes and statuses of the rows instead of the
+  full rows (#231)
+- Python API: the `ignored` argument of `ScModel.hash` and
+  `sc_crawler.utils.hash_database` is removed, as the hashed columns are fixed:
+  all columns except the primary key, `status` and `observed_at`. Row-level
+  hashes are `<content_hash>:<status>` (#231)
 
 New features:
 
+- `content_hash` column in every table: 16 hexadecimal characters of the SHA-1
+  hash of the row's content (all columns except the primary key, `status` and
+  `observed_at`), used to detect changes. It is left out of `model_dump()` and
+  the API responses built from the table models (#231)
+- `zzz_table_versions` table: the hash version and a fingerprint of the hashed
+  columns of each table, describing the stored content hashes of the
+  database (#231)
+- `sc-crawler rehash` command: recomputes the content hashes of the tables
+  that are out of date (`--all` for every table, `--tables` for some), keeping
+  `observed_at`, also in the `_scd` tables. With `--check`, it reports the rows
+  with a missing or different content hash without writing anything. Old
+  versions in the `_scd` tables that no longer validate (e.g. the removed
+  `NETWORK` storage type) keep their stored hash and are reported
+  separately (#231)
 - `Inspector`: LLM benchmark scores are also loaded from the per-model
   `llm__<subtask>` result folders (falling back to the single `llm` folder),
   and the task rules (`block_reasons`) treat `<task>__<subtask>` names as their
@@ -18,6 +50,14 @@ New features:
 
 Improvements:
 
+- `sc-crawler sync` compares only the primary key, content hash and status of
+  the rows, and reads full rows only for the new, updated and deleted rows, in
+  batches (#231)
+- `sc-crawler copy` and `sc-crawler sync` write the stored content hashes of
+  the rows they copy, and `copy` also copies the `zzz_table_versions`
+  rows (#231)
+- `sc-crawler dump` leaves out the `content_hash` column by default, like
+  `observed_at` (#231)
 - `llm_speed:text_generation` and `llm_speed:prompt_processing` scores of
   the Llama 3.3 70B model measured on CPU between May 26 and December 10, 2026
   have a value in the `note` column of the `benchmark_score` table:
@@ -102,6 +142,19 @@ Fixes:
   `trn3.48xlarge`), listed among the GPUs by the API, have the `NPU`
   accelerator type (was `GPU`) and `AWS` as their manufacturer (was
   `Annapurna`), like the other Trainium and Inferentia servers (#226)
+
+Database migrations:
+
+- New columns in the `country`, `compliance_framework`, `vendor`,
+  `vendor_compliance_link`, `region`, `zone`, `storage`, `server`,
+  `server_price`, `server_description`, `storage_price`, `database`,
+  `database_price`, `database_storage`, `database_storage_price`,
+  `traffic_price`, `ipv4_price`, `benchmark`, `benchmark_score` and
+  `archive_rule` tables and their `_scd` tables: `content_hash`. The migration
+  does not fill it: run `sc-crawler rehash` after the upgrade. On PostgreSQL
+  SCD databases, recreate the views over the `_scd` tables to include the new
+  column (#231)
+- Created the `zzz_table_versions` table, empty after the migration (#231)
 
 ## v0.13.1 (December 4, 2026)
 

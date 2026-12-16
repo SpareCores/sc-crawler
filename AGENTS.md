@@ -12,6 +12,7 @@ This file provides guidance to AI coding agents when working with code in this r
 pip install -e ".[all]"          # dev install: testing + all vendor SDKs + sentry
 pytest                            # all tests (tests/ only; audit/ is excluded in pyproject)
 pytest tests/test_hcloud.py::test_hcloud_location_status   # single test
+SC_CRAWLER_TEST_POSTGRESQL=postgresql://... pytest tests/test_content_hash.py   # also the PostgreSQL round trip, on an empty database or schema
 tox                               # what CI runs: pytest --doctest-modules over src + tests
 tox -e lint                       # ruff check, import ordering (ruff check --select I), ruff format --check
 ruff check --select I --fix . && ruff format .   # fix lint/format locally
@@ -27,6 +28,7 @@ sc-crawler pull --connection-string sqlite:///sc-data-all.db --include-vendor hc
 sc-crawler sync --source sqlite:///new.db --target sqlite:///old.db [--scd]    # diff/upsert into another DB (SCD history)
 sc-crawler schemas create|upgrade|downgrade|stamp|autogenerate|current ...      # DDL and Alembic migrations (--scd/--no-scd, --sql prints instead of applying)
 sc-crawler dump --connection-string sqlite:///sc-data-all.db --output-directory ./dump --dump-tables server   # one JSON per record, by vendor
+sc-crawler rehash --connection-string sqlite:///sc-data-all.db [--check] [--tables server]  # recompute stored content hashes
 sc-crawler copy / hash / archived-by
 ```
 
@@ -56,6 +58,13 @@ sc-crawler copy / hash / archived-by
 ## Schema changes and migrations
 
 Migrations live in `src/sc_crawler/alembic/versions/` (named `<revision_id>_v<x_y_z>_<message>.py`, generated from the `vx.y.z message` passed to `autogenerate --message`), driven by `sc-crawler schemas ...`. Every migration must handle both SCD and non-SCD tables and both SQLite (live, batch table recreation with `insert_after` positioning) and PostgreSQL (offline). Enums need dialect-specific handling. Follow the step-by-step procedure in `src/sc_crawler/alembic/README.md` instead of using raw autogenerate output. Before writing a new migration, check the earlier scripts in `versions/` for a similar change (e.g. adding or renaming columns, extending enums, merging tables, backfilling data) and reuse their patterns. User-visible schema and data changes are described in `CHANGELOG.md`: each release with a migration lists its DDL changes (tables and columns, including `_scd` tables) under a `Database migrations:` section, which also notes whether existing rows are backfilled by the migration or only by the next inventory refresh. The version is in `src/sc_crawler/__init__.py`.
+
+**Content hashes** (`content_hash.py`): every table has a `content_hash` column, computed in Python by every write (`insert_items`, the ORM events in `tables.py`), never by the database. `zzz_table_versions` records the hash version and a fingerprint of each table's hashed columns, computed from the models, so a column change marks its table out of date by itself. `pull`, `sync`, `copy` and `hash` stop until `sc-crawler rehash` has recomputed the out-of-date tables, so:
+
+- Run `sc-crawler rehash` on every database after every migration, before any other command, while nothing else writes to it. On production, it is part of the coordinated rollout, right after the offline migration SQL.
+- A migration that changes values in the hashed columns of a table without changing its columns (e.g. a backfill) also deletes that table's row from `zzz_table_versions` (`DELETE FROM zzz_table_versions WHERE name = '<table>'`, also in the SCD chain).
+- A change to `canonical_json`, `hashed_columns` or the hash algorithm increases `CONTENT_HASH_VERSION`, and updates the test vectors in `tests/test_content_hash.py`.
+- Code writing rows with `UPDATE` statements sets `content_hash` too, unless it changes only `status` or `observed_at`.
 
 ## Production and releases
 
