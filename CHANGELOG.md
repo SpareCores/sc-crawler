@@ -36,9 +36,10 @@ Improvements:
 - `hcloud`: `PLANNED_FOR_RETIREMENT` regions keep their zones and prices, as
   they can still be ordered, and the server prices of `RETIRED` regions are
   `INACTIVE` even if the API still returns them (#225)
-- `vultr`, `upcloud`: `PLANNED_FOR_RETIREMENT` regions keep their zones and
-  prices, as they can still be ordered. Zones and prices of `RETIRED` regions,
-  and zones of `INACTIVE` regions, are no longer kept `ACTIVE` (#225)
+- `vultr`, `upcloud`, `ovh`: `PLANNED_FOR_RETIREMENT` regions keep their zones
+  and prices, as they can still be ordered. Zones and prices of `RETIRED`
+  regions are no longer kept `ACTIVE`, nor the zones (`vultr`, `upcloud`) and
+  traffic prices (`ovh`) of `INACTIVE` regions (#225)
 - `oci`: `PLANNED_FOR_RETIREMENT` regions keep their zones, servers, databases
   and prices, as they can still be ordered, and `RETIRED` regions have no
   active storage, traffic and IPv4 prices. The regions our tenancy is not
