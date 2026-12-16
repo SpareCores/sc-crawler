@@ -20,10 +20,9 @@ from hashlib import sha1
 from json import dumps
 from typing import TYPE_CHECKING, Iterable, List, Sequence, get_args
 
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel
 from rich.progress import Progress
 from sqlalchemy import (
-    JSON,
     Column,
     Engine,
     MetaData,
@@ -32,18 +31,14 @@ from sqlalchemy import (
     and_,
     bindparam,
     delete,
+    exists,
     func,
     inspect,
-    literal,
     literal_column,
     select,
-    type_coerce,
 )
-from sqlalchemy import Enum as SaEnum
 from sqlalchemy.engine import Connection
 from sqlalchemy.schema import CreateTable, DropTable
-
-from .table_fields import HashableJSON
 
 if TYPE_CHECKING:
     from .table_bases import ScModel
@@ -342,75 +337,25 @@ def set_content_hash(mapper, connection, target) -> None:
     target.content_hash = content_hash(type(target), row)
 
 
-def _has_newer_version(connection: Connection, model: "ScModel", row: dict) -> bool:
-    """Check if an SCD table has a newer version of a row, by its standard primary key."""
-    if standard_table(model) is model:
-        return False
-    table = model.__table__
-    pks = standard_table(model).get_columns()["primary_keys"]
-    # JSON keys are compared in Python, as SQLite compares JSON as text
-    json_pks = [pk for pk in pks if isinstance(table.c[pk].type, (JSON, HashableJSON))]
-    newer = connection.execute(
-        select(literal(1), *[table.c[pk] for pk in json_pks]).where(
-            *[table.c[pk] == row[pk] for pk in pks if pk not in json_pks],
-            table.c.observed_at > row["observed_at"],
-        )
-    )
-    return any(
-        all(value == row[pk] for pk, value in zip(json_pks, values[1:]))
-        for values in newer
-    )
-
-
-def _changed_hashes(
-    connection: Connection, model: "ScModel", rows: list, mismatches: dict
-) -> list:
+def _changed_hashes(model: "ScModel", rows: list, mismatches: dict) -> list:
     """Compare the stored hashes of rows with the computed ones.
 
-    SCD versions that no longer validate (e.g. with an enum value removed
-    since) are skipped, as only the latest versions are compared by their
-    hashes.
-
     Args:
-        connection: Database connection to look up newer versions in SCD tables.
         model: Table (standard or SCD) of the rows.
-        rows: Rows read with all columns of the table, enum columns by name.
-        mismatches: Primary keys of the rows with a missing, different or
-            not computable hash are appended to its `null`, `differ` and
-            `invalid` lists.
+        rows: Rows read with all columns of the table.
+        mismatches: Primary keys of the rows with a missing or different hash
+            are appended to its `null` and `differ` lists.
 
     Returns:
         The rows with a missing or different hash, with their computed hash.
-
-    Raises:
-        ContentHashError: If a row other than an old SCD version does not validate.
     """
     pks = model.get_columns()["primary_keys"]
-    enums = {
-        c.name: c.type.enum_class
-        for c in model.__table__.columns
-        if isinstance(c.type, SaEnum) and c.type.enum_class is not None
-    }
     changed = []
     for row in rows:
-        row = dict(row)
-        for name, enum_class in enums.items():
-            if row[name] in enum_class.__members__:
-                row[name] = enum_class[row[name]]
-        key = {pk: row[pk] for pk in pks}
-        try:
-            new_hash = content_hash(model, row)
-        except ValidationError as exc:
-            if not _has_newer_version(connection, model, row):
-                raise ContentHashError(
-                    f"A row of {model.get_table_name()} does not validate, and it "
-                    f"is not an old SCD version: {key}\n{exc}"
-                ) from exc
-            mismatches["invalid"].append(key)
-            continue
+        new_hash = content_hash(model, row)
         if row["content_hash"] != new_hash:
             kind = "null" if row["content_hash"] is None else "differ"
-            mismatches[kind].append(key)
+            mismatches[kind].append({pk: row[pk] for pk in pks})
             changed.append((row, new_hash))
     return changed
 
@@ -424,37 +369,48 @@ def rehash_table(
 ) -> dict:
     """Recompute the content hashes of a table (standard or SCD) in batches.
 
+    In an SCD table, only the latest version of each row is read and
+    rehashed, as returned by the views over the SCD tables: only these are
+    compared by their hashes. The older versions keep their stored hash, as
+    written at the time, or `NULL`.
+
     Only the rows with a missing or different hash are updated, setting
     `observed_at` to itself, so that its `onupdate` default does not change it.
-    Old SCD versions that no longer validate are left as they are.
 
     Returns:
-        Primary keys of the rows with a missing (`null`) or different
-            (`differ`) hash, and of the old SCD versions that no longer
-            validate (`invalid`).
-
-    Raises:
-        ContentHashError: If a row other than an old SCD version does not validate.
+        Primary keys of the rows with a missing (`null`) or different (`differ`) hash.
     """
     table = model.__table__
-    # read enums by name, so that values removed from the code since can be read
-    columns = [
-        type_coerce(c, String).label(c.name) if isinstance(c.type, SaEnum) else c
-        for c in table.columns
-    ]
-    with engine.connect() as connection:
-        total = connection.execute(select(func.count()).select_from(table)).scalar()
+    query = select(table)
+    total = None
+    if standard_table(model) is not model:
+        newer = table.alias("_newer")
+        pks = standard_table(model).get_columns()["primary_keys"]
+        query = query.where(
+            ~exists().where(
+                *[newer.c[pk] == table.c[pk] for pk in pks],
+                newer.c.observed_at > table.c.observed_at,
+            )
+        )
+    else:
+        with engine.connect() as connection:
+            total = connection.execute(select(func.count()).select_from(table)).scalar()
     task_id = progress.add_task(model.get_table_name(), total=total)
-    mismatches = {"null": [], "differ": [], "invalid": []}
+    mismatches = {"null": [], "differ": []}
+    if engine.dialect.name not in ("sqlite", "postgresql"):
+        raise NotImplementedError(
+            f"Unsupported database engine dialect: {engine.dialect.name}"
+        )
     if engine.dialect.name == "sqlite":
         # page by rowid, as SQLite cannot write while a cursor reads the table
-        rowid = literal_column("rowid")
+        # qualified, as the subquery of the newer versions has a rowid too
+        rowid = literal_column(f"{table.name}.rowid")
         last = 0
         while True:
             with engine.begin() as connection:
                 rows = (
                     connection.execute(
-                        select(rowid.label("_rowid"), *columns)
+                        query.add_columns(rowid.label("_rowid"))
                         .where(rowid > last)
                         .order_by(rowid)
                         .limit(batch_size)
@@ -464,11 +420,11 @@ def rehash_table(
                 )
                 if not rows:
                     break
-                changed = _changed_hashes(connection, model, rows, mismatches)
+                changed = _changed_hashes(model, rows, mismatches)
                 if write and changed:
                     connection.execute(
                         table.update()
-                        .where(rowid == bindparam("_rowid"))
+                        .where(literal_column("rowid") == bindparam("_rowid"))
                         .values(
                             content_hash=bindparam("_hash"),
                             observed_at=table.c.observed_at,
@@ -500,10 +456,9 @@ def rehash_table(
                     connection.execute(CreateTable(new_hashes))
             result = read_connection.execution_options(
                 stream_results=True, yield_per=batch_size
-            ).execute(select(*columns))
+            ).execute(query)
             for rows in result.mappings().partitions():
-                # the write connection is used only in its own transactions
-                changed = _changed_hashes(read_connection, model, rows, mismatches)
+                changed = _changed_hashes(model, rows, mismatches)
                 if write and changed:
                     with connection.begin():
                         connection.execute(
@@ -521,8 +476,4 @@ def rehash_table(
                 # which the connection pool keeps open
                 with connection.begin():
                     connection.execute(DropTable(new_hashes))
-    else:
-        raise NotImplementedError(
-            f"Unsupported database engine dialect: {engine.dialect.name}"
-        )
     return mismatches

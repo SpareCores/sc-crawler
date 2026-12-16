@@ -30,10 +30,10 @@ New features:
 - `sc-crawler rehash` command: recomputes the content hashes of the tables
   that are out of date (`--all` for every table, `--tables` for some), keeping
   `observed_at`, also in the `_scd` tables. With `--check`, it reports the rows
-  with a missing or different content hash without writing anything. Old
-  versions in the `_scd` tables that no longer validate (e.g. the removed
-  `NETWORK` storage type) keep their stored hash and are reported
-  separately (#231)
+  with a missing or different content hash without writing anything. In the
+  `_scd` tables, only the latest version of each row is rehashed and checked,
+  as returned by the views; the older versions keep their stored hash or
+  `NULL` (#231)
 - `Inspector`: LLM benchmark scores are also loaded from the per-model
   `llm__<subtask>` result folders (falling back to the single `llm` folder),
   and the task rules (`block_reasons`) treat `<task>__<subtask>` names as their

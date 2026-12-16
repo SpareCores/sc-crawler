@@ -493,7 +493,9 @@ def test_rehash_tables_and_scd_tables(tmp_path):
             )
         session.commit()
     good = _stored(connection_string)
-    scd_before = _rows(connection_string, RegionScd)
+    scd_before = {
+        r.observed_at: r.content_hash for r in _rows(connection_string, RegionScd)
+    }
     # a hash out of date, one missing, and one of the SCD table
     with engine.begin() as connection:
         connection.execute(
@@ -526,12 +528,16 @@ def test_rehash_tables_and_scd_tables(tmp_path):
     )
     assert result.exit_code == 0, result.output
     assert _stored(connection_string) == good
-    # rehashing the SCD table keeps observed_at, which is part of its key
-    scd_after = _rows(connection_string, RegionScd)
-    assert [r.observed_at for r in scd_after] == [r.observed_at for r in scd_before]
-    assert [r.content_hash for r in scd_after] == [r.content_hash for r in scd_before]
-    # the two versions differ by display_name and status, so only by the former
-    assert len({r.content_hash for r in scd_after}) == 2
+    # only the latest version of the SCD table is rehashed, and observed_at,
+    # which is part of its key, is kept
+    scd_after = {
+        r.observed_at: r.content_hash for r in _rows(connection_string, RegionScd)
+    }
+    latest = datetime(2026, 1, 2)
+    assert scd_after == {datetime(2026, 1, 1): "x", latest: scd_before[latest]}
+    # the older versions are not checked either
+    result = _invoke("rehash", "--connection-string", connection_string, "--check")
+    assert result.exit_code == 0, result.output
 
     # a missing table row or another hash version
     with engine.begin() as connection:
@@ -727,7 +733,8 @@ def test_round_trip(tmp_path, connection_string):
             assert result.exit_code == 0, result.output
 
 
-def test_rehash_skips_old_scd_versions_that_no_longer_validate(tmp_path):
+def test_rehash_reads_only_the_latest_scd_versions(tmp_path):
+    """Older versions are not read, so they can have values removed from the code since."""
     connection_string = f"sqlite:///{tmp_path / 'db.sqlite'}"
     _upgrade(connection_string)
     _upgrade(connection_string, "--scd")
@@ -766,7 +773,6 @@ def test_rehash_skips_old_scd_versions_that_no_longer_validate(tmp_path):
         )
     result = _invoke("rehash", "--connection-string", connection_string, "--all")
     assert result.exit_code == 0, result.output
-    assert "1 in storage_scd, 1 in benchmark_score_scd" in result.output
     for model in (StorageScd, BenchmarkScoreScd):
         with engine.connect() as connection:
             hashes = dict(
@@ -778,14 +784,3 @@ def test_rehash_skips_old_scd_versions_that_no_longer_validate(tmp_path):
         )
     result = _invoke("rehash", "--connection-string", connection_string, "--check")
     assert result.exit_code == 0, result.output
-    assert "storage_scd (invalid)" in result.output
-
-    # the latest version must validate
-    with engine.begin() as connection:
-        connection.execute(
-            StorageScd.__table__.delete().where(StorageScd.observed_at == new)
-        )
-    for args in (["--check"], ["--all"]):
-        result = _invoke("rehash", "--connection-string", connection_string, *args)
-        assert result.exit_code == 1
-        assert "A row of storage_scd does not validate" in result.output

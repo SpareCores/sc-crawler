@@ -1289,10 +1289,10 @@ def rehash(
     computed hashes, without writing anything, and the command fails if any
     row has a missing or different hash.
 
-    Old versions in the SCD tables that no longer validate (e.g. with an enum
-    value removed since) keep their stored hash, as only the latest versions
-    are compared by their hashes. These are reported, but do not fail the
-    command. Any other row that does not validate stops the command.
+    In the SCD tables, only the latest version of each row is rehashed and
+    checked, as returned by the views: only these are compared by their
+    hashes. The older versions keep their stored hash, as written at the
+    time, or `NULL`.
     """
     engine = create_sc_engine(connection_string, pool_pre_ping=True)
     database = database_name(engine)
@@ -1327,34 +1327,27 @@ def rehash(
         results.add_column("Table", no_wrap=True)
         results.add_column("Missing hashes", justify="right")
         results.add_column("Different hashes", justify="right")
-        results.add_column("Old SCD versions not valid", justify="right")
         examples = []
-        failed = False
-        try:
-            with Live(Panel(progress, title="Checking tables", expand=False)):
-                for model in selected:
-                    for relation in relations[model]:
-                        mismatches = rehash_table(
-                            engine, relation, False, batch_size, progress
-                        )
-                        results.add_row(
-                            relation.get_table_name(),
-                            *[str(len(keys)) for keys in mismatches.values()],
-                        )
-                        failed |= bool(mismatches["null"] or mismatches["differ"])
-                        for kind, keys in mismatches.items():
-                            examples += [
-                                f"{relation.get_table_name()} ({kind}): {key}"
-                                for key in keys[:5]
-                            ]
-        except ContentHashError as exc:
-            print(exc)
-            raise typer.Exit(code=1)
+        with Live(Panel(progress, title="Checking tables", expand=False)):
+            for model in selected:
+                for relation in relations[model]:
+                    mismatches = rehash_table(
+                        engine, relation, False, batch_size, progress
+                    )
+                    results.add_row(
+                        relation.get_table_name(),
+                        *[str(len(keys)) for keys in mismatches.values()],
+                    )
+                    for kind, keys in mismatches.items():
+                        examples += [
+                            f"{relation.get_table_name()} ({kind}): {key}"
+                            for key in keys[:5]
+                        ]
         console = Console()
         console.print(results)
         for example in examples:
             console.print(example)
-        if failed:
+        if examples:
             raise typer.Exit(code=1)
         return
 
@@ -1373,32 +1366,18 @@ def rehash(
         print(f"The content hashes of {database} are up to date.")
         return
 
-    skipped = {}
-    try:
-        with Live(Panel(progress, title="Rehashing tables", expand=False)):
-            for model in todo:
-                for relation in relations[model]:
-                    mismatches = rehash_table(
-                        engine, relation, True, batch_size, progress
-                    )
-                    if mismatches["invalid"]:
-                        skipped[relation.get_table_name()] = len(mismatches["invalid"])
-                with engine.begin() as connection:
-                    write_table_versions(
-                        connection, {model.get_table_name(): table_fingerprint(model)}
-                    )
-    except ContentHashError as exc:
-        print(exc)
-        raise typer.Exit(code=1)
+    with Live(Panel(progress, title="Rehashing tables", expand=False)):
+        for model in todo:
+            for relation in relations[model]:
+                rehash_table(engine, relation, True, batch_size, progress)
+            with engine.begin() as connection:
+                write_table_versions(
+                    connection, {model.get_table_name(): table_fingerprint(model)}
+                )
     print(
         f"Rehashed {len(todo)} table(s) of {database}: "
         + ", ".join(m.get_table_name() for m in todo)
     )
-    if skipped:
-        print(
-            "Kept the stored hashes of the old SCD versions that no longer validate: "
-            + ", ".join(f"{n} in {t}" for t, n in skipped.items())
-        )
 
 
 if __name__ == "__main__":
