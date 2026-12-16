@@ -106,7 +106,7 @@ def fetch_servers(fn: Callable, where: str, vendor: Optional[Vendor]) -> List[di
 def parallel_fetch_servers(
     vendor: Vendor, fn: Callable, id_col: str, by: Literal["regions", "zones"]
 ) -> List[dict]:
-    """Fetch servers of all regions/zones in parallel on 8 threads.
+    """Fetch servers of all regions/zones still on sale in parallel on 8 threads.
 
     Args:
         vendor: Required [Vendor][sc_crawler.tables.Vendor] instance used for
@@ -116,9 +116,7 @@ def parallel_fetch_servers(
         by: What objects of the `vendor` to iterate on.
     """
 
-    locations = [
-        i.api_reference for i in getattr(vendor, by) if i.status == Status.ACTIVE
-    ]
+    locations = [i.api_reference for i in getattr(vendor, by) if i.status.is_orderable]
     vendor.progress_tracker.start_task(
         name=f"Scanning {by} for server(s)", total=len(locations)
     )

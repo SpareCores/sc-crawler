@@ -1,6 +1,8 @@
 from datetime import UTC, date, datetime, timedelta
 from re import compile as recompile
+from unittest.mock import Mock
 
+import pytest
 from sqlmodel import Session, SQLModel, create_engine, select
 
 from sc_crawler.table_fields import (
@@ -14,6 +16,7 @@ from sc_crawler.tables import Country, Region
 from sc_crawler.vendor_helpers import (
     bootable_storage_ids,
     disk_speed_totals,
+    parallel_fetch_servers,
     region_status_from_rules,
     server_status_from_availability_categories,
     split_disk_speed,
@@ -302,3 +305,17 @@ def test_region_status_from_rules():
     # the pattern has to match the full region id
     assert region_status_from_rules("cn-nanjing-2", rules) == Status.ACTIVE
     assert region_status_from_rules("eu-central-1", ()) == Status.ACTIVE
+
+
+@pytest.mark.parametrize("by", ["regions", "zones"])
+def test_parallel_fetch_servers_only_in_orderable_locations(by):
+    # one location for each status, each with a server not available elsewhere
+    locations = [Mock(api_reference=status.name, status=status) for status in Status]
+    vendor = Mock(**{by: locations})
+    servers = parallel_fetch_servers(
+        vendor, lambda location: [{"server_id": f"in {location}"}], "server_id", by
+    )
+    assert {server["server_id"] for server in servers} == {
+        "in ACTIVE",
+        "in PLANNED_FOR_RETIREMENT",
+    }

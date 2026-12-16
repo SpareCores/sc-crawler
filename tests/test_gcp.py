@@ -3215,3 +3215,34 @@ def test_gcp_inventory_storages_from_retiring_but_not_from_retired_zones_and_reg
         inventory_storages(vendor)
     zonal_mock.assert_called_once_with("us-central1-a")
     regional_mock.assert_called_once_with("us-central1")
+
+
+def test_gcp_inventory_servers_available_only_in_a_retiring_zone():
+    vendor = Mock(vendor_id="gcp")
+    vendor.zones = [
+        Mock(api_reference="zone-active", status=Status.ACTIVE),
+        Mock(api_reference="zone-retiring", status=Status.PLANNED_FOR_RETIREMENT),
+        Mock(api_reference="zone-retired", status=Status.RETIRED),
+    ]
+
+    def search_servers(zone_name):
+        # a server type in each zone, named after the zone
+        return [
+            {
+                "name": f"n1-{zone_name}",
+                "series": "n1",
+                "accelerator_model": None,
+                "vcpus": 4,
+            }
+        ]
+
+    with (
+        patch("sc_crawler.vendors._gcp._search_servers", side_effect=search_servers),
+        patch(
+            "sc_crawler.vendors._gcp.preprocess_servers",
+            side_effect=lambda servers, *args: servers,
+        ),
+        patch("sc_crawler.vendors._gcp.inventory_storages", return_value=[]),
+    ):
+        rows = inventory_servers(vendor)
+    assert {row["name"] for row in rows} == {"n1-zone-active", "n1-zone-retiring"}

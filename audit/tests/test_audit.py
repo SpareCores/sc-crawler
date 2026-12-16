@@ -67,7 +67,7 @@ def _region(region_id, name, status="ACTIVE"):
     }
 
 
-def _ours():
+def _ours(extra_regions=()):
     return Ours(
         vendor="hcloud",
         servers=[
@@ -87,6 +87,7 @@ def _ours():
         regions=[
             _region("fsn1", "Falkenstein"),
             _region("ash", "Ashburn", status="INACTIVE"),
+            *extra_regions,
         ],
         zones=[],
     )
@@ -183,12 +184,16 @@ def test_region_status_from_the_vendor_page(tmp_path):
         {"region": "nbg1", "name": "Nuremberg", "evidence_quote": "Nuremberg"},
     ]  # fmt: skip
     _write_extraction(tmp_path, regions=regions)
-    ours = _ours()
-    ours.regions += [
-        _region("hel1", "Helsinki", status="RETIRED"),
-        _region("nbg1", "Nuremberg"),
-    ]
+    ours = _ours(
+        extra_regions=[
+            _region("hel1", "Helsinki", status="RETIRED"),
+            _region("nbg1", "Nuremberg"),
+        ]
+    )
     findings, _ = compare_vendor("hcloud", _vendor(), ours, tmp_path)
+    # all regions are matched with ours, so their status is really compared
+    missing = {f.region for f in _by(findings, "MISSING_IN_DB")}
+    assert not missing & {"fsn1", "ash", "hel1", "nbg1"}
     status = {f.region: f for f in _by(findings, "STATUS_MISMATCH", "status")}
     assert sorted(status) == ["ash", "fsn1"]
     assert status["fsn1"].ours == "ACTIVE"
