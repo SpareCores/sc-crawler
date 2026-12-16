@@ -89,19 +89,19 @@ Fixes:
   databases), `alicloud` databases (e.g. `pg.x4`) and the `gcp` TPU machine
   types (e.g. `ct5lp`, which the docs call TPU v5e). The column comments of
   `family` and `series` say so. Servers and databases that the vendor API no
-  longer returns keep their earlier series, also in the `aws` entry below
+  longer returns keep their earlier series, also in the `aws` entry below (#230)
 - `gcp`: the `a4x-maxgpu-4g-metal` server is in the `a4x-max` series (A4X Max
-  in the Google docs, was `a4x`)
+  in the Google docs, was `a4x`) (#230)
 - `aws`: the series of the high memory and Trn2 servers follow the AWS product
   pages: the U7i servers are in one `u7i` series (was e.g. `u7i-12tb` and
   `u7in-16tb`), the older High Memory (U-1) ones in `u-1` (was e.g. `u-6tb1`),
-  and `trn2u.48xlarge` is in `trn2` (was `trn2u`)
+  and `trn2u.48xlarge` is in `trn2` (was `trn2u`) (#230)
 
 Database migrations:
 
 - Updated the comments of the `family` and `series` columns of the `server`,
   `server_scd`, `database` and `database_scd` tables (PostgreSQL only, SQLite
-  has no column comments). No rows are changed
+  has no column comments). No rows are changed (#230)
 
 ## v0.13.1 (December 4, 2026)
 
