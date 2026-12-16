@@ -16,6 +16,23 @@ New features:
   `SC_CRAWLER_INSPECTOR_TASKS_PATH` environment variable, and fails if the
   catalogue is not available
 
+Improvements:
+
+- `llm_speed:text_generation` and `llm_speed:prompt_processing` scores of
+  the Llama 3.3 70B model measured on CPU between May 26 and December 10, 2026
+  have a value in the `note` column of the `benchmark_score` table:
+  resource-tracker versions 0.1.7 to 0.1.18 slowed down these runs, so their
+  text generation speed is likely underestimated by about 30% and their prompt
+  processing speed by 5-17%. CPU runs of the smaller models were slowed down by
+  up to about 6% in the same period, and their scores have no note. The notes
+  go away when the servers are benchmarked again (#227)
+- `azure`, `gcp`: the task rules (`block_reasons`) allow benchmarking all
+  managed databases that support single-node deployment, and the cheaper tasks
+  and `pgbench_postgres_ro_durable` on their underlying servers, despite the
+  exhausted cloud credits. Before, only the `azure` ones with less than 1 TiB of
+  memory were allowed. Servers related only to inactive databases are no longer
+  allowed (#229)
+
 Fixes:
 
 - The `cicd` workload profile (now version 2.1) uses multi-core Brotli
@@ -81,6 +98,10 @@ Fixes:
   series no longer lists Hyperdisk Balanced and Balanced HA, which the API
   rejects without Google's account team allow-listing the project. `m4` also
   lists Hyperdisk Throughput (#222)
+- `aws`: the Trainium3 accelerators of the `trn3` servers (e.g.
+  `trn3.48xlarge`), listed among the GPUs by the API, have the `NPU`
+  accelerator type (was `GPU`) and `AWS` as their manufacturer (was
+  `Annapurna`), like the other Trainium and Inferentia servers (#226)
 - `Server.series` and `Database.series` columns: only the series the vendor
   defines, empty otherwise, instead of a value made up from the server or plan
   name. Empty now: `hcloud` (was e.g. `cx`), `ovh` (e.g. `b3`, `l40s`, and

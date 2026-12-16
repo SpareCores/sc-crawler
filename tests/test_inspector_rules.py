@@ -97,7 +97,7 @@ def test_database_blocked_without_either_none():
 
 def test_database_vendor_and_single_node_reasons_stack():
     database = _database(
-        vendor_id="gcp",
+        vendor_id="alicloud",
         ha=[DatabaseHaLevel.MULTI_ZONE],
     )
     assert block_reasons(database, "membench")["membench"] == [
@@ -261,7 +261,7 @@ def test_stressnglongrun_limited_to_allowlisted_skus():
 
 def test_multiple_reasons_can_stack():
     server = _server(
-        vendor_id="gcp",
+        vendor_id="alicloud",
         accelerator_count=0,
         memory_amount=512,
         vcpus=64,
@@ -281,33 +281,34 @@ def test_multiple_reasons_can_stack():
 def test_has_related_database():
     vendor = SimpleNamespace(
         databases=[
-            SimpleNamespace(server_id="Standard_D2ds_v5"),
-            SimpleNamespace(server_id=None),
+            SimpleNamespace(server_id="Standard_D2ds_v5", status=Status.ACTIVE),
+            SimpleNamespace(server_id="Standard_M64ds_v2", status=Status.INACTIVE),
+            SimpleNamespace(server_id=None, status=Status.ACTIVE),
         ]
     )
     related = _server(vendor_id="azure", server_id="Standard_D2ds_v5", vendor=vendor)
     unrelated = _server(vendor_id="azure", server_id="Standard_F2s_v2", vendor=vendor)
+    inactive = _server(vendor_id="azure", server_id="Standard_M64ds_v2", vendor=vendor)
     assert has_related_database(related)
+    assert not has_related_database(inactive)
     assert not has_related_database(unrelated)
     assert not has_related_database(
         _server(server_id="cx22", vendor=SimpleNamespace(databases=[]))
     )
 
 
-def _azure_server_with_database(**overrides):
-    """Azure server stub that is the underlying server of a managed database."""
-    vendor = SimpleNamespace(databases=[SimpleNamespace(server_id="Standard_D2ds_v5")])
-    return _server(
-        vendor_id="azure",
-        server_id="Standard_D2ds_v5",
-        api_reference="Standard_D2ds_v5",
-        vendor=vendor,
-        **overrides,
+def _server_with_database(vendor_id="azure", **overrides):
+    """Server stub that is the underlying server of a managed database."""
+    vendor = SimpleNamespace(
+        databases=[SimpleNamespace(server_id="related", status=Status.ACTIVE)]
     )
+    return _server(vendor_id=vendor_id, server_id="related", vendor=vendor, **overrides)
 
 
-def test_azure_server_with_database_is_credit_exempt():
-    server = _azure_server_with_database()
+@pytest.mark.parametrize("vendor_id", ["azure", "gcp"])
+@pytest.mark.parametrize("memory_amount", [8 * 1024, 4 * 1024**2])
+def test_server_with_database_is_credit_exempt(vendor_id, memory_amount):
+    server = _server_with_database(vendor_id, memory_amount=memory_amount)
     reasons = block_reasons(
         server, ["pgbench_postgres_ro_durable", "membench", "nvidia_smi", "llm"]
     )
@@ -318,18 +319,19 @@ def test_azure_server_with_database_is_credit_exempt():
     assert reasons["llm"] == ["Cloud credit/budget exhausted."]
 
 
-def test_azure_credit_exemption_applies_to_subtasks_of_cheap_tasks():
-    server = _azure_server_with_database()
+def test_credit_exemption_applies_to_subtasks_of_cheap_tasks():
+    server = _server_with_database()
     assert block_reasons(server, ["membench__x", "llm__x"]) == {
         "membench__x": [],
         "llm__x": ["Cloud credit/budget exhausted."],
     }
 
 
-def test_azure_server_without_database_is_not_credit_exempt():
+@pytest.mark.parametrize("vendor_id", ["azure", "gcp"])
+def test_server_without_database_is_not_credit_exempt(vendor_id):
     server = _server(
-        vendor_id="azure",
-        server_id="Standard_F2s_v2",
+        vendor_id=vendor_id,
+        server_id="unrelated",
         vendor=SimpleNamespace(databases=[]),
     )
     assert not is_credit_exempt(server, "membench")
@@ -338,15 +340,13 @@ def test_azure_server_without_database_is_not_credit_exempt():
     ]
 
 
-def test_azure_server_over_1tb_is_not_credit_exempt():
-    server = _azure_server_with_database(memory_amount=1024**2)
-    assert not is_credit_exempt(server, "membench")
+def test_alicloud_is_not_credit_exempt():
+    assert not is_credit_exempt(_server_with_database("alicloud"), "membench")
+    assert not is_credit_exempt(_database(vendor_id="alicloud"), "membench")
 
 
 def test_credit_exemption_keeps_other_block_reasons():
-    server = _azure_server_with_database(
-        accelerator_count=0, memory_amount=512, vcpus=64
-    )
+    server = _server_with_database(accelerator_count=0, memory_amount=512, vcpus=64)
     reasons = block_reasons(server, ["nvidia_smi", "nvbandwidth", "geekbench"])
     assert reasons["nvidia_smi"] == ["No GPUs available."]
     assert reasons["nvbandwidth"] == ["No GPUs available."]
@@ -354,17 +354,21 @@ def test_credit_exemption_keeps_other_block_reasons():
         "Insufficient memory (2.1 GB minimum).",
         "Benchmark doesn't scale beyond 32 cores.",
     ]
-    tpu = _azure_server_with_database(
+    tpu = _server_with_database(
         accelerator_count=4, accelerator_type=AcceleratorType.TPU
     )
     assert block_reasons(tpu, "nvidia_smi")["nvidia_smi"] == ["No GPUs available."]
 
 
-def test_azure_database_is_credit_exempt():
-    database = _database(vendor_id="azure", memory_amount=4 * 1024)
+@pytest.mark.parametrize("vendor_id", ["azure", "gcp"])
+@pytest.mark.parametrize("memory_amount", [4 * 1024, 4 * 1024**2])
+def test_database_is_credit_exempt(vendor_id, memory_amount):
+    database = _database(vendor_id=vendor_id, memory_amount=memory_amount)
     assert block_reasons(database, "membench")["membench"] == []
     multi_node = _database(
-        vendor_id="azure", memory_amount=4 * 1024, ha=[DatabaseHaLevel.MULTI_ZONE]
+        vendor_id=vendor_id,
+        memory_amount=memory_amount,
+        ha=[DatabaseHaLevel.MULTI_ZONE],
     )
     assert block_reasons(multi_node, "membench")["membench"] == [_SINGLE_NODE_BLOCK]
 
