@@ -15,6 +15,10 @@ New features:
   catalogue from GitHub, or from a local copy set in the
   `SC_CRAWLER_INSPECTOR_TASKS_PATH` environment variable, and fails if the
   catalogue is not available
+- `PLANNED_FOR_RETIREMENT` and `RETIRED` statuses are also valid for the
+  `region` and `zone` tables, not only for servers and databases. Only
+  `gcp` sets them yet. `PLANNED_FOR_RETIREMENT` regions and zones no longer
+  returned by the vendor are `INACTIVE` (#225)
 
 Improvements:
 
@@ -26,6 +30,32 @@ Improvements:
   processing speed by 5-17%. CPU runs of the smaller models were slowed down by
   up to about 6% in the same period, and their scores have no note. The notes
   go away when the servers are benchmarked again (#227)
+- `gcp`: regions and zones are `PLANNED_FOR_RETIREMENT` or `RETIRED` when
+  the API marks them as deprecated (`DEPRECATED`) or obsolete/deleted
+  (`OBSOLETE`, `DELETED`). Retiring regions and zones keep their servers,
+  storages and prices, as they can still be ordered, and `RETIRED` regions
+  have no active zones and prices (#225)
+- `hcloud`: `PLANNED_FOR_RETIREMENT` regions keep their zones and prices, as
+  they can still be ordered, and the server prices of `RETIRED` regions are
+  `INACTIVE` even if the API still returns them (#225)
+- `vultr`, `upcloud`, `ovh`: `PLANNED_FOR_RETIREMENT` regions keep their zones
+  and prices, as they can still be ordered. Zones and prices of `RETIRED`
+  regions are no longer kept `ACTIVE`, nor the zones (`vultr`, `upcloud`) and
+  traffic prices (`ovh`) of `INACTIVE` regions (#225)
+- `azure`, `alicloud`: `PLANNED_FOR_RETIREMENT` regions keep their zones and
+  prices (`alicloud`: also the databases offered only there), as they can still be
+  ordered, and `RETIRED` and `INACTIVE` regions have no active zones and prices
+  (#225)
+- `aws`: `PLANNED_FOR_RETIREMENT` regions keep their zones, servers, databases
+  and prices, as they can still be ordered, and `RETIRED` regions have no active
+  storage, traffic and IPv4 prices. The regions not enabled for our account
+  (`INACTIVE`, e.g. `me-south-1`) keep these prices, as they are in the public
+  price list (#225)
+- `oci`: `PLANNED_FOR_RETIREMENT` regions keep their zones, servers, databases
+  and prices, as they can still be ordered, and `RETIRED` regions have no
+  active storage, traffic and IPv4 prices. The regions our tenancy is not
+  subscribed to (`INACTIVE`) keep these prices, as the price list is the same
+  in all regions (#225)
 - `azure`, `gcp`: the task rules (`block_reasons`) allow benchmarking all
   managed databases that support single-node deployment, and the cheaper tasks
   and `pgbench_postgres_ro_durable` on their underlying servers, despite the
@@ -35,6 +65,9 @@ Improvements:
 
 Fixes:
 
+- `gcp`, `oci`: servers with a different status by zone have the best one, e.g.
+  `ACTIVE` when retired only in some of the zones. Before, it was the status in
+  the last zone looked up (#225)
 - The `cicd` workload profile (now version 2.1) uses multi-core Brotli
   compression, as its component label and rationale say. Before, it used the
   single-core results (#219)
@@ -53,6 +86,18 @@ Fixes:
   (`japanwest`, `austriaeast`, ...), two inactive GCP zones, and the AWS spot
   prices still reported for inactive zones. `ovh` and `oci` count only
   the active zones of a region to decide if it is multi-AZ (#215)
+- `azure`: the dummy `0` zone of the regions that got availability zones since
+  (`austriaeast`, `belgiumcentral`, `chilecentral`, `denmarkeast`,
+  `indonesiacentral`, `japanwest` and `malaysiawest`) is `ARCHIVED` with its
+  prices, instead of `INACTIVE`, with the real zones (`1`, `2` and `3`) as its
+  successors (#225)
+- `alicloud`, `azure`, `ovh`, `vultr`: regions closed or no longer offered by
+  the vendor (`alicloud`: `cn-fuzhou`, `cn-nanjing` and the non-public
+  `cn-hangzhou-acdr-ut-3`; `vultr`: `cmh`, `msp` and `stl`) or excluded from
+  the inventory (`azure`: `brazilus`, `eastusstg` and `southcentralusstg`;
+  `ovh`: the storage-only `AP-SOUTHEAST-SYD`, `CA-EAST-TOR` and
+  `RBX-ARCHIVE`) are `ARCHIVED` with their zones and prices, instead of
+  `INACTIVE` (#225)
 - `upcloud`: the new Piteå region (`se-pit1`) is added to the known
   locations (#213)
 - `pull`: only runs with `SENTRY_ENVIRONMENT=production` check in to the
@@ -102,6 +147,16 @@ Fixes:
   `trn3.48xlarge`), listed among the GPUs by the API, have the `NPU`
   accelerator type (was `GPU`) and `AWS` as their manufacturer (was
   `Annapurna`), like the other Trainium and Inferentia servers (#226)
+
+Maintenance:
+
+- Every vendor except `gcp` has an empty `_<VENDOR>_REGION_RETIREMENT_RULES`
+  tuple of `(region id pattern, retirement date)` rules for the region
+  retirement dates published only in docs or announcements, as the region
+  APIs have no lifecycle field. A matching rule sets the region
+  `PLANNED_FOR_RETIREMENT` before the date and `RETIRED` from it. The
+  vendor audit reports regions marked as closing or closed on the vendor's
+  region pages (#225)
 
 ## v0.13.1 (December 4, 2026)
 

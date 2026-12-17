@@ -39,10 +39,11 @@ def server_status_from_availability_categories(
 def retirement_date_from_rules(
     name: str, rules: Collection[tuple[Pattern, date]]
 ) -> Optional[date]:
-    """Retirement date of the first `(pattern, date)` rule fully matching the SKU `name`.
+    """Retirement date of the first `(pattern, date)` rule fully matching `name`.
 
     The rules are the vendor-documented retirement dates, e.g.
-    `_AZURE_RETIREMENT_RULES`. Returns `None` if no rule matches.
+    `_AZURE_RETIREMENT_RULES` on SKU names or `_AZURE_REGION_RETIREMENT_RULES`
+    on region ids. Returns `None` if no rule matches.
     """
     for pattern, retirement_date in rules:
         if pattern.fullmatch(name):
@@ -53,7 +54,7 @@ def retirement_date_from_rules(
 def status_from_retirement_date(
     retirement_date: Optional[date], as_of: Optional[date] = None
 ) -> Status:
-    """Server/Database status from a retirement date.
+    """Server, Database, Region or Zone status from a retirement date.
 
     `RETIRED` from the retirement date (inclusive), `PLANNED_FOR_RETIREMENT`
     before, and `ACTIVE` without a retirement date.
@@ -63,6 +64,29 @@ def status_from_retirement_date(
     if (as_of or datetime.now(UTC).date()) >= retirement_date:
         return Status.RETIRED
     return Status.PLANNED_FOR_RETIREMENT
+
+
+def region_status_from_rules(
+    region_id: str,
+    rules: Collection[tuple[Pattern, date]],
+    default: Status = Status.ACTIVE,
+) -> Status:
+    """Region status from the vendor-documented region retirement rules.
+
+    `PLANNED_FOR_RETIREMENT` before the retirement date, `RETIRED` from it, and
+    `default` (e.g. the status from the API) if no rule matches the region id.
+
+    Regions not accessible to us (`INACTIVE` by default, e.g. not subscribed OCI
+    regions) stay `INACTIVE` until the retirement date, as `PLANNED_FOR_RETIREMENT`
+    ones are considered orderable, so their zones and servers would be looked up.
+    """
+    retirement_date = retirement_date_from_rules(region_id, rules)
+    if retirement_date is None:
+        return default
+    status = status_from_retirement_date(retirement_date)
+    if status == Status.PLANNED_FOR_RETIREMENT and default == Status.INACTIVE:
+        return default
+    return status
 
 
 def fetch_servers(fn: Callable, where: str, vendor: Optional[Vendor]) -> List[dict]:
@@ -89,7 +113,7 @@ def fetch_servers(fn: Callable, where: str, vendor: Optional[Vendor]) -> List[di
 def parallel_fetch_servers(
     vendor: Vendor, fn: Callable, id_col: str, by: Literal["regions", "zones"]
 ) -> List[dict]:
-    """Fetch servers of all regions/zones in parallel on 8 threads.
+    """Fetch servers of all regions/zones still on sale in parallel on 8 threads.
 
     Args:
         vendor: Required [Vendor][sc_crawler.tables.Vendor] instance used for
@@ -99,9 +123,7 @@ def parallel_fetch_servers(
         by: What objects of the `vendor` to iterate on.
     """
 
-    locations = [
-        i.api_reference for i in getattr(vendor, by) if i.status == Status.ACTIVE
-    ]
+    locations = [i.api_reference for i in getattr(vendor, by) if i.status.is_orderable]
     vendor.progress_tracker.start_task(
         name=f"Scanning {by} for server(s)", total=len(locations)
     )
@@ -111,7 +133,15 @@ def parallel_fetch_servers(
     servers = list(chain.from_iterable(servers))
 
     vendor.log(f"{len(servers)} server(s) found in {len(locations)} {by}.")
-    servers = list({s[id_col]: s for s in servers}.values())
+    # the status can differ by location (e.g. GCP machine types): keep the best one
+    unique_servers = {}
+    for server in servers:
+        known = unique_servers.get(server[id_col], server)
+        statuses = [s.get("status", Status.ACTIVE) for s in (known, server)]
+        # the last one is kept when the statuses are the same
+        if Status.best(statuses) == statuses[1]:
+            unique_servers[server[id_col]] = server
+    servers = list(unique_servers.values())
     vendor.log(f"{len(servers)} unique server(s) found.")
     active_servers = [
         s for s in servers if s.get("status", Status.ACTIVE) == Status.ACTIVE
@@ -148,6 +178,29 @@ def add_vendor_id(obj: dict, vendor: Vendor) -> dict:
     """Adds `vendor_id` field to a dict."""
     obj["vendor_id"] = vendor.vendor_id
     return obj
+
+
+def orderable_regions(vendor: Vendor) -> List[Region]:
+    """Regions of the vendor where resources can still be ordered.
+
+    Skips the RETIRED and ARCHIVED regions, and the INACTIVE ones, which are
+    e.g. stale records in the database no longer returned by the vendor's API.
+    """
+    return [region for region in vendor.regions if region.status.is_orderable]
+
+
+def priced_regions(vendor: Vendor) -> List[Region]:
+    """Regions of the vendor with public list prices: all but the RETIRED and ARCHIVED ones.
+
+    For vendors with a public price list that is also valid for the INACTIVE
+    regions, which are the ones not enabled for our account (e.g. the not
+    subscribed OCI regions, or the AWS regions not returned by the API).
+    """
+    return [
+        region
+        for region in vendor.regions
+        if region.status not in (Status.RETIRED, Status.ARCHIVED)
+    ]
 
 
 def get_region_by_id(region_id: str, vendor: Vendor) -> Optional[Region]:

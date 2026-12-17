@@ -30,7 +30,11 @@ from ..table_fields import (
     TrafficDirection,
 )
 from ..utils import _GIB_TO_GB, _HOURS_PER_MONTH, _MIB_PER_GIB, jsoned_hash
-from ..vendor_helpers import disk_speed_totals
+from ..vendor_helpers import (
+    disk_speed_totals,
+    orderable_regions,
+    region_status_from_rules,
+)
 
 # ##############################################################################
 # Cached client wrappers
@@ -627,7 +631,7 @@ def _upcloud_server_status(vendor, server: dict) -> Status:
         return Status.RETIRED
     if server.get("family") != "gpu":
         return Status.ACTIVE
-    for region in vendor.regions:
+    for region in orderable_regions(vendor):
         amount = (
             _get_gpu_region_availability(region.region_id)
             .get(server["name"], {})
@@ -701,6 +705,12 @@ def inventory_compliance_frameworks(vendor):
         vendor.vendor_id,
         ["iso27001"],
     )
+
+
+# Region retirement dates published only in docs or announcements (e.g. found
+# by the monthly vendor audit), with the source URL next to each rule.
+# Rule format: (compiled regex on the region id, retirement date).
+_UPCLOUD_REGION_RETIREMENT_RULES = ()
 
 
 def inventory_regions(vendor):
@@ -886,6 +896,9 @@ def inventory_regions(vendor):
                         "lat": region_data["lat"],
                         "founding_year": region_data["founding_year"],
                         "green_energy": region_data["green_energy"],
+                        "status": region_status_from_rules(
+                            region["id"], _UPCLOUD_REGION_RETIREMENT_RULES
+                        ),
                     }
                 )
     return items
@@ -899,7 +912,7 @@ def inventory_zones(vendor):
     dummy Zones reusing the Region id and name.
     """
     items = []
-    for region in vendor.regions:
+    for region in orderable_regions(vendor):
         items.append(
             {
                 "vendor_id": vendor.vendor_id,
@@ -1037,6 +1050,16 @@ def inventory_servers(vendor):
     return items
 
 
+def _zone_prices(vendor) -> list[dict]:
+    """Price list of each UpCloud zone (our region) where resources can still be ordered."""
+    region_ids = {region.region_id for region in orderable_regions(vendor)}
+    return [
+        zone_prices
+        for zone_prices in _get_prices()["prices"]["zone"]
+        if zone_prices["name"] in region_ids
+    ]
+
+
 def inventory_server_prices(vendor):
     """List all on-demand server prices in all zones from the UpCloud price list.
 
@@ -1044,8 +1067,7 @@ def inventory_server_prices(vendor):
     are billed hourly up to a monthly cap of 672 hours, described as tiered
     prices."""
     items = []
-    prices = _get_prices()
-    for zone_prices in prices["prices"]["zone"]:
+    for zone_prices in _zone_prices(vendor):
         region_id = zone_prices["name"]
         gpu_region_availability = _get_gpu_region_availability(region_id)
         for k, v in zone_prices.items():
@@ -1089,8 +1111,7 @@ def inventory_server_prices_spot(vendor):
 
     GPU plans are listed only in the zones where they are available."""
     items = []
-    prices = _get_prices()
-    for zone_prices in prices["prices"]["zone"]:
+    for zone_prices in _zone_prices(vendor):
         region_id = zone_prices["name"]
         gpu_region_availability = _get_gpu_region_availability(region_id)
         for k, v in zone_prices.items():
@@ -1147,8 +1168,7 @@ def inventory_storage_prices(vendor):
     UpCloud charges storage per hour, converted to monthly prices as at other
     vendors."""
     items = []
-    prices = _get_prices()
-    for zone_prices in prices["prices"]["zone"]:
+    for zone_prices in _zone_prices(vendor):
         for k, v in zone_prices.items():
             if k in ["storage_" + s["id"] for s in UPCLOUD_STORAGES]:
                 items.append(
@@ -1171,8 +1191,7 @@ def inventory_traffic_prices(vendor):
 
     Inbound traffic is free."""
     items = []
-    prices = _get_prices()
-    for zone_prices in prices["prices"]["zone"]:
+    for zone_prices in _zone_prices(vendor):
         for k, v in zone_prices.items():
             if k == "public_ipv4_bandwidth_out":
                 for direction in [d for d in TrafficDirection]:
@@ -1197,8 +1216,7 @@ def inventory_traffic_prices(vendor):
 def inventory_ipv4_prices(vendor):
     """List IPv4 address prices in all zones from the UpCloud price list."""
     items = []
-    prices = _get_prices()
-    for zone_prices in prices["prices"]["zone"]:
+    for zone_prices in _zone_prices(vendor):
         for k, v in zone_prices.items():
             if k == "ipv4_address":
                 items.append(
@@ -1595,7 +1613,7 @@ def inventory_database_prices(vendor):
     legacy_prefix = "managed_database_"
     compute_prefix = "managed_database_compute_"
     currency = prices["prices"].get("currency", "EUR")
-    for zone_prices in prices["prices"]["zone"]:
+    for zone_prices in _zone_prices(vendor):
         region_id = zone_prices["name"]
         for k, v in zone_prices.items():
             if k.startswith(compute_prefix):
@@ -1799,7 +1817,7 @@ def inventory_database_storage_prices(vendor):
     prices = _get_prices()
     currency = prices["prices"].get("currency", "EUR")
     items = []
-    for zone_prices in prices["prices"]["zone"]:
+    for zone_prices in _zone_prices(vendor):
         region_id = zone_prices["name"]
         for storage in vendor.database_storages:
             storage_id = storage.database_storage_id

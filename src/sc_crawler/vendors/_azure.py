@@ -52,7 +52,9 @@ from ..utils import (
 )
 from ..vendor_helpers import (
     bootable_storage_ids,
+    orderable_regions,
     preprocess_servers,
+    region_status_from_rules,
     retirement_date_from_rules,
     split_disk_speed,
     status_from_retirement_date,
@@ -1327,8 +1329,7 @@ def _inventory_server_prices(vendor: Vendor, allocation: Allocation) -> List[dic
     )
 
     server_ids = [n.api_reference for n in vendor.servers]
-    region_ids = [n.api_reference for n in vendor.regions]
-    regions = scmodels_to_dict(vendor.regions, keys=["api_reference"])
+    regions = scmodels_to_dict(orderable_regions(vendor), keys=["api_reference"])
     server_locations = _server_locations()
     # region -> sizes with a retail price but not offered there
     not_offered = defaultdict(set)
@@ -1345,10 +1346,10 @@ def _inventory_server_prices(vendor: Vendor, allocation: Allocation) -> List[dic
             ("Windows", "Win", "CloudServices", "Cloud Services")
         ):
             continue
-        # drop records related to unknown server types and/or regions
+        # drop records related to unknown server types and/or unknown or closed regions
         if retail_price["armSkuName"] not in server_ids:
             continue
-        if retail_price["armRegionName"] not in region_ids:
+        if retail_price["armRegionName"] not in regions:
             continue
         if refdate := retail_price.get("effectiveEndDate"):
             if datetime.fromisoformat(refdate) < datetime.now(UTC):
@@ -1375,7 +1376,7 @@ def _inventory_server_prices(vendor: Vendor, allocation: Allocation) -> List[dic
             continue
         region = regions.get(retail_price["armRegionName"])
         for zone in region.zones:
-            if zone.status != Status.ACTIVE:
+            if not zone.status.is_orderable:
                 continue
             prices.append(
                 {
@@ -1427,6 +1428,12 @@ def inventory_compliance_frameworks(vendor):
     return map_compliance_frameworks_to_vendor(
         vendor.vendor_id, ["hipaa", "soc2t2", "iso27001"]
     )
+
+
+# Region retirement dates published only in docs or announcements (e.g. found
+# by the monthly vendor audit), with the source URL next to each rule.
+# Rule format: (compiled regex on the region id, retirement date).
+_AZURE_REGION_RETIREMENT_RULES = ()
 
 
 def inventory_regions(vendor):
@@ -1952,6 +1959,9 @@ def inventory_regions(vendor):
                     ),
                     "founding_year": manual_data.get("founding_year"),
                     "green_energy": manual_data.get("green_energy"),
+                    "status": region_status_from_rules(
+                        region["name"], _AZURE_REGION_RETIREMENT_RULES
+                    ),
                 }
             )
     return items
@@ -1961,8 +1971,10 @@ def inventory_zones(vendor):
     """List all availability zones.
 
     API call to list existing availability zones ("1", "2", and "3")
-    for each region, and creating a dummy "0" zone for the regions
-    without availability zones.
+    for each orderable region, and creating a dummy "0" zone for the regions
+    without availability zones. The dummy zones of the regions listed in
+    `_AZURE_REGIONS_WITH_DUMMY_ZONE` are archived via [sc_crawler.archive_rules][]:
+    add a region there when it gets availability zones.
     """
     items = []
     resources = _resources("Microsoft.Compute")
@@ -1977,7 +1989,7 @@ def inventory_zones(vendor):
     )
     zone_mappings = locations.get("zone_mappings", locations.get("zoneMappings", []))
     locations = {item["location"]: item["zones"] for item in zone_mappings}
-    for region in vendor.regions:
+    for region in orderable_regions(vendor):
         # default to zone with 0 ID if there are no real availability zones
         region_zones = locations.get(region.name, ["0"])
         for zone in region_zones:
@@ -2156,7 +2168,7 @@ def inventory_storage_prices(vendor):
     if not retail_prices:
         return []
 
-    regions = scmodels_to_dict(vendor.regions, keys=["region_id"])
+    regions = scmodels_to_dict(orderable_regions(vendor), keys=["region_id"])
     storages = scmodels_to_dict(vendor.storages, keys=["storage_id"])
     storage_meters = _storage_meter_mapping()
 
@@ -2272,7 +2284,7 @@ def inventory_traffic_prices(vendor):
         return []
 
     items = []
-    regions = scmodels_to_dict(vendor.regions, keys=["api_reference"])
+    regions = scmodels_to_dict(orderable_regions(vendor), keys=["api_reference"])
     for region in regions.values():
         for direction in ["inbound", "outbound"]:
             prices = inbound_prices if direction == "inbound" else outbound_prices
@@ -2314,7 +2326,7 @@ def inventory_ipv4_prices(vendor):
         return []
 
     items = []
-    regions = scmodels_to_dict(vendor.regions, keys=["api_reference"])
+    regions = scmodels_to_dict(orderable_regions(vendor), keys=["api_reference"])
     for region in regions.values():
         price = list_search(prices, "armRegionName", region.api_reference)
         if price:
@@ -2349,7 +2361,7 @@ def _pg_database_regions(vendor):
         ),
         None,
     )
-    regions = list(vendor.regions)
+    regions = orderable_regions(vendor)
     if not resource:
         return regions
 

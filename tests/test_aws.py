@@ -19,7 +19,6 @@ from sc_crawler.table_fields import (
 )
 from sc_crawler.vendors import _aws
 from sc_crawler.vendors._aws import (
-    _active_region_ids,
     _boto_describe_db_major_engine_versions_first,
     _compatible_storage_ids,
     _database_compatible_storage_ids,
@@ -38,6 +37,7 @@ from sc_crawler.vendors._aws import (
     _instance_family,
     _instance_series,
     _make_server_from_instance_type,
+    _orderable_region_ids,
     _server_series_categories,
     _warn_unknown_family,
     _warn_unknown_instance_store_iops,
@@ -222,17 +222,18 @@ def test_aws_orderable_options_skips_failing_region_when_sentry_captures():
     vendor.progress_tracker.advance_task.assert_called_once()
 
 
-def test_aws_active_region_ids_priority_and_active_only():
+def test_aws_orderable_region_ids_priority_and_orderable_only():
     vendor = _aws_vendor(
         regions=[
             Mock(region_id="ap-south-1", status=Status.ACTIVE),
             Mock(region_id="eu-west-1", status=Status.ACTIVE),
             Mock(region_id="us-east-1", status=Status.INACTIVE),
             Mock(region_id="eu-central-1", status=Status.ACTIVE),
-            Mock(region_id="us-west-2", status=Status.ACTIVE),
+            Mock(region_id="us-west-2", status=Status.PLANNED_FOR_RETIREMENT),
+            Mock(region_id="us-west-1", status=Status.RETIRED),
         ]
     )
-    assert _active_region_ids(vendor) == [
+    assert _orderable_region_ids(vendor) == [
         "eu-west-1",
         "eu-central-1",
         "ap-south-1",
@@ -1349,10 +1350,16 @@ def test_aws_inventory_storage_prices_tiered_and_single_az():
     vendor = _aws_vendor(
         regions=[
             SimpleNamespace(
-                region_id="us-east-1", name="US East (N. Virginia)", aliases=[]
+                region_id="us-east-1",
+                name="US East (N. Virginia)",
+                aliases=[],
+                status=Status.ACTIVE,
             ),
             SimpleNamespace(
-                region_id="eu-central-1", name="EU (Frankfurt)", aliases=[]
+                region_id="eu-central-1",
+                name="EU (Frankfurt)",
+                aliases=[],
+                status=Status.ACTIVE,
             ),
         ]
     )
@@ -1385,7 +1392,10 @@ def test_aws_inventory_storage_prices_skips_incomplete_tiers():
     vendor = _aws_vendor(
         regions=[
             SimpleNamespace(
-                region_id="us-east-1", name="US East (N. Virginia)", aliases=[]
+                region_id="us-east-1",
+                name="US East (N. Virginia)",
+                aliases=[],
+                status=Status.ACTIVE,
             ),
         ]
     )
@@ -1671,7 +1681,7 @@ def test_aws_spot_prices_inactive_for_servers_no_longer_available(monkeypatch):
             }
         ],
     )
-    region = SimpleNamespace(region_id="us-east-1", status="active")
+    region = SimpleNamespace(region_id="us-east-1", status=Status.ACTIVE)
     vendor = MagicMock(
         vendor_id="aws",
         regions=[region],
@@ -1925,3 +1935,183 @@ def test_aws_hypervisor_unknown_captured_with_sentry(monkeypatch):
         server = _make_server_from_instance_type(raw, Mock(vendor_id="aws"))
     assert server["hypervisor"] is None
     sentry_sdk.capture_exception.assert_called_once()
+
+
+def test_aws_inventory_regions_status_from_region_retirement_rules():
+    from datetime import date
+    from re import compile as recompile
+
+    from sc_crawler.vendors._aws import inventory_regions
+
+    rules = (
+        (recompile(r"us-east-1"), date(2999, 1, 1)),
+        (recompile(r"eu-west-1"), date(2000, 1, 1)),
+    )
+    with (
+        patch.object(
+            _aws,
+            "_boto_describe_regions",
+            return_value=[{"RegionName": "us-east-1"}, {"RegionName": "us-west-2"}],
+        ),
+        patch.object(_aws, "_AWS_REGION_RETIREMENT_RULES", rules),
+    ):
+        statuses = {
+            item["region_id"]: item["status"]
+            for item in inventory_regions(Mock(vendor_id="aws"))
+        }
+    # the rules replace the status from the API, which is kept otherwise
+    assert statuses["us-east-1"] == Status.PLANNED_FOR_RETIREMENT
+    assert statuses["eu-west-1"] == Status.RETIRED
+    assert statuses["us-west-2"] == Status.ACTIVE
+    assert statuses["eu-central-1"] == Status.INACTIVE
+
+
+def _vendor_with_a_region_per_status():
+    """One region for each status, all with an active zone."""
+    regions = [
+        SimpleNamespace(
+            name=status.name,
+            region_id=status.name,
+            api_reference=status.name,
+            aliases=[],
+            status=status,
+            zones=[SimpleNamespace(zone_id=f"{status.name}-az1", status=Status.ACTIVE)],
+        )
+        for status in Status
+    ]
+    return _aws_vendor(
+        regions=regions,
+        servers=[_aws_server_mock("m5.large", Status.ACTIVE)],
+        databases=[Mock(database_id="db.m5.large")],
+        database_storages=[Mock(database_storage_id="gp3")],
+    )
+
+
+_ORDERABLE = {"ACTIVE", "PLANNED_FOR_RETIREMENT"}
+
+
+def test_aws_inventory_zones_only_in_orderable_regions(monkeypatch):
+    monkeypatch.setattr(
+        _aws,
+        "_boto_describe_availability_zones",
+        lambda region: [{"ZoneId": f"{region}-az1", "ZoneName": f"{region}a"}],
+    )
+    zones = _aws.inventory_zones(_vendor_with_a_region_per_status())
+    assert {zone["region_id"] for zone in zones} == _ORDERABLE
+
+
+@pytest.mark.parametrize("offered", [True, False])
+def test_aws_server_prices_only_in_orderable_regions(monkeypatch, offered):
+    vendor = _vendor_with_a_region_per_status()
+    # not offered servers also have (inactive) prices in the retiring zones
+    vendor.regions[0].zones[0].status = Status.PLANNED_FOR_RETIREMENT
+    monkeypatch.setattr(
+        _aws,
+        "_describe_instance_type_offerings_per_zone",
+        lambda region: {"m5.large": [f"{region}-az1"]} if offered else {},
+    )
+    products = [
+        {
+            "product": {
+                "attributes": {"location": s.name, "instanceType": "m5.large"},
+            },
+            "terms": _aws_ondemand_terms(),
+        }
+        for s in Status
+    ]
+    monkeypatch.setattr(_aws, "_get_server_products", lambda: products)
+    prices = aws_server_prices(vendor)
+    assert {price["region_id"] for price in prices} == _ORDERABLE
+    assert {price["status"] for price in prices} == {
+        Status.ACTIVE if offered else Status.INACTIVE
+    }
+
+
+def test_aws_spot_prices_only_in_orderable_regions_and_zones(monkeypatch):
+    vendor = _vendor_with_a_region_per_status()
+    vendor.zones = [
+        SimpleNamespace(
+            name=f"{region.region_id}-{status.name}",
+            zone_id=f"{region.region_id}-{status.name}",
+            region=region,
+            status=status,
+        )
+        for region in vendor.regions
+        for status in Status
+    ]
+    monkeypatch.setattr(
+        _aws,
+        "_describe_spot_price_history",
+        lambda region: [
+            {
+                "AvailabilityZone": f"{region}-{status.name}",
+                "InstanceType": "m5.large",
+                "SpotPrice": "0.1",
+                "Timestamp": datetime.now(UTC),
+            }
+            for status in Status
+        ],
+    )
+    monkeypatch.setattr(_aws, "_reconcile_server_status", lambda *args: None)
+    prices = _aws.inventory_server_prices_spot(vendor)
+    assert {price["region_id"] for price in prices} == _ORDERABLE
+    active = {p["zone_id"] for p in prices if p["status"] == Status.ACTIVE}
+    assert active == {
+        f"{region}-{zone}" for region in _ORDERABLE for zone in _ORDERABLE
+    }
+
+
+def test_aws_region_level_prices_not_in_retired_regions(monkeypatch):
+    products = [
+        {
+            "product": {
+                "attributes": {
+                    "location": s.name,
+                    "fromLocation": s.name,
+                    "toLocation": s.name,
+                    "volumeApiName": "gp3",
+                    "usagetype": "EBS:VolumeUsage.gp3",
+                }
+            },
+            "terms": {},
+        }
+        for s in Status
+    ]
+    monkeypatch.setattr(
+        _aws,
+        "_search_storage",
+        lambda storage_type, vendor: products if storage_type == "Magnetic" else [],
+    )
+    monkeypatch.setattr(_aws, "_get_traffic_products", lambda direction: products)
+    monkeypatch.setattr(_aws, "_get_ipv4_products", lambda: products)
+    monkeypatch.setattr(_aws, "_extract_ondemand_price", lambda terms: (0.1, "USD"))
+    monkeypatch.setattr(
+        _aws,
+        "_extract_ondemand_prices",
+        lambda terms, fix_1024: ([{"lower": 0, "upper": 1, "price": 0.1}], "USD"),
+    )
+    for inventory in [
+        _aws.inventory_storage_prices,
+        _aws.inventory_traffic_prices,
+        _aws.inventory_ipv4_prices,
+    ]:
+        prices = inventory(_vendor_with_a_region_per_status())
+        # INACTIVE: not enabled for our account, but listed in the price list
+        assert {p["region_id"] for p in prices} == _ORDERABLE | {"INACTIVE"}
+
+
+def test_aws_database_prices_only_in_orderable_regions():
+    products = [
+        product
+        for s in Status
+        for product in [
+            _aws_rds_instance_product(instance_type="db.m5.large", region=s.name),
+            _aws_rds_storage_product(volume_type="General Purpose-GP3", region=s.name),
+        ]
+    ]
+    vendor = _vendor_with_a_region_per_status()
+    with patch("sc_crawler.vendors._aws._boto_get_rds_products", return_value=products):
+        prices = aws_database_prices(vendor)
+        storage_prices = aws_database_storage_prices(vendor)
+    assert {price["region_id"] for price in prices} == _ORDERABLE
+    assert {price["region_id"] for price in storage_prices} == _ORDERABLE

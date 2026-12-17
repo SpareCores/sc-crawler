@@ -35,7 +35,13 @@ from ..table_fields import (
     TrafficDirection,
 )
 from ..utils import _MIB_PER_GIB
-from ..vendor_helpers import parallel_fetch_servers, retirement_date_from_rules
+from ..vendor_helpers import (
+    orderable_regions,
+    parallel_fetch_servers,
+    priced_regions,
+    region_status_from_rules,
+    retirement_date_from_rules,
+)
 
 _API_TIMEOUT = 30
 # https://docs.oracle.com/en-us/iaas/Content/GSG/Tasks/signingup_topic-Estimating_Costs.htm
@@ -1330,9 +1336,9 @@ def _config_hourly_price(shape: dict, config: dict) -> float | None:
 
 
 def _inventory_server_prices(vendor, allocation: Allocation) -> list[dict]:
-    """List the server prices of all active zones for an allocation type."""
+    """List the server prices of all orderable zones for an allocation type."""
     items = []
-    zones = [zone for zone in vendor.zones if zone.status == Status.ACTIVE]
+    zones = [zone for zone in vendor.zones if zone.status.is_orderable]
     vendor.progress_tracker.start_task(
         name=f"Searching {allocation.value} server prices", total=len(zones)
     )
@@ -1393,6 +1399,12 @@ def inventory_compliance_frameworks(vendor):
     )
 
 
+# Region retirement dates published only in docs or announcements (e.g. found
+# by the monthly vendor audit), with the source URL next to each rule.
+# Rule format: (compiled regex on the region id, retirement date).
+_OCI_REGION_RETIREMENT_RULES = ()
+
+
 def inventory_regions(vendor):
     """List all regions of the commercial realm.
 
@@ -1435,8 +1447,10 @@ def inventory_regions(vendor):
                     "lat": location["lat"],
                     "founding_year": location.get("founding_year"),
                     "green_energy": location.get("green_energy"),
-                    "status": (
-                        Status.ACTIVE if region_id in subscribed else Status.INACTIVE
+                    "status": region_status_from_rules(
+                        region_id,
+                        _OCI_REGION_RETIREMENT_RULES,
+                        Status.ACTIVE if region_id in subscribed else Status.INACTIVE,
                     ),
                 }
             )
@@ -1462,7 +1476,7 @@ def inventory_zones(vendor):
     Fault domains are not listed as zones.
     """
     items = []
-    regions = [region for region in vendor.regions if region.status == Status.ACTIVE]
+    regions = orderable_regions(vendor)
     vendor.progress_tracker.start_task(name="Fetching zones", total=len(regions))
     for region in regions:
         for availability_domain in _get_availability_domains(
@@ -1587,7 +1601,7 @@ def inventory_storage_prices(vendor):
     storage_price = _part_price(_BLOCK_VOLUME_STORAGE_PART)
     vpu_price = _part_price(_BLOCK_VOLUME_VPU_PART)
     items = []
-    for region in vendor.regions:
+    for region in priced_regions(vendor):
         for storage_id, storage in _BLOCK_VOLUMES.items():
             items.append(
                 {
@@ -1633,7 +1647,7 @@ def inventory_traffic_prices(vendor):
     region (see `_EGRESS_PARTS`), as per the public price list.
     """
     items = []
-    for region in vendor.regions:
+    for region in priced_regions(vendor):
         with sentry_capture_or_raise(vendor=vendor):
             part_number = _EGRESS_PARTS[region.region_id.split("-")[0]]
             items.append(
@@ -1670,7 +1684,7 @@ def inventory_ipv4_prices(vendor):
     <https://blogs.oracle.com/cloud-infrastructure/release-announcement-reserved-public-ips-are-now-available-on-oracle-cloud-infrastructure>.
     """
     items = []
-    for region in vendor.regions:
+    for region in priced_regions(vendor):
         items.append(
             {
                 "vendor_id": vendor.vendor_id,
@@ -1895,11 +1909,6 @@ def _database_storage_ids(ocpus: int) -> list[str]:
     ]
 
 
-def _active_regions(vendor) -> list:
-    """Regions the tenancy is subscribed to, see `inventory_regions`."""
-    return [region for region in vendor.regions if region.status == Status.ACTIVE]
-
-
 def inventory_databases(vendor):
     """List the shapes of OCI Database with PostgreSQL as databases.
 
@@ -1927,7 +1936,7 @@ def inventory_databases(vendor):
     """
     databases = {}
     versions = {}
-    regions = _active_regions(vendor)
+    regions = orderable_regions(vendor)
     vendor.progress_tracker.start_task(name="Fetching databases", total=len(regions))
     for region in regions:
         for config in _database_configs(region.api_reference):
@@ -2061,7 +2070,7 @@ def inventory_database_prices(vendor):
       different availability domains, only in the regions with multiple zones.
     """
     items = []
-    for region in _active_regions(vendor):
+    for region in orderable_regions(vendor):
         deployments = [
             (DatabaseHaLevel.NONE, DatabaseHaStrategy.NONE, 1),
             (
@@ -2070,7 +2079,7 @@ def inventory_database_prices(vendor):
                 _DATABASE_HA_NODES,
             ),
         ]
-        if sum(zone.status == Status.ACTIVE for zone in region.zones) > 1:
+        if sum(zone.status.is_orderable for zone in region.zones) > 1:
             deployments.append(
                 (
                     DatabaseHaLevel.MULTI_ZONE,
@@ -2152,7 +2161,7 @@ def inventory_database_storage_prices(vendor):
     vpu_price = _part_price(_BLOCK_VOLUME_VPU_PART)
     database_storage_price = _part_price(_DATABASE_STORAGE_PART)
     items = []
-    for region in _active_regions(vendor):
+    for region in orderable_regions(vendor):
         if not _database_configs(region.api_reference):
             continue
         for iops in _DATABASE_STORAGE_IOPS:

@@ -154,8 +154,11 @@ class Comparer:
         # (our id, field) pairs checked by at least one authoritative page
         self.checked_by_authority: set = set()
         self.authoritative_pages: set = set()
-        self.active_regions = {
-            r["region_id"] for r in ours.regions if r["status"] == "ACTIVE"
+        # retiring regions still have active prices
+        self.orderable_regions = {
+            r["region_id"]
+            for r in ours.regions
+            if r["status"] in ("ACTIVE", "PLANNED_FOR_RETIREMENT")
         }
 
     # ##########################################################################
@@ -200,9 +203,9 @@ class Comparer:
         return price / self.vendor.hours_per_month if unit == "month" else price
 
     def region_of(self, region: Optional[str], page: SourcePage) -> Optional[str]:
-        """Our active region id for a region named on a vendor page."""
+        """Our orderable region id for a region named on a vendor page."""
         region_id = self.ours.find_region(region or page.region or page.price_region)
-        if region_id and region_id not in self.active_regions:
+        if region_id and region_id not in self.orderable_regions:
             self.stats["skipped_inactive_region"] += 1
             return None
         return region_id
@@ -829,6 +832,7 @@ class Comparer:
 
     def compare_regions(self, page: SourcePage, regions):
         listed = set()
+        our_status = {r["region_id"]: r["status"] for r in self.ours.regions}
         for region in regions:
             self.stats["regions"] += 1
             region_id = self.ours.find_region(region.region) or self.ours.find_region(
@@ -843,6 +847,30 @@ class Comparer:
                 )  # fmt: skip
                 continue
             listed.add(region_id)
+            expected_status = {
+                "retired": {"RETIRED"},
+                # retiring regions may be still orderable for a while
+                "retiring": {"PLANNED_FOR_RETIREMENT", "RETIRED"},
+            }.get(region.status)
+            # archived on purpose, by an archive rule
+            if our_status[region_id] == "ARCHIVED":
+                continue
+            if expected_status and our_status[region_id] not in expected_status:
+                if region.retirement_date:
+                    todo = (
+                        "Add the retirement date to the vendor's region retirement "
+                        "rules (`_<VENDOR>_REGION_RETIREMENT_RULES`) with this source."
+                    )
+                else:
+                    todo = "No retirement date stated, so no rule can be added yet."
+                self.add(
+                    page, "STATUS_MISMATCH", "medium", "region", region=region_id,
+                    field="status", ours=our_status[region_id],
+                    theirs=f"{region.status}, retirement date: "
+                    f"{region.retirement_date or 'not stated'}",
+                    quote=region.evidence_quote,
+                    note=f"Expected {' or '.join(sorted(expected_status))}. {todo}",
+                )  # fmt: skip
         self.seen_regions |= listed
 
     # ##########################################################################
@@ -1117,6 +1145,26 @@ class Comparer:
                     )
                 )  # fmt: skip
 
+    def check_retired_regions(self):
+        """Active zones and prices in our retired regions.
+
+        Checks our data only (no vendor page), so it runs for every vendor. The
+        vendor modules should skip the regions that are not orderable.
+        """
+        for region_id, tables in self.ours.active_in_retired_regions.items():
+            self.findings.append(
+                Finding(
+                    vendor=self.vendor_id, type="ACTIVE_IN_RETIRED_REGION",
+                    severity="medium", page_id=OUR_DATA_PAGE, url="",
+                    independent=True, region=region_id, field="status", ours=tables,
+                    note="Active records by table in a RETIRED region: the "
+                    "inventory functions of these tables should skip the region. "
+                    "If they do, the old rows were not marked INACTIVE, e.g. "
+                    "as the function returned no records at all.",
+                    code_hint=f"vendors/_{self.vendor_id}.py",
+                )
+            )  # fmt: skip
+
     def flag_source_conflicts(self):
         """Spec mismatches where another official page agrees with our value."""
         for finding in self.findings:
@@ -1205,6 +1253,7 @@ def compare_vendor(
     comparer.price_coverage(out_dir, pages)
     comparer.compare_series(pages)
     comparer.check_storage_ids()
+    comparer.check_retired_regions()
     comparer.flag_source_conflicts()
     comparer.dedupe()
     return comparer.findings, dict(comparer.stats)

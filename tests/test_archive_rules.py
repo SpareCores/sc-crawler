@@ -226,6 +226,41 @@ def test_initial_archive_rules():
             "zone_id": new,
         }
     assert rules[("benchmark", "app:static_web")] == {"benchmark_id": "static_web:rps"}
+    for region in [
+        "austriaeast",
+        "belgiumcentral",
+        "chilecentral",
+        "denmarkeast",
+        "indonesiacentral",
+        "japanwest",
+        "malaysiawest",
+    ]:
+        # split: one rule for each real zone
+        successors = [
+            rule.successor
+            for rule in archive_rules
+            if dict(rule.match)
+            == {"vendor_id": "azure", "region_id": region, "zone_id": "0"}
+        ]
+        assert successors == [
+            {"vendor_id": "azure", "region_id": region, "zone_id": zone}
+            for zone in "123"
+        ]
+    for vendor_id, region_id in [
+        ("alicloud", "cn-fuzhou"),
+        ("alicloud", "cn-nanjing"),
+        ("alicloud", "cn-hangzhou-acdr-ut-3"),
+        ("azure", "brazilus"),
+        ("azure", "eastusstg"),
+        ("azure", "southcentralusstg"),
+        ("ovh", "AP-SOUTHEAST-SYD"),
+        ("ovh", "CA-EAST-TOR"),
+        ("ovh", "RBX-ARCHIVE"),
+        ("vultr", "cmh"),
+        ("vultr", "msp"),
+        ("vultr", "stl"),
+    ]:
+        assert rules[("region", region_id, vendor_id)] == {}
 
 
 @pytest.mark.parametrize(
@@ -764,13 +799,12 @@ def test_copy_exclude_status_leaves_out_rows_referencing_left_out_rows(tmp_path)
 def test_copy_validates_only_the_copied_rows(tmp_path):
     source = tmp_path / "source.sqlite"
     with Session(_engine(source)) as session:
-        # statuses valid only for servers and databases
         session.add_all([_region("old", Status.RETIRED), _zone("old", Status.RETIRED)])
         session.add_all([_region("nbg1"), _zone("nbg1")])
+        # statuses not valid for prices
+        session.add(_server_price("nbg1", Status.RETIRED))
         # left out due to its region, also invalid due to its status
-        zone = _zone("old", Status.PLANNED_FOR_RETIREMENT)
-        zone.zone_id = "planned"
-        session.add(zone)
+        session.add(_server_price("old", Status.PLANNED_FOR_RETIREMENT))
         session.commit()
 
     args = ["copy", "--source", f"sqlite:///{source}", "--target"]
@@ -783,6 +817,7 @@ def test_copy_validates_only_the_copied_rows(tmp_path):
     with Session(create_engine(target)) as session:
         for model in (Region, Zone):
             assert _statuses(session, model) == {"nbg1": Status.ACTIVE}
+        assert _statuses(session, ServerPrice) == {}
 
 
 def test_copy_streams_partitions(tmp_path):
@@ -990,19 +1025,32 @@ def test_unmatched_archive_rules():
         _seed(target_session, Status.ARCHIVED)
         sessions = [source_session, target_session]
         messages = ArchiveRule.find_unmatched(sessions, ["region", "benchmark"])
-        # regions 3-7 and their successors are in neither database
-        assert len(messages) == 10
+        assert len(messages) == 22
         assert all(m.startswith("Archive rule region ") for m in messages)
+        # regions 3-7 and their successors are in neither database
+        hcloud_messages = [m for m in messages if "'hcloud'" in m]
+        assert len(hcloud_messages) == 10
         assert not any("'region_id': '2'" in m or "nbg1" in m for m in messages)
-        assert sum(m.endswith("for its match.") for m in messages) == 5
-        assert sum(m.endswith("for its successor.") for m in messages) == 5
+        assert sum(m.endswith("for its match.") for m in hcloud_messages) == 5
+        assert sum(m.endswith("for its successor.") for m in hcloud_messages) == 5
+        # the dropped regions are in neither database, and have no successor
+        dropped_messages = [m for m in messages if "'hcloud'" not in m]
+        assert len(dropped_messages) == 12
+        assert all(m.endswith("for its match.") for m in dropped_messages)
 
         # the renamed GCP machine types and their successors are in neither database
         server_messages = ArchiveRule.find_unmatched(sessions, ["server"])
         assert len(server_messages) == 12
         assert all("'vendor_id': 'gcp'" in m for m in server_messages)
-        assert len(ArchiveRule.find_unmatched(sessions)) == 32
-        assert len(ArchiveRule.find_unmatched([source_session])) == 38
+
+        # the 7 Azure dummy zones and their 3 successors are in neither database
+        zone_messages = ArchiveRule.find_unmatched(sessions, ["zone"])
+        azure_zone_messages = [m for m in zone_messages if "'azure'" in m]
+        assert len(azure_zone_messages) == 42
+        assert sum(m.endswith("for its match.") for m in azure_zone_messages) == 21
+        assert sum(m.endswith("for its successor.") for m in azure_zone_messages) == 21
+        assert len(ArchiveRule.find_unmatched(sessions)) == 86
+        assert len(ArchiveRule.find_unmatched([source_session])) == 92
 
         rules = [
             ArchiveRule(
@@ -1042,8 +1090,9 @@ def test_sync_reports_unmatched_archive_rules(tmp_path, monkeypatch):
         ],
     )
     assert result.exit_code == 0, result.output
-    # regions 3-7 and their successors, but not the rules of other tables
-    assert len(warnings) == 10
+    # hcloud regions 3-7 and their successors, and the 12 dropped regions,
+    # but not the rules of other tables
+    assert len(warnings) == 22
     assert all(w.startswith("Archive rule region ") for w in warnings)
 
 

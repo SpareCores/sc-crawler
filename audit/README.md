@@ -157,8 +157,8 @@ Values the page does not state are `null`; the extractor must not compute or inf
 matched by specs (vCPUs, memory, storage, GPUs) if exactly one active SKU fits.
 
 **Region matching.** Region ids, names, display names and aliases are matched, preferring active
-regions (retired regions may carry current names as aliases). Prices in regions that are inactive
-in our data are skipped.
+regions (retired regions may carry current names as aliases). Prices in regions that are not orderable
+(`ACTIVE` or `PLANNED_FOR_RETIREMENT`) in our data are skipped.
 
 **Finding types:**
 
@@ -169,7 +169,7 @@ in our data are skipped.
 | `VALUE_MISSING_IN_DB` | the vendor states a value we don't have (info) |
 | `MISSING_IN_DB` | the vendor lists a SKU we don't have |
 | `NOT_AT_VENDOR` | an active SKU, price (per region) or region of ours that is absent from pages marked `complete`; possibly made up or retired. Constrained vCPU variants of listed sizes (Azure `E16-4ads_v5`) and previous-generation types on price pages are excluded. For databases, only pages marked `complete` count as evidence (e.g. AWS documents instance classes of all engines on one page, and PostgreSQL support on another); a series row with a range (Azure "Dcadsv5", 2-96 vCores) covers all our sizes of that family, and a price row on a complete page counts as a listing |
-| `STATUS_MISMATCH` | e.g. active in our data but retiring/retired at the vendor; retired expects `RETIRED`, retiring expects `PLANNED_FOR_RETIREMENT` or `RETIRED`. A retired series is mapped to our servers of that series or family |
+| `STATUS_MISMATCH` | e.g. active in our data but retiring/retired at the vendor; retired expects `RETIRED`, retiring expects `PLANNED_FOR_RETIREMENT` or `RETIRED`. A retired series is mapped to our servers of that series or family. Also for regions marked as closing or closed on a region page: add a dated one to the vendor's `_<VENDOR>_REGION_RETIREMENT_RULES` |
 | `SERIES_SPLIT` | one vendor series (the `series` of extracted rows) is split into several of our series, e.g. Azure M sizes in both `M` and `Ms` |
 | `SERIES_MERGED` | one of our series covers several vendor series, e.g. Azure `Ddsv5` holding the `Dldsv5` low-memory sizes |
 | `SERIES_NAME` | our series and the vendor series hold the same SKUs, but are spelled differently (low); only the grouping is compared with high/medium severity |
@@ -180,6 +180,7 @@ in our data are skipped.
 | `STORAGE_IDS_MISSING` | an active server or database of ours has no `compatible_storage_ids` (NULL): unknown, the crawler could not fill it (a gap, or a SKU that neither the vendor API nor the docs describe). Checks our data only (page `our-data`), for every vendor, even without extractions |
 | `STORAGE_IDS_EMPTY` | the same with an empty list: no storage can be attached, which is right for some SKUs (e.g. bare metal; triaged as `expected` per pattern) |
 | `BOOTABLE_NOT_COMPATIBLE` | an active server of ours lists a boot storage (`bootable_storage_ids`) that is not in its `compatible_storage_ids`: a bug in the vendor module. Checks our data only (page `our-data`) |
+| `ACTIVE_IN_RETIRED_REGION` | a `RETIRED` region of ours still has active zones or prices (counted by table): the vendor module should skip regions that are not orderable, or the old rows were not marked `INACTIVE`. Checks our data only (page `our-data`) |
 | `NO_PRICES_EXTRACTED` | a page with `server_prices`, `db_prices` or `component_rates` has no price row: not fetched (e.g. blocked and not imported), not extracted yet, or nothing found (e.g. JS-rendered prices); also a `follow` page without the priced child pages it should have. So a page we could not read does not pass as a clean result |
 
 Severity: `high` for vCPUs, memory, GPUs, made-up SKUs and price differences >5%; `medium` for

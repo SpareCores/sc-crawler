@@ -17,6 +17,18 @@ SKU_PREFIXES = {
 }
 
 
+# tables with a region, checked for records still active in a retired one
+REGION_TABLES = [
+    "zone",
+    "server_price",
+    "storage_price",
+    "traffic_price",
+    "ipv4_price",
+    "database_price",
+    "database_storage_price",
+]
+
+
 def norm(text: Optional[str]) -> str:
     """Normalize a name for matching: lowercase alphanumerics only."""
     return re.sub(r"[^a-z0-9]", "", str(text or "").lower())
@@ -77,6 +89,8 @@ class Ours:
     prices_by_server_region: Dict[tuple, List[dict]] = field(default_factory=dict)
     db_prices_by_db_region: Dict[tuple, List[dict]] = field(default_factory=dict)
     price_regions: Dict[str, set] = field(default_factory=dict)
+    # retired region id -> table -> number of active records
+    active_in_retired_regions: Dict[str, Dict[str, int]] = field(default_factory=dict)
 
     def __post_init__(self):
         for server in self.servers:
@@ -239,6 +253,18 @@ def load_ours(db_path: Path, vendor: str) -> Ours:
             "SELECT region_id, zone_id, name, status FROM zone WHERE vendor_id = ?",
             vendor,
         )
+        active_in_retired_regions = defaultdict(dict)
+        for table in REGION_TABLES:
+            counts = _rows(
+                conn,
+                f"SELECT region_id, COUNT(*) AS active FROM {table} "
+                "JOIN region USING (vendor_id, region_id) WHERE vendor_id = ? "
+                f"AND region.status = 'RETIRED' AND {table}.status = 'ACTIVE' "
+                "GROUP BY region_id",
+                vendor,
+            )
+            for row in counts:
+                active_in_retired_regions[row["region_id"]][table] = row["active"]
     for row in servers:
         row["compatible_storage_ids"] = _json(row["compatible_storage_ids"])
         row["bootable_storage_ids"] = _json(row["bootable_storage_ids"])
@@ -273,4 +299,5 @@ def load_ours(db_path: Path, vendor: str) -> Ours:
         regions,
         zones,
         ipv4_prices={row["region_id"]: row for row in ipv4_prices},
+        active_in_retired_regions=dict(active_in_retired_regions),
     )

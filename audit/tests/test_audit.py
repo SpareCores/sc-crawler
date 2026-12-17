@@ -67,7 +67,7 @@ def _region(region_id, name, status="ACTIVE"):
     }
 
 
-def _ours():
+def _ours(extra_regions=()):
     return Ours(
         vendor="hcloud",
         servers=[
@@ -87,6 +87,7 @@ def _ours():
         regions=[
             _region("fsn1", "Falkenstein"),
             _region("ash", "Ashburn", status="INACTIVE"),
+            *extra_regions,
         ],
         zones=[],
     )
@@ -168,6 +169,45 @@ def test_missing_in_db_and_status(tmp_path):
     assert [f.our_id for f in _by(findings, "STATUS_MISMATCH")] == ["cpx11"]
 
 
+def test_region_status_from_the_vendor_page(tmp_path):
+    regions = [
+        # closing, without a date: ours is ACTIVE
+        {"region": "fsn1", "name": "Falkenstein", "status": "retiring",
+         "evidence_quote": "Falkenstein Closing Down"},
+        # closed with a date: ours is INACTIVE
+        {"region": "ash", "name": "Ashburn", "status": "retired",
+         "retirement_date": "2026-07-14", "evidence_quote": "Ashburn closed"},
+        # retiring at the vendor, already retired in our data: fine
+        {"region": "hel1", "name": "Helsinki", "status": "retiring",
+         "evidence_quote": "Helsinki closing"},
+        # closed at the vendor, archived on purpose in our data: fine
+        {"region": "sin", "name": "Singapore", "status": "retired",
+         "retirement_date": "2026-07-14", "evidence_quote": "Singapore closed"},
+        # no status stated: no finding
+        {"region": "nbg1", "name": "Nuremberg", "evidence_quote": "Nuremberg"},
+    ]  # fmt: skip
+    _write_extraction(tmp_path, regions=regions)
+    ours = _ours(
+        extra_regions=[
+            _region("hel1", "Helsinki", status="RETIRED"),
+            _region("sin", "Singapore", status="ARCHIVED"),
+            _region("nbg1", "Nuremberg"),
+        ]
+    )
+    findings, _ = compare_vendor("hcloud", _vendor(), ours, tmp_path)
+    # all regions are matched with ours, so their status is really compared
+    missing = {f.region for f in _by(findings, "MISSING_IN_DB")}
+    assert not missing & {"fsn1", "ash", "hel1", "sin", "nbg1"}
+    status = {f.region: f for f in _by(findings, "STATUS_MISMATCH", "status")}
+    assert sorted(status) == ["ash", "fsn1"]
+    assert status["fsn1"].ours == "ACTIVE"
+    assert status["fsn1"].theirs == "retiring, retirement date: not stated"
+    assert "No retirement date stated" in status["fsn1"].note
+    assert status["ash"].ours == "INACTIVE"
+    assert status["ash"].theirs == "retired, retirement date: 2026-07-14"
+    assert "_<VENDOR>_REGION_RETIREMENT_RULES" in status["ash"].note
+
+
 def test_prices_monthly_conversion_tolerance_and_inactive_regions(tmp_path):
     prices = [
         # 7.008 / 730 = 0.0096 -> matches
@@ -185,6 +225,22 @@ def test_prices_monthly_conversion_tolerance_and_inactive_regions(tmp_path):
     mismatches = _by(findings, "PRICE_MISMATCH")
     assert [(f.our_id, f.severity) for f in mismatches] == [("cx33", "high")]
     assert stats["skipped_inactive_region"] == 1
+
+
+@pytest.mark.parametrize(
+    ("status", "compared"),
+    [("PLANNED_FOR_RETIREMENT", True), ("RETIRED", False), ("ARCHIVED", False)],
+)
+def test_prices_are_compared_in_retiring_regions(tmp_path, status, compared):
+    prices = [
+        {"sku": "CX33", "region": "fsn1", "price": 0.018, "unit": "hour",
+         "currency": "EUR", "evidence_quote": "€ 0.018 per hour"},
+    ]  # fmt: skip
+    _write_extraction(tmp_path, servers=SPECS, server_prices=prices)
+    ours = _ours()
+    ours.regions[0]["status"] = status
+    findings, _ = compare_vendor("hcloud", _vendor(), ours, tmp_path)
+    assert bool(_by(findings, "PRICE_MISMATCH")) == compared
 
 
 def test_spec_signature_matching(tmp_path):
@@ -1275,6 +1331,17 @@ def test_bootable_storage_ids_not_compatible(tmp_path):
     assert "['c']" in finding.note
 
 
+def test_active_records_in_retired_regions_are_flagged(tmp_path):
+    ours = _ours()
+    findings, _ = compare_vendor("hcloud", _vendor(), ours, tmp_path)
+    assert _by(findings, "ACTIVE_IN_RETIRED_REGION") == []
+    ours.active_in_retired_regions = {"ash": {"zone": 1, "ipv4_price": 1}}
+    findings, _ = compare_vendor("hcloud", _vendor(), ours, tmp_path)
+    (finding,) = _by(findings, "ACTIVE_IN_RETIRED_REGION")
+    assert finding.region == "ash"
+    assert finding.ours == {"zone": 1, "ipv4_price": 1}
+
+
 def test_load_ours_decodes_storage_ids(tmp_path):
     import sqlite3
 
@@ -1296,6 +1363,9 @@ def test_load_ours_decodes_storage_ids(tmp_path):
             "status".split(),
             "ipv4_price": "vendor_id region_id unit price currency status".split(),
             "zone": "vendor_id region_id zone_id name status".split(),
+            "storage_price": "vendor_id region_id status".split(),
+            "traffic_price": "vendor_id region_id status".split(),
+            "database_storage_price": "vendor_id region_id status".split(),
         }
         for table, cols in tables.items():
             conn.execute(f'CREATE TABLE "{table}" ({", ".join(cols)})')
@@ -1309,7 +1379,29 @@ def test_load_ours_decodes_storage_ids(tmp_path):
             "INSERT INTO database (vendor_id, database_id, status, "
             "compatible_storage_ids) VALUES ('aws', 'd', 'ACTIVE', '[\"gp3\"]')"
         )
+        for region_id in ("ACTIVE", "PLANNED_FOR_RETIREMENT", "RETIRED"):
+            # one region for each status, named after it
+            conn.execute(
+                "INSERT INTO region (vendor_id, region_id, status) "
+                "VALUES ('aws', ?, ?)",
+                (region_id, region_id),
+            )
+            for table, status in [
+                ("zone", "ACTIVE"),
+                ("zone", "ACTIVE"),
+                ("storage_price", "ACTIVE"),
+                ("traffic_price", "INACTIVE"),
+            ]:
+                conn.execute(
+                    f"INSERT INTO {table} (vendor_id, region_id, status) "
+                    "VALUES ('aws', ?, ?)",
+                    (region_id, status),
+                )
     ours = load_ours(path, "aws")
+    assert ours.active_in_retired_regions == {
+        "RETIRED": {"zone": 2, "storage_price": 1}
+    }
+    assert load_ours(path, "gcp").active_in_retired_regions == {}
     by_id = {s["server_id"]: s["compatible_storage_ids"] for s in ours.servers}
     assert by_id == {"a": ["gp3", "io2"], "b": [], "c": None}
     assert ours.databases[0]["compatible_storage_ids"] == ["gp3"]

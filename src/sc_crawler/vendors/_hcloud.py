@@ -20,7 +20,11 @@ from ..table_fields import (
     StorageType,
     TrafficDirection,
 )
-from ..vendor_helpers import retirement_date_from_rules
+from ..vendor_helpers import (
+    orderable_regions,
+    region_status_from_rules,
+    retirement_date_from_rules,
+)
 
 # ##############################################################################
 # Cached client wrappers
@@ -272,11 +276,6 @@ def _server_cpu(server):
     )
 
 
-def _active_regions(vendor):
-    """Regions currently returned by the API, skipping stale ones from the DB (e.g. `sin-dc1`)."""
-    return [region for region in vendor.regions if region.status == Status.ACTIVE]
-
-
 # https://docs.hetzner.cloud/reference/cloud#tag/server-types/list_server_types
 # https://docs.hetzner.cloud/changelog#2025-09-24-per-location-server-types
 def _hcloud_location_status(location, now: datetime) -> Status:
@@ -375,6 +374,12 @@ def inventory_compliance_frameworks(vendor):
     return map_compliance_frameworks_to_vendor(vendor.vendor_id, ["iso27001"])
 
 
+# Region retirement dates published only in docs or announcements (e.g. found
+# by the monthly vendor audit), with the source URL next to each rule.
+# Rule format: (compiled regex on the region id, retirement date).
+_HCLOUD_REGION_RETIREMENT_RULES = ()
+
+
 def inventory_regions(vendor):
     """List all regions via API call.
 
@@ -417,6 +422,9 @@ def inventory_regions(vendor):
                     "lon": location.longitude,
                     "founding_year": None,
                     "green_energy": True,
+                    "status": region_status_from_rules(
+                        location.name, _HCLOUD_REGION_RETIREMENT_RULES
+                    ),
                 }
             )
     return items
@@ -431,7 +439,7 @@ def inventory_zones(vendor):
 
     """
     items = []
-    for region in _active_regions(vendor):
+    for region in orderable_regions(vendor):
         items.append(
             {
                 "vendor_id": vendor.vendor_id,
@@ -544,6 +552,7 @@ def inventory_server_prices(vendor):
     location name, which is also used as our Region id.
     """
     now = datetime.now(UTC)
+    orderable_region_ids = {region.region_id for region in orderable_regions(vendor)}
     items = []
     for server in _get_server_types():
         server_locations = {
@@ -558,7 +567,8 @@ def inventory_server_prices(vendor):
             # (rounding to full hours is a good-enough approximation)
             monthly_cap = int(float(price["price_monthly"]["net"]) / hourly_price)
             status = _hcloud_location_status(server_locations.get(region_id), now)
-            price_status = Status.ACTIVE if status.is_orderable else Status.INACTIVE
+            is_orderable = status.is_orderable and region_id in orderable_region_ids
+            price_status = Status.ACTIVE if is_orderable else Status.INACTIVE
             items.append(
                 {
                     "vendor_id": vendor.vendor_id,
@@ -619,7 +629,7 @@ def inventory_storage_prices(vendor):
     Source: <https://www.hetzner.com/cloud/block-storage/>
     """
     items = []
-    for region in _active_regions(vendor):
+    for region in orderable_regions(vendor):
         items.append(
             {
                 "vendor_id": vendor.vendor_id,
@@ -639,7 +649,7 @@ def inventory_traffic_prices(vendor):
     Source: <https://docs.hetzner.com/robot/general/traffic/>
     """
     items = []
-    for region in _active_regions(vendor):
+    for region in orderable_regions(vendor):
         items.append(
             {
                 "vendor_id": vendor.vendor_id,
@@ -671,7 +681,7 @@ def inventory_ipv4_prices(vendor):
     Source: <https://docs.hetzner.com/cloud/servers/overview#network-options>
     """
     items = []
-    for region in _active_regions(vendor):
+    for region in orderable_regions(vendor):
         items.append(
             {
                 "vendor_id": vendor.vendor_id,

@@ -159,7 +159,10 @@ the page says, without being anchored on our values.
 >   `retiring`, `retired`) and nothing else, one row per size when sizes are listed,
 >   otherwise one row per series with the series name as `sku`.
 > - Regions: one row per region with the vendor's region code, name and zone count
->   if stated.
+>   if stated. Set `status` to `retiring` (closure announced) or `retired` (closed)
+>   only when the page says so for that region (e.g. "Closing Down", "closed",
+>   "will be retired"), with `retirement_date` when a closure or end of service
+>   date is stated; otherwise leave both null.
 > - Put anything that limits the extraction (truncated tables, JS placeholders,
 >   prices shown only for a different region or currency) in `notes`.
 >
@@ -268,6 +271,12 @@ be attached to the server) is always a bug in the vendor module.
 documented next to the field in each vendor module (e.g. AWS st1/sc1, Azure Ultra
 and Premium SSD v2, UpCloud plan tier, Vultr VX1); check those
 docs links when a vendor changes its boot disk options.
+
+`ACTIVE_IN_RETIRED_REGION` (active zones or prices in a `RETIRED` region of ours)
+is a bug on our side. Check first that the `inventory_*` functions of the listed
+tables skip the regions that are not orderable. If they do, the old rows were not
+marked `INACTIVE`: `Vendor._inventory` and `_inventory_price_rounding`
+(`src/sc_crawler/tables.py`) do so only when the function returned records.
 
 For confirmed findings, look at the `code_hint` function in
 `src/sc_crawler/vendors/_<vendor>.py` and name the likely cause (hardcoded table,

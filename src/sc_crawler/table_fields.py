@@ -75,16 +75,23 @@ class Status(str, Enum):
     - `ACTIVE` and `INACTIVE` are valid for all tables. Records returned by
       the vendor or defined in code are `ACTIVE`. Records no longer returned
       or defined are set to `INACTIVE` by `pull`, as well as records missing
-      from the source by `sync`.
-    - `PLANNED_FOR_RETIREMENT` and `RETIRED` are only valid for Server and
-      Database, and are set only from explicit vendor signals. These are kept
-      by `pull` when the record is no longer returned by the vendor.
+      from the source by `sync`. Regions listed by the vendor but not
+      accessible to us (e.g. not subscribed OCI regions) are `INACTIVE` too.
+    - `PLANNED_FOR_RETIREMENT` and `RETIRED` are only valid for Server,
+      Database, Region and Zone, and are set only from explicit vendor
+      signals. These are kept by `pull` when the record is no longer returned
+      by the vendor, except for `PLANNED_FOR_RETIREMENT` regions and zones,
+      which are set to `INACTIVE`, not to be considered orderable. `RETIRED`
+      follows the vendor's own terms, which usually but not always mean end
+      of sale: e.g. OCI still offers many shapes it retired years ago.
     - `ARCHIVED` is valid for all tables. It is set only from the
       [archive rules][sc_crawler.archive_rules] by `pull` and `sync`, also for
       child records (e.g. prices of a region), and archived records are not
       updated afterwards. It is our decision on the identity of a record,
-      never a vendor signal: end of sale is `RETIRED`, and records no longer
-      returned by a vendor are `INACTIVE`.
+      not a vendor lifecycle signal: retired records are `RETIRED`, and
+      records no longer returned by a vendor are `INACTIVE`, unless a rule
+      drops them for good (e.g. a region closed by the vendor or excluded
+      from the inventory).
     """
 
     ACTIVE = "active"
@@ -92,9 +99,9 @@ class Status(str, Enum):
     INACTIVE = "inactive"
     """Currently not available, without a known retirement. May become available again."""
     PLANNED_FOR_RETIREMENT = "planned-for-retirement"
-    """Retirement was announced by the vendor, but can still be ordered. Only used for servers and databases."""
+    """Retirement was announced by the vendor, but can still be ordered. Only used for servers, databases, regions and zones."""
     RETIRED = "retired"
-    """Retired by the vendor and cannot be ordered anymore, but prices may still exist (e.g. for active multi-year contracts). Only used for servers and databases."""
+    """Retired by the vendor and usually cannot be ordered anymore, but prices may still exist (e.g. for active multi-year contracts). Only used for servers, databases, regions and zones."""
     ARCHIVED = "archived"
     """Kept only for historical reference: replaced by another record (e.g. renamed, merged or split) or dropped from the dataset."""
 
@@ -114,12 +121,12 @@ class Status(str, Enum):
 
     @property
     def is_orderable(self) -> bool:
-        """Whether a Server/Database with this status can still be ordered."""
+        """Whether a Server, Database, Region or Zone with this status can still be ordered."""
         return self in (Status.ACTIVE, Status.PLANNED_FOR_RETIREMENT)
 
     @property
     def is_general(self) -> bool:
-        """Whether this status is valid for non-server/database models (ACTIVE, INACTIVE or ARCHIVED only)."""
+        """Whether this status is valid for all models (ACTIVE, INACTIVE or ARCHIVED), not only for servers, databases, regions and zones."""
         return self in (Status.ACTIVE, Status.INACTIVE, Status.ARCHIVED)
 
 

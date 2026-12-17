@@ -12,7 +12,7 @@ presents them: GiB for memory, GB for disks, Gbps for network, and the
 """
 
 import re
-from datetime import datetime
+from datetime import date, datetime
 from enum import Enum
 from typing import List, Literal, Optional, Union
 
@@ -288,6 +288,13 @@ class RegionInfo(Evidence):
     region: str = Field(description="Region code as on the page, e.g. 'eu-central-1'.")
     name: Optional[str] = None
     zone_count: Optional[int] = None
+    status: Optional[Literal["active", "retiring", "retired"]] = Field(
+        default=None,
+        description="'retiring': closure announced; 'retired': closed. Null if not stated.",
+    )
+    retirement_date: Optional[date] = Field(
+        default=None, description="Announced closure or end of service date, if stated."
+    )
 
 
 class Extraction(BaseModel):

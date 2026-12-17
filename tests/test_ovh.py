@@ -42,6 +42,8 @@ from sc_crawler.vendors._ovh import (
     inventory_server_prices,
     inventory_servers,
     inventory_storage_prices,
+    inventory_traffic_prices,
+    inventory_zones,
 )
 
 _MIB_PER_GIB = 1024
@@ -336,10 +338,11 @@ def _zone(zone_id: str):
     return SimpleNamespace(zone_id=zone_id, status=Status.ACTIVE)
 
 
-def _region(region_id: str, *, zones: list[str]):
+def _region(region_id: str, *, zones: list[str], status=Status.ACTIVE):
     return SimpleNamespace(
         region_id=region_id,
         api_reference=region_id,
+        status=status,
         zones=[_zone(z) for z in zones],
     )
 
@@ -1487,3 +1490,132 @@ def test_inventory_servers_gen3_ipv4_and_flex_variants(mock_ovh_client):
     ]
     assert servers["b3-16"]["storage_size"] == 100
     assert servers["b2-15-flex"]["storages"][0].storage_type == StorageType.SSD
+
+
+def test_inventory_regions_status_from_region_retirement_rules():
+    from datetime import date
+    from re import compile as recompile
+
+    rules = ((recompile(r"EU-WEST-PAR"), date(2000, 1, 1)),)
+    with patch("sc_crawler.vendors._ovh._OVH_REGION_RETIREMENT_RULES", rules):
+        result = inventory_regions(Mock(vendor_id="ovh"))
+    assert {item["region_id"]: item["status"] for item in result} == {
+        "EU-WEST-PAR": Status.RETIRED,
+        "AP-SOUTH-MUM": Status.ACTIVE,
+    }
+
+
+@pytest.fixture
+def region_per_status_vendor(mock_ovh_client):
+    """One region for each status, all with active zones, and still listed in the API."""
+    region_ids = [status.name for status in Status]
+
+    def fake_get(path, *args, **kwargs):
+        if path == "/cloud/project":
+            return ["test-project"]
+        if path.endswith("/region"):
+            return region_ids
+        if path.endswith("/volumeType"):
+            return [{"name": "classic"}]
+        if "/region/" in path:
+            return {
+                "datacenterLocation": "PAR",
+                "services": [{"name": "instance"}, {"name": "volume"}],
+                "availabilityZones": [],
+            }
+        if path.endswith("/flavor"):
+            return [_flavor_offer(region, "b2-7.consumption") for region in region_ids]
+        if path.endswith("/database/availability"):
+            return [_pg_offer(region=region) for region in region_ids]
+        if path == "/order/catalog/public/cloud":
+            storage_plan = "databases.postgresql-production-additionnal-storage-gb"
+            return {
+                "locale": {"currencyCode": "EUR"},
+                "addons": [
+                    _server_addon("b2-7.consumption", 7_090_000),
+                    _catalog_addon("volume.classic.consumption", 1_000),
+                    _catalog_addon(
+                        "databases.postgresql-production-b3-8.hour.consumption",
+                        10_000_000,
+                    ),
+                    _catalog_addon(f"{storage_plan}.hour.consumption", 60_000),
+                ],
+            }
+        raise RuntimeError(f"Unmocked OVH API call: {path}")
+
+    mock_ovh_client.get.side_effect = fake_get
+    vendor = _ovh_vendor(
+        regions=[
+            _region(status.name, zones=[f"{status.name.lower()}-a"], status=status)
+            for status in Status
+        ]
+    )
+    vendor.storages = [SimpleNamespace(storage_id="classic")]
+    return vendor
+
+
+@pytest.mark.parametrize(
+    "inventory",
+    [
+        inventory_zones,
+        inventory_server_prices,
+        inventory_storage_prices,
+        inventory_traffic_prices,
+        inventory_ipv4_prices,
+        inventory_database_prices,
+        inventory_database_storage_prices,
+    ],
+)
+def test_zones_and_prices_only_in_orderable_regions(
+    region_per_status_vendor, inventory
+):
+    items = inventory(region_per_status_vendor)
+    assert {item["region_id"] for item in items} == {
+        "ACTIVE",
+        "PLANNED_FOR_RETIREMENT",
+    }
+
+
+def test_inventory_zones_ids(mock_ovh_client):
+    vendor = _ovh_vendor(
+        regions=[_region("EU-WEST-PAR", zones=[]), _region("AP-SOUTH-MUM", zones=[])]
+    )
+    assert [(row["region_id"], row["zone_id"]) for row in inventory_zones(vendor)] == [
+        ("EU-WEST-PAR", "eu-west-par-a"),
+        ("EU-WEST-PAR", "eu-west-par-b"),
+        ("EU-WEST-PAR", "eu-west-par-c"),
+        ("AP-SOUTH-MUM", "ap-south-mum-a"),
+    ]
+
+
+def test_inventory_server_prices_only_in_orderable_zones(mock_ovh_client):
+    _patch_servers_api(
+        mock_ovh_client,
+        flavors=[_flavor_offer("GRA", "b2-7.consumption")],
+        catalog_addons=[_server_addon("b2-7.consumption", 7_090_000)],
+    )
+    region = _region("GRA", zones=[])
+    region.zones = [
+        SimpleNamespace(zone_id=status.name, status=status) for status in Status
+    ]
+    prices = inventory_server_prices(_ovh_vendor(regions=[region]))
+    assert {row["zone_id"] for row in prices} == {"ACTIVE", "PLANNED_FOR_RETIREMENT"}
+
+
+def test_inventory_database_prices_multi_az_counts_retiring_zones(mock_ovh_client):
+    _extend_ovh_get(
+        mock_ovh_client,
+        availability=[_pg_offer(region="EU-WEST-PAR")],
+        capabilities=_pg_capabilities(),
+        catalog_addons=[
+            _catalog_addon(
+                "databases.postgresql-production-b3-8.hour.consumption.3az",
+                12_000_000,
+            )
+        ],
+    )
+    region = _region("EU-WEST-PAR", zones=["eu-west-par-a", "eu-west-par-b"])
+    for zone in region.zones:
+        zone.status = Status.PLANNED_FOR_RETIREMENT
+    prices = inventory_database_prices(_ovh_vendor(regions=[region]))
+    assert [row["ha"] for row in prices] == [DatabaseHaLevel.MULTI_ZONE]

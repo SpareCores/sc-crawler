@@ -37,6 +37,8 @@ from ..utils import (
 )
 from ..vendor_helpers import (
     disk_speed_totals,
+    orderable_regions,
+    region_status_from_rules,
     split_disk_speed,
     status_from_retirement_date,
 )
@@ -1019,6 +1021,12 @@ def inventory_compliance_frameworks(vendor):
     return map_compliance_frameworks_to_vendor(vendor.vendor_id, ["iso27001", "soc2t2"])
 
 
+# Region retirement dates published only in docs or announcements (e.g. found
+# by the monthly vendor audit), with the source URL next to each rule.
+# Rule format: (compiled regex on the region id, retirement date).
+_OVH_REGION_RETIREMENT_RULES = ()
+
+
 def inventory_regions(vendor) -> list[dict]:
     """List all available OVHcloud Public Cloud regions.
 
@@ -1182,6 +1190,9 @@ def inventory_regions(vendor) -> list[dict]:
                     if datacenter in ["DE", "WAW", "UK"]
                     else None,
                     "green_energy": None,
+                    "status": region_status_from_rules(
+                        region, _OVH_REGION_RETIREMENT_RULES
+                    ),
                 }
             )
         vendor.progress_tracker.advance_task()
@@ -1200,18 +1211,18 @@ def inventory_zones(vendor) -> list[dict]:
     """
 
     items = []
-    regions = _get_regions()
+    regions = orderable_regions(vendor)
     vendor.progress_tracker.start_task(name="Fetching zones", total=len(regions))
     for region in regions:
-        zones = _get_region(region)["availabilityZones"]
+        zones = _get_region(region.api_reference)["availabilityZones"]
         if not zones:
             # single zone regions have a standard "a" suffix
-            zones = [region.lower() + "-a"]
+            zones = [region.api_reference.lower() + "-a"]
         for zone in zones:
             items.append(
                 {
                     "vendor_id": vendor.vendor_id,
-                    "region_id": region,
+                    "region_id": region.region_id,
                     "zone_id": zone,
                     "name": zone,
                     "api_reference": zone,
@@ -1485,7 +1496,7 @@ def inventory_server_prices(vendor) -> list[dict]:
     The mandatory local storage of Gen3 instances is billed separately, so its
     price (for the flavor's disk size) is added to the instance price.
     """
-    regions = scmodels_to_dict(vendor.regions, keys=["api_reference"])
+    regions = scmodels_to_dict(orderable_regions(vendor), keys=["api_reference"])
     # list all addon prices and convert to a lookup dict
     catalog = _get_catalog()
     addons = {addon["planCode"]: addon for addon in catalog["addons"]}
@@ -1526,7 +1537,7 @@ def inventory_server_prices(vendor) -> list[dict]:
                 vendor.log(msg)
             continue
         if region is None:
-            msg = f"Excluding offer for {addon['invoiceName']} from unknown region: {offer['region']}"
+            msg = f"Excluding offer for {addon['invoiceName']} from unknown or closed region: {offer['region']}"
             if msg not in excluded:
                 excluded.add(msg)
                 vendor.log(msg)
@@ -1543,7 +1554,7 @@ def inventory_server_prices(vendor) -> list[dict]:
             price += offer["disk"] * local_storage_gb_price
         # TODO check if server id is known for this vendor?
         for zone in region.zones:
-            if zone.status != Status.ACTIVE:
+            if not zone.status.is_orderable:
                 continue
             items.append(
                 {
@@ -1641,13 +1652,13 @@ def inventory_storage_prices(vendor) -> list[dict]:
 
     items = []
     for storage in vendor.storages:
-        for region in vendor.regions:
+        for region in orderable_regions(vendor):
             if not _is_compute_region(region.api_reference):
                 continue
             if storage.storage_id not in _get_region_storage_ids(region.api_reference):
                 continue
             addon_name = f"volume.{storage.storage_id}.consumption"
-            if sum(zone.status == Status.ACTIVE for zone in region.zones) > 1:
+            if sum(zone.status.is_orderable for zone in region.zones) > 1:
                 addon_name += ".3AZ"
             addon = addons[addon_name]
             price = addon["pricings"][0]["price"] / _MICROCENTS_PER_CURRENCY_UNIT
@@ -1696,7 +1707,7 @@ def inventory_traffic_prices(vendor) -> list[dict]:
     ]
 
     items = []
-    for region in vendor.regions:
+    for region in orderable_regions(vendor):
         # Incoming public traffic
         items.append(
             {
@@ -1747,7 +1758,7 @@ def inventory_ipv4_prices(vendor) -> list[dict]:
     - <https://www.ovhcloud.com/en/public-cloud/prices>
     """
     items = []
-    for region in vendor.regions:
+    for region in orderable_regions(vendor):
         if not _is_compute_region(region.api_reference):
             continue
         # NOTE Local Zones (with different IPv4 prices) are not supported, see inventory_regions
@@ -1770,7 +1781,7 @@ def _catalog_suffixes(region) -> tuple[str, ...]:
     """Return catalog addon suffixes to try for a database region."""
     if region.region_id in _APAC_DATABASE_REGIONS:
         return (".apac", ".APAC", "")
-    if sum(zone.status == Status.ACTIVE for zone in region.zones) > 1:
+    if sum(zone.status.is_orderable for zone in region.zones) > 1:
         return (".3az", ".3AZ", "")
     return ("",)
 
@@ -1872,7 +1883,7 @@ def inventory_databases(vendor):
 
             region = regions.get(offer.get("region"))
             multi_az = region is not None and (
-                sum(zone.status == Status.ACTIVE for zone in region.zones) > 1
+                sum(zone.status.is_orderable for zone in region.zones) > 1
             )
             nodes = offer.get("specifications", {}).get("nodes", {})
             min_nodes = nodes.get("minimum", 1)
@@ -2025,7 +2036,7 @@ def inventory_database_prices(vendor):
     Catalog lookup uses `databases.{planCode}` with `.apac` / `.3az` suffixes.
     Price is the full cluster amount (per-node catalog rate * included nodes).
     """
-    regions = scmodels_to_dict(vendor.regions, keys=["api_reference"])
+    regions = scmodels_to_dict(orderable_regions(vendor), keys=["api_reference"])
     databases = {database.database_id: database for database in vendor.databases}
     vendor.progress_tracker.start_task(name="Fetching database prices", total=None)
     catalog = _get_catalog()
@@ -2045,7 +2056,7 @@ def inventory_database_prices(vendor):
         region = regions.get(offer.get("region"))
         if region is None:
             vendor.log(
-                f"Excluding database offer from unknown region: {offer['region']}"
+                f"Excluding database offer from unknown or closed region: {offer['region']}"
             )
             continue
         specs = offer.get("specifications", {})
@@ -2054,7 +2065,7 @@ def inventory_database_prices(vendor):
         database_id = f"{offer['engine']}-{plan}-{flavor_name}"
         if databases and database_id not in databases:
             continue
-        multi_az = sum(zone.status == Status.ACTIVE for zone in region.zones) > 1
+        multi_az = sum(zone.status.is_orderable for zone in region.zones) > 1
         suffixes = _catalog_suffixes(region)
         plan_code = offer.get("planCode", "")
         catalog_key = (
@@ -2176,7 +2187,7 @@ def inventory_database_storages(vendor):
 
 def inventory_database_storage_prices(vendor):
     """Fetch extra PostgreSQL disk prices (GB-month) from the public catalog."""
-    regions = scmodels_to_dict(vendor.regions, keys=["api_reference"])
+    regions = scmodels_to_dict(orderable_regions(vendor), keys=["api_reference"])
     storages = {storage.database_storage_id for storage in vendor.database_storages}
     catalog = _get_catalog()
     availability = _get_database_availability()
@@ -2192,7 +2203,7 @@ def inventory_database_storage_prices(vendor):
         region = regions.get(offer.get("region"))
         if region is None:
             vendor.log(
-                f"Excluding database storage from unknown region: {offer['region']}"
+                f"Excluding database storage from unknown or closed region: {offer['region']}"
             )
             continue
         plan = offer["plan"]

@@ -1,4 +1,10 @@
-from sqlmodel import Session, SQLModel, create_engine, select, update
+from datetime import UTC, date, datetime, timedelta
+from re import compile as recompile
+from types import SimpleNamespace
+from unittest.mock import MagicMock, Mock
+
+import pytest
+from sqlmodel import Session, SQLModel, create_engine, select
 
 from sc_crawler.table_fields import (
     DatabaseHaLevel,
@@ -7,10 +13,13 @@ from sc_crawler.table_fields import (
     Status,
     StorageType,
 )
-from sc_crawler.tables import Country, Region
+from sc_crawler.tables import Country, Database, Region, Server, Zone
 from sc_crawler.vendor_helpers import (
     bootable_storage_ids,
     disk_speed_totals,
+    orderable_regions,
+    parallel_fetch_servers,
+    region_status_from_rules,
     server_status_from_availability_categories,
     split_disk_speed,
 )
@@ -74,42 +83,80 @@ def test_set_table_rows_inactive_keeps_archived():
     assert statuses == {"2": Status.ARCHIVED, "nbg1": Status.INACTIVE}
 
 
-def test_set_table_rows_inactive_keeps_retiring_and_retired():
-    # these statuses are only valid for servers and databases, but the filter is
-    # generic, so it is checked on the minimal Region rows
+def _vendor_with_stored_regions(session, statuses):
+    """hcloud with a stored region and zone for each item of `statuses`."""
+    SQLModel.metadata.create_all(session.get_bind())
+    session.add(Country(country_id="DE", continent="Europe"))
+    vendor = session.merge(vendors.hcloud.model_copy())
+    for region_id, status in statuses.items():
+        fields = {
+            "vendor_id": "hcloud",
+            "region_id": region_id,
+            "name": region_id,
+            "api_reference": region_id,
+            "display_name": region_id,
+            "status": status,
+        }
+        session.add(Region(**fields, country_id="DE", green_energy=True))
+        session.add(Zone(**fields, zone_id=region_id))
+    session.commit()
+    vendor.session = session
+    vendor.progress_tracker = MagicMock()
+    return vendor
+
+
+@pytest.mark.parametrize("table", [Region, Zone])
+def test_set_table_rows_inactive_keeps_retired_but_not_retiring_regions(table):
     statuses = {
         "fsn1": Status.PLANNED_FOR_RETIREMENT,
         "hel1": Status.RETIRED,
         "nbg1": Status.ACTIVE,
     }
-    engine = create_engine("sqlite://")
-    SQLModel.metadata.create_all(engine)
-    with Session(engine) as session:
-        session.add(Country(country_id="DE", continent="Europe"))
-        vendor = session.merge(vendors.hcloud.model_copy())
-        for region_id in statuses:
-            session.add(
-                Region(
-                    vendor_id="hcloud",
-                    region_id=region_id,
-                    name=region_id,
-                    api_reference=region_id,
-                    display_name=region_id,
-                    country_id="DE",
-                    green_energy=True,
-                )
-            )
-        session.commit()
-        for region_id, status in statuses.items():
-            session.exec(
-                update(Region)
-                .where(Region.region_id == region_id)
-                .values(status=status)
-            )
-        vendor.session = session
-        vendor.set_table_rows_inactive(Region)
-        result = dict(session.exec(select(Region.region_id, Region.status)).all())
-    assert result == statuses | {"nbg1": Status.INACTIVE}
+    with Session(create_engine("sqlite://")) as session:
+        vendor = _vendor_with_stored_regions(session, statuses)
+        vendor.set_table_rows_inactive(table)
+        result = dict(session.exec(select(table.region_id, table.status)).all())
+    assert result == {
+        "fsn1": Status.INACTIVE,
+        "hel1": Status.RETIRED,
+        "nbg1": Status.INACTIVE,
+    }
+
+
+@pytest.mark.parametrize("table", [Server, Database])
+def test_set_table_rows_inactive_keeps_retiring_servers_and_databases(table):
+    session = Mock()
+    vendor = vendors.hcloud.model_copy()
+    vendor.session = session
+    vendor.set_table_rows_inactive(table)
+    query = session.exec.call_args.args[0]
+    params = query.compile().params.values()
+    kept = next(value for value in params if isinstance(value, list))
+    assert set(kept) == {
+        Status.ARCHIVED,
+        Status.RETIRED,
+        Status.PLANNED_FOR_RETIREMENT,
+    }
+
+
+def test_retiring_region_is_not_orderable_when_no_longer_returned():
+    """Two pulls: the vendor drops one of the two retiring regions."""
+    statuses = dict.fromkeys(["fsn1", "nbg1"], Status.PLANNED_FOR_RETIREMENT)
+    returned = {
+        "vendor_id": "hcloud",
+        "region_id": "nbg1",
+        "name": "nbg1",
+        "api_reference": "nbg1",
+        "display_name": "nbg1",
+        "country_id": "DE",
+        "status": Status.PLANNED_FOR_RETIREMENT,
+    }
+    with Session(create_engine("sqlite://")) as session:
+        vendor = _vendor_with_stored_regions(session, statuses)
+        vendor._methods = SimpleNamespace(inventory_regions=lambda vendor: [returned])
+        vendor.inventory_regions()
+        session.expire_all()
+        assert [region.region_id for region in orderable_regions(vendor)] == ["nbg1"]
 
 
 def test_alicloud_stock_categories_match_status_orderability():
@@ -279,3 +326,75 @@ def test_bootable_storage_ids_keep_the_compatible_order():
     assert bootable_storage_ids(["c", "a", "b"], {"a", "zz"}) == ["c", "b"]
     assert bootable_storage_ids(["a"], set()) == ["a"]
     assert bootable_storage_ids(["a"], {"a"}) == []
+
+
+def test_region_status_from_rules():
+    today = datetime.now(UTC).date()
+    rules = (
+        (recompile(r"cn-nanjing"), date(2026, 7, 15)),
+        (recompile(r"cn-today"), today),
+        (recompile(r"cn-future"), today + timedelta(days=30)),
+    )
+    assert region_status_from_rules("cn-nanjing", rules) == Status.RETIRED
+    # RETIRED from the retirement date
+    assert region_status_from_rules("cn-today", rules) == Status.RETIRED
+    assert region_status_from_rules("cn-future", rules) == Status.PLANNED_FOR_RETIREMENT
+    # no matching rule: the default, which is ACTIVE unless given
+    assert region_status_from_rules("eu-central-1", rules) == Status.ACTIVE
+    assert (
+        region_status_from_rules("eu-central-1", rules, Status.INACTIVE)
+        == Status.INACTIVE
+    )
+    # the rule replaces the default (e.g. the status from the API)
+    assert region_status_from_rules("cn-nanjing", rules, Status.INACTIVE) == (
+        Status.RETIRED
+    )
+    # not accessible to us: INACTIVE until the retirement date
+    assert region_status_from_rules("cn-future", rules, Status.INACTIVE) == (
+        Status.INACTIVE
+    )
+    # the pattern has to match the full region id
+    assert region_status_from_rules("cn-nanjing-2", rules) == Status.ACTIVE
+    assert region_status_from_rules("eu-central-1", ()) == Status.ACTIVE
+
+
+@pytest.mark.parametrize("by", ["regions", "zones"])
+def test_parallel_fetch_servers_only_in_orderable_locations(by):
+    # one location for each status, each with a server not available elsewhere
+    locations = [Mock(api_reference=status.name, status=status) for status in Status]
+    vendor = Mock(**{by: locations})
+    servers = parallel_fetch_servers(
+        vendor, lambda location: [{"server_id": f"in {location}"}], "server_id", by
+    )
+    assert {server["server_id"] for server in servers} == {
+        "in ACTIVE",
+        "in PLANNED_FOR_RETIREMENT",
+    }
+
+
+@pytest.mark.parametrize("zones", [["a", "b"], ["b", "a"]])
+@pytest.mark.parametrize(
+    ("statuses", "kept"),
+    [
+        ({"a": Status.ACTIVE, "b": Status.RETIRED}, "a"),
+        ({"a": Status.PLANNED_FOR_RETIREMENT, "b": Status.RETIRED}, "a"),
+        ({"a": Status.INACTIVE, "b": Status.ACTIVE}, "b"),
+    ],
+)
+def test_parallel_fetch_servers_keeps_the_best_status(zones, statuses, kept):
+    vendor = Mock(zones=[Mock(api_reference=z, status=Status.ACTIVE) for z in zones])
+    servers = parallel_fetch_servers(
+        vendor,
+        lambda zone: [{"name": "n1", "zone": zone, "status": statuses[zone]}],
+        "name",
+        "zones",
+    )
+    assert servers == [{"name": "n1", "zone": kept, "status": statuses[kept]}]
+
+
+def test_parallel_fetch_servers_keeps_the_last_one_without_status():
+    vendor = Mock(zones=[Mock(api_reference=z, status=Status.ACTIVE) for z in "ab"])
+    servers = parallel_fetch_servers(
+        vendor, lambda zone: [{"name": "n1", "zone": zone}], "name", "zones"
+    )
+    assert servers == [{"name": "n1", "zone": "b"}]

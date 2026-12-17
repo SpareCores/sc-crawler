@@ -37,10 +37,13 @@ from sc_crawler.vendors._azure import (
     _vm_retirement_dates,
     _vm_series,
     _warn_unknown_disk,
+    inventory_ipv4_prices,
     inventory_server_prices,
     inventory_server_prices_spot,
     inventory_storage_prices,
     inventory_storages,
+    inventory_traffic_prices,
+    inventory_zones,
 )
 from sc_crawler.vendors._azure import (
     inventory_database_prices as azure_database_prices,
@@ -1531,11 +1534,13 @@ def test_pg_database_regions_filters_unsupported_locations():
             region_id="centralus",
             api_reference="centralus",
             aliases=["Central US"],
+            status=Status.ACTIVE,
         ),
         Mock(
             region_id="australiacentral2",
             api_reference="australiacentral2",
             aliases=["Australia Central 2"],
+            status=Status.ACTIVE,
         ),
     ]
     with patch(
@@ -1554,7 +1559,12 @@ def test_pg_database_regions_filters_unsupported_locations():
 def test_pg_database_regions_falls_back_when_provider_missing():
     vendor = Mock(vendor_id="azure")
     vendor.regions = [
-        Mock(region_id="centralus", api_reference="centralus", aliases=["Central US"]),
+        Mock(
+            region_id="centralus",
+            api_reference="centralus",
+            aliases=["Central US"],
+            status=Status.ACTIVE,
+        ),
     ]
     with patch("sc_crawler.vendors._azure._resources", return_value=[]):
         regions = _pg_database_regions(vendor)
@@ -2042,7 +2052,7 @@ def test_azure_storage_meter_mapping_is_derived_from_the_disk_skus():
 def test_azure_storage_prices_use_the_derived_meter_mapping():
     _storage_meter_mapping.cache_clear()
     vendor = Mock(vendor_id="azure")
-    vendor.regions = [Mock(region_id="westeurope")]
+    vendor.regions = [Mock(region_id="westeurope", status=Status.ACTIVE)]
     vendor.storages = [Mock(storage_id="Premium_LRS"), Mock(storage_id="UltraSSD_LRS")]
     retail = [
         {
@@ -2552,3 +2562,147 @@ def test_azure_server_prices_skip_inactive_zones():
         prices = session.exec(select(ServerPrice)).all()
     _server_locations.cache_clear()
     assert sorted(price.zone_id for price in prices) == ["1", "2", "3"]
+
+
+def test_azure_inventory_regions_status_from_region_retirement_rules():
+    from re import compile as recompile
+
+    from sc_crawler.vendors._azure import inventory_regions
+
+    def location(name, display_name):
+        return {
+            "name": name,
+            "displayName": display_name,
+            "metadata": {"regionType": "Physical", "latitude": "0", "longitude": "0"},
+        }
+
+    rules = ((recompile(r"westeurope"), date(2000, 1, 1)),)
+    with (
+        patch(
+            "sc_crawler.vendors._azure._regions",
+            return_value=[
+                location("eastus", "East US"),
+                location("westeurope", "West Europe"),
+            ],
+        ),
+        patch("sc_crawler.vendors._azure._AZURE_REGION_RETIREMENT_RULES", rules),
+    ):
+        items = inventory_regions(Mock(vendor_id="azure"))
+    assert {item["region_id"]: item["status"] for item in items} == {
+        "eastus": Status.ACTIVE,
+        "westeurope": Status.RETIRED,
+    }
+
+
+def _vendor_with_a_region_per_status():
+    """One region for each status, all with an active zone."""
+    vendor = Mock(vendor_id="azure")
+    vendor.regions = [
+        SimpleNamespace(
+            name=status.name,
+            region_id=status.name,
+            api_reference=status.name,
+            aliases=[status.name],
+            status=status,
+            zones=[SimpleNamespace(zone_id="1", status=Status.ACTIVE)],
+        )
+        for status in Status
+    ]
+    vendor.servers = [SimpleNamespace(api_reference="Standard_D2s_v5")]
+    vendor.storages = [SimpleNamespace(storage_id="UltraSSD_LRS")]
+    return vendor
+
+
+def _in_all_regions(**price):
+    return [{"armRegionName": s.name, "currencyCode": "USD", **price} for s in Status]
+
+
+_ORDERABLE = {"ACTIVE", "PLANNED_FOR_RETIREMENT"}
+
+
+@pytest.mark.parametrize("locations", [[], ["1", "2"]])
+def test_azure_inventory_zones_only_in_orderable_regions(locations):
+    # the dummy "0" zone is not created in the closed regions either
+    mappings = [{"location": s.name, "zones": locations} for s in Status if locations]
+    resources = [{"resourceType": "virtualMachines", "zoneMappings": mappings}]
+    with patch("sc_crawler.vendors._azure._resources", return_value=resources):
+        zones = inventory_zones(_vendor_with_a_region_per_status())
+    assert {zone["region_id"] for zone in zones} == _ORDERABLE
+    assert {zone["zone_id"] for zone in zones} == set(locations or ["0"])
+
+
+@pytest.mark.parametrize(
+    ("inventory", "sku_name"),
+    [(inventory_server_prices, "D2s v5"), (inventory_server_prices_spot, "D2s Spot")],
+)
+def test_azure_server_prices_only_in_orderable_regions(inventory, sku_name):
+    retail = _in_all_regions(
+        meterName="D2s v5",
+        productName="Virtual Machines Dsv5 Series",
+        skuName=sku_name,
+        armSkuName="Standard_D2s_v5",
+        retailPrice=0.1,
+    )
+    vendor = _vendor_with_a_region_per_status()
+    # prices are also kept in the retiring zones
+    vendor.regions[0].zones.append(
+        SimpleNamespace(zone_id="2", status=Status.PLANNED_FOR_RETIREMENT)
+    )
+    with (
+        patch("sc_crawler.vendors._azure._server_locations", return_value={}),
+        patch(
+            "sc_crawler.vendors._azure._get_server_retail_prices", return_value=retail
+        ),
+    ):
+        prices = inventory(vendor)
+    assert {(price["region_id"], price["zone_id"]) for price in prices} == {
+        ("ACTIVE", "1"),
+        ("ACTIVE", "2"),
+        ("PLANNED_FOR_RETIREMENT", "1"),
+    }
+
+
+@pytest.mark.parametrize(
+    ("inventory", "price_lookups"),
+    [
+        (inventory_storage_prices, ["_get_storage_retail_prices"]),
+        (
+            inventory_traffic_prices,
+            [
+                "_get_inbound_traffic_retail_prices",
+                "_get_outbound_traffic_retail_prices",
+            ],
+        ),
+        (inventory_ipv4_prices, ["_get_ipv4_retail_prices"]),
+    ],
+)
+def test_azure_region_level_prices_only_in_orderable_regions(
+    monkeypatch, inventory, price_lookups
+):
+    retail = _in_all_regions(
+        meterName="capacity", unitOfMeasure="1 GiB/Hour", retailPrice=0.1
+    )
+    for name in price_lookups:
+        monkeypatch.setattr(f"sc_crawler.vendors._azure.{name}", lambda: retail)
+    monkeypatch.setattr(
+        "sc_crawler.vendors._azure._storage_meter_mapping",
+        lambda: {"capacity": ("UltraSSD_LRS", None)},
+    )
+    prices = inventory(_vendor_with_a_region_per_status())
+    assert {price["region_id"] for price in prices} == _ORDERABLE
+
+
+@pytest.mark.parametrize("provider_found", [True, False])
+def test_azure_pg_database_regions_only_orderable(provider_found):
+    resources = [
+        {
+            "resourceType": "locations/capabilities",
+            "locations": [s.name for s in Status],
+        }
+    ]
+    with patch(
+        "sc_crawler.vendors._azure._resources",
+        return_value=resources if provider_found else [],
+    ):
+        regions = _pg_database_regions(_vendor_with_a_region_per_status())
+    assert {region.region_id for region in regions} == _ORDERABLE
