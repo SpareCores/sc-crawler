@@ -16,8 +16,9 @@ New features:
   `SC_CRAWLER_INSPECTOR_TASKS_PATH` environment variable, and fails if the
   catalogue is not available
 - `PLANNED_FOR_RETIREMENT` and `RETIRED` statuses are also valid for the
-  `region` and `zone` tables, not only for servers and databases. No vendor
-  sets them yet (#225)
+  `region` and `zone` tables, not only for servers and databases. Only
+  `gcp` sets them yet. `PLANNED_FOR_RETIREMENT` regions and zones no longer
+  returned by the vendor are `INACTIVE` (#225)
 
 Improvements:
 

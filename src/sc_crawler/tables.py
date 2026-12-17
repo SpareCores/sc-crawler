@@ -236,26 +236,23 @@ class Vendor(VendorBase, table=True):
         model object with SQLModel syntax.
 
         Records marked as [ARCHIVED][sc_crawler.table_fields.Status] are kept as-is,
-        just like the `PLANNED_FOR_RETIREMENT` and `RETIRED` servers, databases,
-        regions and zones, so that these keep their status (and retirement date)
-        when no longer returned by the vendor.
+        just like the `RETIRED` servers, databases, regions and zones, and the
+        `PLANNED_FOR_RETIREMENT` servers and databases, so that these keep their
+        status (and retirement date) when no longer returned by the vendor.
+        `PLANNED_FOR_RETIREMENT` regions and zones are not kept, as they would be
+        considered orderable forever, with new zones and prices added to them.
 
         Examples:
             >>> aws.set_table_rows_inactive(ServerPrice, ServerPrice.price < 10)  # doctest: +SKIP
         """
         if self.session:
+            kept = [Status.ARCHIVED, Status.RETIRED]
+            if model not in (Region, Zone):
+                kept.append(Status.PLANNED_FOR_RETIREMENT)
             query = (
                 update(model)
                 .where(model.vendor_id == self.vendor_id)
-                .where(
-                    model.status.not_in(
-                        [
-                            Status.ARCHIVED,
-                            Status.PLANNED_FOR_RETIREMENT,
-                            Status.RETIRED,
-                        ]
-                    )
-                )
+                .where(model.status.not_in(kept))
             )
             for arg in args:
                 query = query.where(arg)

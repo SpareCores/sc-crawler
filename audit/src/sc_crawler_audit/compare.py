@@ -154,8 +154,11 @@ class Comparer:
         # (our id, field) pairs checked by at least one authoritative page
         self.checked_by_authority: set = set()
         self.authoritative_pages: set = set()
-        self.active_regions = {
-            r["region_id"] for r in ours.regions if r["status"] == "ACTIVE"
+        # retiring regions still have active prices
+        self.orderable_regions = {
+            r["region_id"]
+            for r in ours.regions
+            if r["status"] in ("ACTIVE", "PLANNED_FOR_RETIREMENT")
         }
 
     # ##########################################################################
@@ -200,9 +203,9 @@ class Comparer:
         return price / self.vendor.hours_per_month if unit == "month" else price
 
     def region_of(self, region: Optional[str], page: SourcePage) -> Optional[str]:
-        """Our active region id for a region named on a vendor page."""
+        """Our orderable region id for a region named on a vendor page."""
         region_id = self.ours.find_region(region or page.region or page.price_region)
-        if region_id and region_id not in self.active_regions:
+        if region_id and region_id not in self.orderable_regions:
             self.stats["skipped_inactive_region"] += 1
             return None
         return region_id
@@ -849,6 +852,9 @@ class Comparer:
                 # retiring regions may be still orderable for a while
                 "retiring": {"PLANNED_FOR_RETIREMENT", "RETIRED"},
             }.get(region.status)
+            # archived on purpose, by an archive rule
+            if our_status[region_id] == "ARCHIVED":
+                continue
             if expected_status and our_status[region_id] not in expected_status:
                 if region.retirement_date:
                     todo = (
@@ -1152,7 +1158,9 @@ class Comparer:
                     severity="medium", page_id=OUR_DATA_PAGE, url="",
                     independent=True, region=region_id, field="status", ours=tables,
                     note="Active records by table in a RETIRED region: the "
-                    "inventory functions of these tables should skip the region.",
+                    "inventory functions of these tables should skip the region. "
+                    "If they do, the old rows were not marked INACTIVE, e.g. "
+                    "as the function returned no records at all.",
                     code_hint=f"vendors/_{self.vendor_id}.py",
                 )
             )  # fmt: skip

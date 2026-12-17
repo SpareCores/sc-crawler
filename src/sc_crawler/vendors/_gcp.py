@@ -2102,7 +2102,7 @@ def inventory_zones(vendor):
     """List all available GCP zones via API calls.
 
     Zones are not orderable in a region that is not orderable anymore, so these
-    get the status of the region, e.g. RETIRED.
+    are RETIRED in the RETIRED regions, and INACTIVE in the others.
     """
     items = []
     regions = scmodels_to_dict(vendor.regions, keys=["name"])
@@ -2112,7 +2112,10 @@ def inventory_zones(vendor):
         region = regions[zone.region.split("/")[-1]]
         status = _gcp_deprecation_status(zone.deprecated.state)
         if status.is_orderable and not region.status.is_orderable:
-            status = region.status
+            # only the archive rules can set ARCHIVED, also for the zones
+            status = (
+                Status.RETIRED if region.status == Status.RETIRED else Status.INACTIVE
+            )
         items.append(
             {
                 "vendor_id": vendor.vendor_id,

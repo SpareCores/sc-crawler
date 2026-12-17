@@ -180,6 +180,9 @@ def test_region_status_from_the_vendor_page(tmp_path):
         # retiring at the vendor, already retired in our data: fine
         {"region": "hel1", "name": "Helsinki", "status": "retiring",
          "evidence_quote": "Helsinki closing"},
+        # closed at the vendor, archived on purpose in our data: fine
+        {"region": "sin", "name": "Singapore", "status": "retired",
+         "retirement_date": "2026-07-14", "evidence_quote": "Singapore closed"},
         # no status stated: no finding
         {"region": "nbg1", "name": "Nuremberg", "evidence_quote": "Nuremberg"},
     ]  # fmt: skip
@@ -187,13 +190,14 @@ def test_region_status_from_the_vendor_page(tmp_path):
     ours = _ours(
         extra_regions=[
             _region("hel1", "Helsinki", status="RETIRED"),
+            _region("sin", "Singapore", status="ARCHIVED"),
             _region("nbg1", "Nuremberg"),
         ]
     )
     findings, _ = compare_vendor("hcloud", _vendor(), ours, tmp_path)
     # all regions are matched with ours, so their status is really compared
     missing = {f.region for f in _by(findings, "MISSING_IN_DB")}
-    assert not missing & {"fsn1", "ash", "hel1", "nbg1"}
+    assert not missing & {"fsn1", "ash", "hel1", "sin", "nbg1"}
     status = {f.region: f for f in _by(findings, "STATUS_MISMATCH", "status")}
     assert sorted(status) == ["ash", "fsn1"]
     assert status["fsn1"].ours == "ACTIVE"
@@ -221,6 +225,22 @@ def test_prices_monthly_conversion_tolerance_and_inactive_regions(tmp_path):
     mismatches = _by(findings, "PRICE_MISMATCH")
     assert [(f.our_id, f.severity) for f in mismatches] == [("cx33", "high")]
     assert stats["skipped_inactive_region"] == 1
+
+
+@pytest.mark.parametrize(
+    ("status", "compared"),
+    [("PLANNED_FOR_RETIREMENT", True), ("RETIRED", False), ("ARCHIVED", False)],
+)
+def test_prices_are_compared_in_retiring_regions(tmp_path, status, compared):
+    prices = [
+        {"sku": "CX33", "region": "fsn1", "price": 0.018, "unit": "hour",
+         "currency": "EUR", "evidence_quote": "€ 0.018 per hour"},
+    ]  # fmt: skip
+    _write_extraction(tmp_path, servers=SPECS, server_prices=prices)
+    ours = _ours()
+    ours.regions[0]["status"] = status
+    findings, _ = compare_vendor("hcloud", _vendor(), ours, tmp_path)
+    assert bool(_by(findings, "PRICE_MISMATCH")) == compared
 
 
 def test_spec_signature_matching(tmp_path):

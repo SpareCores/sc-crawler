@@ -1,6 +1,7 @@
 from datetime import UTC, date, datetime, timedelta
 from re import compile as recompile
-from unittest.mock import Mock
+from types import SimpleNamespace
+from unittest.mock import MagicMock, Mock
 
 import pytest
 from sqlmodel import Session, SQLModel, create_engine, select
@@ -12,10 +13,11 @@ from sc_crawler.table_fields import (
     Status,
     StorageType,
 )
-from sc_crawler.tables import Country, Region
+from sc_crawler.tables import Country, Database, Region, Server, Zone
 from sc_crawler.vendor_helpers import (
     bootable_storage_ids,
     disk_speed_totals,
+    orderable_regions,
     parallel_fetch_servers,
     region_status_from_rules,
     server_status_from_availability_categories,
@@ -81,35 +83,80 @@ def test_set_table_rows_inactive_keeps_archived():
     assert statuses == {"2": Status.ARCHIVED, "nbg1": Status.INACTIVE}
 
 
-def test_set_table_rows_inactive_keeps_retiring_and_retired():
+def _vendor_with_stored_regions(session, statuses):
+    """hcloud with a stored region and zone for each item of `statuses`."""
+    SQLModel.metadata.create_all(session.get_bind())
+    session.add(Country(country_id="DE", continent="Europe"))
+    vendor = session.merge(vendors.hcloud.model_copy())
+    for region_id, status in statuses.items():
+        fields = {
+            "vendor_id": "hcloud",
+            "region_id": region_id,
+            "name": region_id,
+            "api_reference": region_id,
+            "display_name": region_id,
+            "status": status,
+        }
+        session.add(Region(**fields, country_id="DE", green_energy=True))
+        session.add(Zone(**fields, zone_id=region_id))
+    session.commit()
+    vendor.session = session
+    vendor.progress_tracker = MagicMock()
+    return vendor
+
+
+@pytest.mark.parametrize("table", [Region, Zone])
+def test_set_table_rows_inactive_keeps_retired_but_not_retiring_regions(table):
     statuses = {
         "fsn1": Status.PLANNED_FOR_RETIREMENT,
         "hel1": Status.RETIRED,
         "nbg1": Status.ACTIVE,
     }
-    engine = create_engine("sqlite://")
-    SQLModel.metadata.create_all(engine)
-    with Session(engine) as session:
-        session.add(Country(country_id="DE", continent="Europe"))
-        vendor = session.merge(vendors.hcloud.model_copy())
-        for region_id, status in statuses.items():
-            session.add(
-                Region(
-                    vendor_id="hcloud",
-                    region_id=region_id,
-                    name=region_id,
-                    api_reference=region_id,
-                    display_name=region_id,
-                    country_id="DE",
-                    green_energy=True,
-                    status=status,
-                )
-            )
-        session.commit()
-        vendor.session = session
-        vendor.set_table_rows_inactive(Region)
-        result = dict(session.exec(select(Region.region_id, Region.status)).all())
-    assert result == statuses | {"nbg1": Status.INACTIVE}
+    with Session(create_engine("sqlite://")) as session:
+        vendor = _vendor_with_stored_regions(session, statuses)
+        vendor.set_table_rows_inactive(table)
+        result = dict(session.exec(select(table.region_id, table.status)).all())
+    assert result == {
+        "fsn1": Status.INACTIVE,
+        "hel1": Status.RETIRED,
+        "nbg1": Status.INACTIVE,
+    }
+
+
+@pytest.mark.parametrize("table", [Server, Database])
+def test_set_table_rows_inactive_keeps_retiring_servers_and_databases(table):
+    session = Mock()
+    vendor = vendors.hcloud.model_copy()
+    vendor.session = session
+    vendor.set_table_rows_inactive(table)
+    query = session.exec.call_args.args[0]
+    params = query.compile().params.values()
+    kept = next(value for value in params if isinstance(value, list))
+    assert set(kept) == {
+        Status.ARCHIVED,
+        Status.RETIRED,
+        Status.PLANNED_FOR_RETIREMENT,
+    }
+
+
+def test_retiring_region_is_not_orderable_when_no_longer_returned():
+    """Two pulls: the vendor drops one of the two retiring regions."""
+    statuses = dict.fromkeys(["fsn1", "nbg1"], Status.PLANNED_FOR_RETIREMENT)
+    returned = {
+        "vendor_id": "hcloud",
+        "region_id": "nbg1",
+        "name": "nbg1",
+        "api_reference": "nbg1",
+        "display_name": "nbg1",
+        "country_id": "DE",
+        "status": Status.PLANNED_FOR_RETIREMENT,
+    }
+    with Session(create_engine("sqlite://")) as session:
+        vendor = _vendor_with_stored_regions(session, statuses)
+        vendor._methods = SimpleNamespace(inventory_regions=lambda vendor: [returned])
+        vendor.inventory_regions()
+        session.expire_all()
+        assert [region.region_id for region in orderable_regions(vendor)] == ["nbg1"]
 
 
 def test_alicloud_stock_categories_match_status_orderability():

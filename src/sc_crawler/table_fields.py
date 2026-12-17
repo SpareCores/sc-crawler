@@ -78,8 +78,10 @@ class Status(str, Enum):
       from the source by `sync`. Regions listed by the vendor but not
       accessible to us (e.g. not subscribed OCI regions) are `INACTIVE` too.
     - `PLANNED_FOR_RETIREMENT` and `RETIRED` are only valid for Server,
-      Database, Region and Zone, and are set only from explicit vendor signals. These are kept
-      by `pull` when the record is no longer returned by the vendor. `RETIRED`
+      Database, Region and Zone, and are set only from explicit vendor
+      signals. These are kept by `pull` when the record is no longer returned
+      by the vendor, except for `PLANNED_FOR_RETIREMENT` regions and zones,
+      which are set to `INACTIVE`, not to be considered orderable. `RETIRED`
       follows the vendor's own terms, which usually but not always mean end
       of sale: e.g. OCI still offers many shapes it retired years ago.
     - `ARCHIVED` is valid for all tables. It is set only from the

@@ -273,8 +273,10 @@ and Premium SSD v2, UpCloud plan tier, Vultr VX1); check those
 docs links when a vendor changes its boot disk options.
 
 `ACTIVE_IN_RETIRED_REGION` (active zones or prices in a `RETIRED` region of ours)
-is also a bug in the vendor module: the `inventory_*` functions of the listed
-tables should skip the regions that are not orderable.
+is a bug on our side. Check first that the `inventory_*` functions of the listed
+tables skip the regions that are not orderable. If they do, the old rows were not
+marked `INACTIVE`: `Vendor._inventory` and `_inventory_price_rounding`
+(`src/sc_crawler/tables.py`) do so only when the function returned records.
 
 For confirmed findings, look at the `code_hint` function in
 `src/sc_crawler/vendors/_<vendor>.py` and name the likely cause (hardcoded table,

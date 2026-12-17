@@ -3316,8 +3316,10 @@ def test_gcp_inventory_zones_not_orderable_in_not_orderable_regions(state, zone_
     assert statuses["ACTIVE"] == zone_status
     assert statuses["PLANNED_FOR_RETIREMENT"] == zone_status
     assert statuses["RETIRED"] == Status.RETIRED
-    assert not statuses["INACTIVE"].is_orderable
-    assert not statuses["ARCHIVED"].is_orderable
+    closed = Status.RETIRED if state == "OBSOLETE" else Status.INACTIVE
+    assert statuses["INACTIVE"] == closed
+    # never ARCHIVED: only the archive rules can set it
+    assert statuses["ARCHIVED"] == closed
 
 
 @pytest.mark.parametrize(
