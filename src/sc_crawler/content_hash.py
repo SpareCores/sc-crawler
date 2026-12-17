@@ -115,7 +115,9 @@ def hashed_columns(model: "ScModel") -> tuple:
 
     All columns of the standard table except the primary key columns and
     [NOT_HASHED][sc_crawler.content_hash.NOT_HASHED], so an SCD table has the
-    same hashed columns as its standard table.
+    same hashed columns as its standard table. Taken from the fields of the
+    model, so that columns added to the table outside sc-crawler (e.g. the
+    computed columns of sc-keeper) are not hashed.
 
     Examples:
         >>> from sc_crawler.tables import Country
@@ -127,7 +129,7 @@ def hashed_columns(model: "ScModel") -> tuple:
     return tuple(
         sorted(
             column
-            for column in table.__table__.columns.keys()
+            for column in table.model_fields
             if column not in primary_keys and column not in NOT_HASHED
         )
     )

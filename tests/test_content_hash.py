@@ -808,3 +808,11 @@ def test_insert_items_into_tables_without_content_hash():
         session.add(_Unhashed(unhashed_id="b", value=2))
         session.commit()
         assert len(session.exec(select(_Unhashed)).all()) == 2
+
+
+def test_columns_added_outside_sc_crawler_are_not_hashed():
+    """e.g. sc-keeper adds a computed price_monthly column to server_price."""
+    for model in tables:
+        assert set(hashed_columns(model)) <= set(model.model_fields)
+    model, row, expected = VECTORS[2]
+    assert content_hash(model, {**row, "price_monthly": 1.0}) == expected
