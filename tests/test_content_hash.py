@@ -3,7 +3,7 @@ from os import environ
 
 import pytest
 from sqlalchemy import JSON, Enum, inspect, text, update
-from sqlmodel import Session, create_engine, select
+from sqlmodel import Field, Session, create_engine, select
 from typer.testing import CliRunner
 
 from sc_crawler.cli import cli, supported_vendors
@@ -20,6 +20,7 @@ from sc_crawler.content_hash import (
     table_fingerprint,
 )
 from sc_crawler.insert import insert_items
+from sc_crawler.table_bases import ScModel
 from sc_crawler.table_fields import Allocation, Cpu, HashableJSON, Status
 from sc_crawler.tables import (
     ArchiveRule,
@@ -784,3 +785,26 @@ def test_rehash_reads_only_the_latest_scd_versions(tmp_path):
         )
     result = _invoke("rehash", "--connection-string", connection_string, "--check")
     assert result.exit_code == 0, result.output
+
+
+class _UnhashedBase(ScModel):
+    """A table defined outside sc-crawler, e.g. in sc-keeper."""
+
+    unhashed_id: str = Field(primary_key=True)
+    value: float
+
+
+class _Unhashed(_UnhashedBase, table=True):
+    """A table defined outside sc-crawler, without content_hash."""
+
+    pass
+
+
+def test_insert_items_into_tables_without_content_hash():
+    engine = create_sc_engine("sqlite://")
+    _Unhashed.__table__.create(engine)
+    with Session(engine) as session:
+        insert_items(_Unhashed, [{"unhashed_id": "a", "value": 1.5}], session=session)
+        session.add(_Unhashed(unhashed_id="b", value=2))
+        session.commit()
+        assert len(session.exec(select(_Unhashed)).all()) == 2
