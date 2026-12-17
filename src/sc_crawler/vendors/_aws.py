@@ -52,8 +52,10 @@ from ..utils import (
 )
 from ..vendor_helpers import (
     bootable_storage_ids,
+    orderable_regions,
     parallel_fetch_servers,
     preprocess_servers,
+    priced_regions,
     region_status_from_rules,
     retirement_date_from_rules,
     split_disk_speed,
@@ -323,23 +325,19 @@ def _describe_instance_type_offerings_per_zone_with_progress(
 
 
 def _collect_regions_servers(vendor: Vendor) -> dict[str, dict[str, list[str]]]:
-    """Map each ACTIVE region to instance types offered per zone."""
-    active_region_ids = [
-        region.api_reference
-        for region in vendor.regions
-        if region.status == Status.ACTIVE
-    ]
+    """Map each orderable region to instance types offered per zone."""
+    region_ids = [region.api_reference for region in orderable_regions(vendor)]
     vendor.progress_tracker.start_task(
-        name="Look up supported server types in all ACTIVE regions/zones",
-        total=len(active_region_ids),
+        name="Look up supported server types in all orderable regions/zones",
+        total=len(region_ids),
     )
     with ThreadPoolExecutor(max_workers=8) as executor:
         regions_servers = executor.map(
             _describe_instance_type_offerings_per_zone_with_progress,
-            active_region_ids,
+            region_ids,
             repeat(vendor),
         )
-    regions_servers = dict(zip(active_region_ids, regions_servers))
+    regions_servers = dict(zip(region_ids, regions_servers))
     vendor.progress_tracker.hide_task()
     return regions_servers
 
@@ -389,7 +387,7 @@ def _reconcile_server_status(
 ) -> None:
     """Update server status from EC2 offerings, spot availability and the price list.
 
-    Offered in any ACTIVE region/zone or with recent spot prices -> ACTIVE.
+    Offered in any orderable region/zone or with recent spot prices -> ACTIVE.
     Otherwise RETIRED if it has on-demand prices but no Reserved terms in the
     price list (closed to new commitments), else INACTIVE (e.g. not offered to
     our account). New instance types often lack Reserved terms too, but they
@@ -2544,7 +2542,7 @@ def inventory_zones(vendor):
 
     def get_zones(region: Region, vendor: Vendor) -> List[dict]:
         new = []
-        if region.status == "active":
+        if region.status.is_orderable:
 
             def on_error():
                 region.status = Status.INACTIVE
@@ -2581,7 +2579,7 @@ def inventory_servers(vendor):
     """List all available AWS instance types in all regions via `boto3` calls.
 
     Lifecycle is reconciled after spot price collection via
-    `_reconcile_server_status` (offerings + recent spot in ACTIVE regions ->
+    `_reconcile_server_status` (offerings + recent spot in orderable regions ->
     ACTIVE, on-demand price without Reserved terms -> RETIRED, else INACTIVE).
     """
     # TODO consider dropping this in favor of pricing.get_products, as
@@ -2633,9 +2631,7 @@ def inventory_server_prices(vendor):
             # keep the price list price as INACTIVE in all zones of the region
             if not zones and region.api_reference in regions_servers:
                 zones = [
-                    zone.zone_id
-                    for zone in region.zones
-                    if zone.status == Status.ACTIVE
+                    zone.zone_id for zone in region.zones if zone.status.is_orderable
                 ]
                 status = Status.INACTIVE
             price = _extract_ondemand_price(product["terms"])
@@ -2676,7 +2672,7 @@ def inventory_server_prices_spot(vendor):
 
     def get_spot_prices(region: Region, vendor: Vendor) -> List[dict]:
         new = []
-        if region.status == "active":
+        if region.status.is_orderable:
             try:
                 new = _describe_spot_price_history(region.region_id)
                 vendor.log(
@@ -2750,7 +2746,7 @@ def inventory_server_prices_spot(vendor):
         server_price["status"] = (
             Status.ACTIVE
             if server_statuses[server_price["server_id"]] == Status.ACTIVE
-            and zone_statuses[server_price["zone_id"]] == Status.ACTIVE
+            and zone_statuses[server_price["zone_id"]].is_orderable
             else Status.INACTIVE
         )
     return server_prices
@@ -2908,7 +2904,7 @@ def inventory_storage_prices(vendor):
     vendor.log(f"Found {len(products)} storage_price(s).")
 
     # lookup tables
-    regions = scmodels_to_dict(vendor.regions, keys=["name", "aliases"])
+    regions = scmodels_to_dict(priced_regions(vendor), keys=["name", "aliases"])
 
     vendor.progress_tracker.start_task(
         name="Preprocessing storage_price(s)", total=len(products)
@@ -2967,7 +2963,7 @@ def inventory_storage_prices(vendor):
 
 def inventory_traffic_prices(vendor):
     """List all inbound and outbound traffic prices in all regions via `boto3` calls."""
-    regions = scmodels_to_dict(vendor.regions, keys=["name", "aliases"])
+    regions = scmodels_to_dict(priced_regions(vendor), keys=["name", "aliases"])
     items = []
     for direction in list(TrafficDirection):
         loc_dir = "toLocation" if direction == TrafficDirection.IN else "fromLocation"
@@ -3013,7 +3009,7 @@ def inventory_ipv4_prices(vendor):
         description="Syncing ipv4_price(s)", total=len(products)
     )
     # lookup tables
-    regions = scmodels_to_dict(vendor.regions, keys=["name", "aliases"])
+    regions = scmodels_to_dict(priced_regions(vendor), keys=["name", "aliases"])
     items = []
     for product in products:
         try:
@@ -3313,14 +3309,12 @@ def _boto_get_rds_products() -> list:
     ]
 
 
-def _active_region_ids(vendor: Vendor, only_priority: bool = False) -> list[str]:
-    active = {
-        region.region_id for region in vendor.regions if region.status == Status.ACTIVE
-    }
-    priority = [r for r in ("us-east-1", "eu-west-1", "eu-central-1") if r in active]
+def _orderable_region_ids(vendor: Vendor, only_priority: bool = False) -> list[str]:
+    orderable = {region.region_id for region in orderable_regions(vendor)}
+    priority = [r for r in ("us-east-1", "eu-west-1", "eu-central-1") if r in orderable]
     if only_priority:
         return priority
-    rest = sorted(active - set(priority))
+    rest = sorted(orderable - set(priority))
     return priority + rest
 
 
@@ -3353,7 +3347,7 @@ def _lookup_orderable_db_instance_options(
     vendor: Vendor,
     prices_by_region: dict[str, dict[str, dict]],
 ) -> dict[str, list]:
-    regions = _active_region_ids(vendor, only_priority=True)
+    regions = _orderable_region_ids(vendor, only_priority=True)
     database_ids = sorted(
         {
             database_id
@@ -3512,7 +3506,7 @@ def inventory_databases(vendor):
     )
     vendor.progress_tracker.hide_task()
 
-    regions = _active_region_ids(vendor)
+    regions = _orderable_region_ids(vendor)
     major_versions = _boto_describe_db_major_engine_versions_first(regions)
     options_by_database = _lookup_orderable_db_instance_options(
         vendor, prices_by_region
@@ -3729,7 +3723,7 @@ def inventory_database_prices(vendor):
     products = _boto_get_rds_products()
     vendor.progress_tracker.hide_task()
 
-    region_ids = _active_region_ids(vendor)
+    region_ids = _orderable_region_ids(vendor)
     databases = {database.database_id for database in vendor.databases}
     items = []
     vendor.progress_tracker.start_task(
@@ -3836,7 +3830,7 @@ def inventory_database_storage_prices(vendor):
     products = _boto_get_rds_products()
     vendor.progress_tracker.hide_task()
 
-    region_ids = _active_region_ids(vendor)
+    region_ids = _orderable_region_ids(vendor)
     items = []
     database_storage_ids = [s.database_storage_id for s in vendor.database_storages]
     vendor.progress_tracker.start_task(

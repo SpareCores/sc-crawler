@@ -1139,6 +1139,24 @@ class Comparer:
                     )
                 )  # fmt: skip
 
+    def check_retired_regions(self):
+        """Active zones and prices in our retired regions.
+
+        Checks our data only (no vendor page), so it runs for every vendor. The
+        vendor modules should skip the regions that are not orderable.
+        """
+        for region_id, tables in self.ours.active_in_retired_regions.items():
+            self.findings.append(
+                Finding(
+                    vendor=self.vendor_id, type="ACTIVE_IN_RETIRED_REGION",
+                    severity="medium", page_id=OUR_DATA_PAGE, url="",
+                    independent=True, region=region_id, field="status", ours=tables,
+                    note="Active records by table in a RETIRED region: the "
+                    "inventory functions of these tables should skip the region.",
+                    code_hint=f"vendors/_{self.vendor_id}.py",
+                )
+            )  # fmt: skip
+
     def flag_source_conflicts(self):
         """Spec mismatches where another official page agrees with our value."""
         for finding in self.findings:
@@ -1227,6 +1245,7 @@ def compare_vendor(
     comparer.price_coverage(out_dir, pages)
     comparer.compare_series(pages)
     comparer.check_storage_ids()
+    comparer.check_retired_regions()
     comparer.flag_source_conflicts()
     comparer.dedupe()
     return comparer.findings, dict(comparer.stats)

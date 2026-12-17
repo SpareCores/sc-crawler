@@ -38,6 +38,7 @@ from ..utils import _MIB_PER_GIB
 from ..vendor_helpers import (
     orderable_regions,
     parallel_fetch_servers,
+    priced_regions,
     region_status_from_rules,
     retirement_date_from_rules,
 )
@@ -1590,20 +1591,6 @@ def inventory_storages(vendor):
     return items
 
 
-def _priced_regions(vendor) -> list:
-    """Regions with storage, traffic and IPv4 prices: all but the retired and archived ones.
-
-    The public price list is the same in all commercial regions, so it is also
-    valid for the INACTIVE regions, which are the ones the tenancy is not
-    subscribed to (see `inventory_regions`).
-    """
-    return [
-        region
-        for region in vendor.regions
-        if region.status not in (Status.RETIRED, Status.ARCHIVED)
-    ]
-
-
 def inventory_storage_prices(vendor):
     """List the Block Volume prices in all regions.
 
@@ -1614,7 +1601,7 @@ def inventory_storage_prices(vendor):
     storage_price = _part_price(_BLOCK_VOLUME_STORAGE_PART)
     vpu_price = _part_price(_BLOCK_VOLUME_VPU_PART)
     items = []
-    for region in _priced_regions(vendor):
+    for region in priced_regions(vendor):
         for storage_id, storage in _BLOCK_VOLUMES.items():
             items.append(
                 {
@@ -1660,7 +1647,7 @@ def inventory_traffic_prices(vendor):
     region (see `_EGRESS_PARTS`), as per the public price list.
     """
     items = []
-    for region in _priced_regions(vendor):
+    for region in priced_regions(vendor):
         with sentry_capture_or_raise(vendor=vendor):
             part_number = _EGRESS_PARTS[region.region_id.split("-")[0]]
             items.append(
@@ -1697,7 +1684,7 @@ def inventory_ipv4_prices(vendor):
     <https://blogs.oracle.com/cloud-infrastructure/release-announcement-reserved-public-ips-are-now-available-on-oracle-cloud-infrastructure>.
     """
     items = []
-    for region in _priced_regions(vendor):
+    for region in priced_regions(vendor):
         items.append(
             {
                 "vendor_id": vendor.vendor_id,

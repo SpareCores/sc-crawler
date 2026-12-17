@@ -133,7 +133,15 @@ def parallel_fetch_servers(
     servers = list(chain.from_iterable(servers))
 
     vendor.log(f"{len(servers)} server(s) found in {len(locations)} {by}.")
-    servers = list({s[id_col]: s for s in servers}.values())
+    # the status can differ by location (e.g. GCP machine types): keep the best one
+    unique_servers = {}
+    for server in servers:
+        known = unique_servers.get(server[id_col], server)
+        statuses = [s.get("status", Status.ACTIVE) for s in (known, server)]
+        # the last one is kept when the statuses are the same
+        if Status.best(statuses) == statuses[1]:
+            unique_servers[server[id_col]] = server
+    servers = list(unique_servers.values())
     vendor.log(f"{len(servers)} unique server(s) found.")
     active_servers = [
         s for s in servers if s.get("status", Status.ACTIVE) == Status.ACTIVE
@@ -179,6 +187,20 @@ def orderable_regions(vendor: Vendor) -> List[Region]:
     e.g. stale records in the database no longer returned by the vendor's API.
     """
     return [region for region in vendor.regions if region.status.is_orderable]
+
+
+def priced_regions(vendor: Vendor) -> List[Region]:
+    """Regions of the vendor with public list prices: all but the RETIRED and ARCHIVED ones.
+
+    For vendors with a public price list that is also valid for the INACTIVE
+    regions, which are the ones not enabled for our account (e.g. the not
+    subscribed OCI regions, or the AWS regions not returned by the API).
+    """
+    return [
+        region
+        for region in vendor.regions
+        if region.status not in (Status.RETIRED, Status.ARCHIVED)
+    ]
 
 
 def get_region_by_id(region_id: str, vendor: Vendor) -> Optional[Region]:

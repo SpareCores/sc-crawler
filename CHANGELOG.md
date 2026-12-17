@@ -41,6 +41,15 @@ Improvements:
   and prices, as they can still be ordered. Zones and prices of `RETIRED`
   regions are no longer kept `ACTIVE`, nor the zones (`vultr`, `upcloud`) and
   traffic prices (`ovh`) of `INACTIVE` regions (#225)
+- `azure`, `alicloud`: `PLANNED_FOR_RETIREMENT` regions keep their zones and
+  prices (`alicloud`: also the databases offered only there), as they can still be
+  ordered, and `RETIRED` and `INACTIVE` regions have no active zones and prices
+  (#225)
+- `aws`: `PLANNED_FOR_RETIREMENT` regions keep their zones, servers, databases
+  and prices, as they can still be ordered, and `RETIRED` regions have no active
+  storage, traffic and IPv4 prices. The regions not enabled for our account
+  (`INACTIVE`, e.g. `me-south-1`) keep these prices, as they are in the public
+  price list (#225)
 - `oci`: `PLANNED_FOR_RETIREMENT` regions keep their zones, servers, databases
   and prices, as they can still be ordered, and `RETIRED` regions have no
   active storage, traffic and IPv4 prices. The regions our tenancy is not
@@ -55,6 +64,9 @@ Improvements:
 
 Fixes:
 
+- `gcp`, `oci`: servers with a different status by zone have the best one, e.g.
+  `ACTIVE` when retired only in some of the zones. Before, it was the status in
+  the last zone looked up (#225)
 - The `cicd` workload profile (now version 2.1) uses multi-core Brotli
   compression, as its component label and rationale say. Before, it used the
   single-core results (#219)
@@ -76,7 +88,8 @@ Fixes:
 - `azure`: the dummy `0` zone of the regions that got availability zones since
   (`austriaeast`, `belgiumcentral`, `chilecentral`, `denmarkeast`,
   `indonesiacentral`, `japanwest` and `malaysiawest`) is `ARCHIVED` with its
-  prices, instead of `INACTIVE` (#225)
+  prices, instead of `INACTIVE`, with the real zones (`1`, `2` and `3`) as its
+  successors (#225)
 - `alicloud`, `azure`, `ovh`, `vultr`: regions closed or no longer offered by
   the vendor (`alicloud`: `cn-fuzhou`, `cn-nanjing` and the non-public
   `cn-hangzhou-acdr-ut-3`; `vultr`: `cmh`, `msp` and `stl`) or excluded from

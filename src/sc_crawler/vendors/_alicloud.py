@@ -82,6 +82,7 @@ from ..tables import (
 from ..utils import _GIB_TO_GB, _HOURS_PER_MONTH, jsoned_hash
 from ..vendor_helpers import (
     get_region_by_id,
+    orderable_regions,
     region_status_from_rules,
     retirement_date_from_rules,
     server_status_from_availability_categories,
@@ -153,7 +154,7 @@ def _ecs_client(
 
 
 def _ecs_clients(vendor: Vendor) -> dict[str, EcsClient]:
-    """Create a dictionary of clients for all regions in the vendor.
+    """Create a dictionary of clients for all orderable regions of the vendor.
 
     This needs to be called in the main thread before threading,
     as the client sets up signal handlers during client initialization,
@@ -164,11 +165,11 @@ def _ecs_clients(vendor: Vendor) -> dict[str, EcsClient]:
         vendor: The vendor to create clients for.
 
     Returns:
-        A dictionary of clients for all regions in the vendor.
+        A dictionary of clients for all orderable regions of the vendor.
     """
     return {
         region.region_id: _ecs_client(region_id=region.region_id)
-        for region in vendor.regions
+        for region in orderable_regions(vendor)
     }
 
 
@@ -392,7 +393,7 @@ def _get_region_availability_info(
     resource_type: str = "instance",
     extra_request_params: Optional[dict] = None,
 ) -> dict[str, list[dict]]:
-    """Fetch resource availability information using the `DescribeAvailableResource` API endpoint across all supported regions.
+    """Fetch resource availability information using the `DescribeAvailableResource` API endpoint across all orderable regions.
 
     Args:
         vendor: The Vendor object used for get region list and interacting with the progress tracker.
@@ -473,7 +474,7 @@ def _get_region_availability_info(
             return region_id, []
 
     vendor.progress_tracker.start_task(
-        name="Fetching server availability info", total=len(vendor.regions)
+        name="Fetching server availability info", total=len(ecs_clients)
     )
     with ThreadPoolExecutor(max_workers=8) as executor:
         results = executor.map(
@@ -484,7 +485,7 @@ def _get_region_availability_info(
                 resource_type,
                 extra_request_params,
             ),
-            [r.region_id for r in vendor.regions],
+            ecs_clients,
         )
         for region_id, resources in results:
             region_availability_info[region_id] = resources
@@ -582,7 +583,7 @@ def _get_resource_status_category(
 def _get_spot_advices(
     vendor: Vendor, extra_request_params: Optional[dict] = None
 ) -> dict[str, list[dict]]:
-    """Fetch spot advice information using the `DescribeSpotAdvice` API endpoint across all supported regions.
+    """Fetch spot advice information using the `DescribeSpotAdvice` API endpoint across all orderable regions.
     Currently not used, keeping for possible future use.
     """
     if extra_request_params is None:
@@ -651,12 +652,12 @@ def _get_spot_advices(
             vendor.progress_tracker.advance_task()
 
     vendor.progress_tracker.start_task(
-        name="Fetching spot zone info", total=len(vendor.regions)
+        name="Fetching spot zone info", total=len(ecs_clients)
     )
     with ThreadPoolExecutor(max_workers=8) as executor:
         results = executor.map(
             lambda args: fetch_region_spot_advice(*args),
-            [(r.region_id, ecs_clients[r.region_id]) for r in vendor.regions],
+            ecs_clients.items(),
         )
         for region_id, resources in results:
             spot_advices[region_id] = resources
@@ -1973,11 +1974,11 @@ def inventory_regions(vendor):
 
 
 def inventory_zones(vendor):
-    """List all availability zones."""
-    vendor.progress_tracker.start_task(
-        name="Scanning region(s) for zone(s)", total=len(vendor.regions)
-    )
+    """List all availability zones of the orderable regions."""
     clients = _ecs_clients(vendor)
+    vendor.progress_tracker.start_task(
+        name="Scanning region(s) for zone(s)", total=len(clients)
+    )
 
     @cachier(hash_func=jsoned_hash, separate_files=True)
     def fetch_zones_for_region(region_id):
@@ -2010,9 +2011,7 @@ def inventory_zones(vendor):
         return zone_items
 
     with ThreadPoolExecutor(max_workers=8) as executor:
-        items = executor.map(
-            fetch_zones_for_region, [r.region_id for r in vendor.regions]
-        )
+        items = executor.map(fetch_zones_for_region, clients)
     items = list(chain.from_iterable(items))
     vendor.progress_tracker.hide_task()
     return items
@@ -2325,11 +2324,11 @@ def inventory_server_prices(vendor):
     for sku in skus:
         sku_region_id = sku["SkuFactorMap"]["vm_region_no"]
         region = get_region_by_id(sku_region_id, vendor)
-        if not region:
+        if not region or not region.status.is_orderable:
             unsupported_regions.add(sku_region_id)
             continue
         for zone in region.zones:
-            if zone.status != Status.ACTIVE:
+            if not zone.status.is_orderable:
                 continue
             server_id = sku.get("SkuFactorMap", {}).get("instance_type")
             category = _get_resource_status_category(
@@ -2360,7 +2359,9 @@ def inventory_server_prices(vendor):
                 }
             )
     for unsupported_region in unsupported_regions:
-        vendor.log(f"Found non-supported region: {unsupported_region}", level=WARN)
+        vendor.log(
+            f"Found non-supported or closed region: {unsupported_region}", level=WARN
+        )
     overall = Counter()
     status_by_region: dict[str, Counter] = defaultdict(Counter)
     for item in items:
@@ -2395,33 +2396,31 @@ def inventory_server_prices_spot(vendor):
     `_get_instance_price`), are dropped, while the ones failing with other API
     errors (e.g. throttling) are kept until sampled again.
 
-    In the active regions without active on-demand prices, the instances of the
+    In the orderable regions without active on-demand prices, the instances of the
     previous active spot prices are sampled instead: e.g. when the on-demand
     prices of a region were not found in the last full run, the spot-only runs
     until the next full run would drop all the spot prices of the region. Only
-    the active regions and zones are sampled, so the spot prices of the inactive
-    (e.g. closed down) regions and zones are dropped.
+    the orderable regions and zones are sampled, so the spot prices of the others
+    (e.g. closed down) are dropped.
     """
     sample_time = 120  # seconds
     _logged_error_codes.clear()
 
     ecs_clients: dict[str, EcsClient] = _ecs_clients(vendor)
 
-    active_regions = {
-        region.region_id for region in vendor.regions if region.status == Status.ACTIVE
-    }
-    active_zones = {
+    region_ids = {region.region_id for region in orderable_regions(vendor)}
+    zone_ids = {
         (zone.region_id, zone.zone_id)
         for zone in vendor.zones
-        if zone.status == Status.ACTIVE
+        if zone.status.is_orderable
     }
     instances = defaultdict(list)
     for server_price in vendor.server_prices:
         if (
             server_price.allocation == Allocation.ONDEMAND
             and server_price.status == Status.ACTIVE
-            and server_price.region_id in active_regions
-            and (server_price.region_id, server_price.zone_id) in active_zones
+            and server_price.region_id in region_ids
+            and (server_price.region_id, server_price.zone_id) in zone_ids
         ):
             instances[server_price.region_id].append(
                 (server_price.zone_id, server_price.server_id)
@@ -2435,9 +2434,9 @@ def inventory_server_prices_spot(vendor):
     ondemand_regions = set(instances)
     for item in previous:
         if (
-            item["region_id"] in active_regions
+            item["region_id"] in region_ids
             and item["region_id"] not in ondemand_regions
-            and (item["region_id"], item["zone_id"]) in active_zones
+            and (item["region_id"], item["zone_id"]) in zone_ids
         ):
             instances[item["region_id"]].append((item["zone_id"], item["server_id"]))
 
@@ -2590,7 +2589,7 @@ def inventory_server_prices_spot(vendor):
     )
     vendor.log(
         f"Sampled {len(items)} spot prices, kept {len(kept)} previous ones not "
-        f"sampled now, and dropped {not_offered} not sold on-demand in an active "
+        f"sampled now, and dropped {not_offered} not sold on-demand in an orderable "
         f"region and zone, and {no_spot_now} sampled without a spot price."
     )
     if previous and not items and not kept:
@@ -2767,7 +2766,7 @@ def inventory_storage_prices(vendor):
             storage_id = storage_id + "-" + pl.lower()
         region_id = sku["SkuFactorMap"]["vm_region_no"]
         region = get_region_by_id(region_id, vendor)
-        if not region:
+        if not region or not region.status.is_orderable:
             unsupported_regions.add(region_id)
             continue
         storage_price = float(sku["CskuPriceList"][0]["Price"])
@@ -2788,7 +2787,9 @@ def inventory_storage_prices(vendor):
             }
         )
     for unsupported_region in unsupported_regions:
-        vendor.log(f"Found non-supported region: {unsupported_region}", level=WARN)
+        vendor.log(
+            f"Found non-supported or closed region: {unsupported_region}", level=WARN
+        )
 
     # DescribePrice for the categories QuerySkuPriceList does not list
     ecs_clients: dict[str, EcsClient] = _ecs_clients(vendor)
@@ -2883,7 +2884,7 @@ def inventory_traffic_prices(vendor):
     for sku in skus:
         region_id = sku["SkuFactorMap"]["vm_region_no"]
         region = get_region_by_id(region_id, vendor)
-        if not region:
+        if not region or not region.status.is_orderable:
             unsupported_regions.add(region_id)
             continue
         price = next(p for p in sku["CskuPriceList"] if float(p["Price"]) > 0)
@@ -2911,7 +2912,9 @@ def inventory_traffic_prices(vendor):
             }
         )
     for unsupported_region in unsupported_regions:
-        vendor.log(f"Found non-supported region: {unsupported_region}", level=WARN)
+        vendor.log(
+            f"Found non-supported or closed region: {unsupported_region}", level=WARN
+        )
     return items
 
 
@@ -2922,7 +2925,7 @@ def inventory_ipv4_prices(vendor):
     as per <https://www.alibabacloud.com/help/en/ecs/user-guide/public-ip-address?spm=a2c63.p38356.0.i1#52c0fa8bbcee6>.
     """
     items = []
-    for region in vendor.regions:
+    for region in orderable_regions(vendor):
         items.append(
             {
                 "vendor_id": vendor.vendor_id,
@@ -3082,11 +3085,10 @@ def _rds_client(region_id: str) -> RdsClient:
 
 
 def _rds_clients(vendor: Vendor) -> dict[str, RdsClient]:
-    """Create the RDS clients of all active regions in the main thread, see `_ecs_clients`."""
+    """Create the RDS clients of all orderable regions in the main thread, see `_ecs_clients`."""
     return {
         region.region_id: _rds_client(region.region_id)
-        for region in vendor.regions
-        if region.status == Status.ACTIVE
+        for region in orderable_regions(vendor)
     }
 
 
@@ -3574,7 +3576,7 @@ _RDS_REGION_RESULTS_TTL = 6 * 60 * 60
 
 
 def _rds_map_regions(vendor: Vendor, name: str, fetch, fallback) -> dict[str, dict]:
-    """Run `fetch(client, region_id)` for all active regions in parallel threads.
+    """Run `fetch(client, region_id)` for all orderable regions in parallel threads.
 
     The results of the regions are kept for the rest of the run. Failing
     regions are logged, get the `fallback` value, and are retried in the next

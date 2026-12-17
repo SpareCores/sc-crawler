@@ -272,6 +272,10 @@ documented next to the field in each vendor module (e.g. AWS st1/sc1, Azure Ultr
 and Premium SSD v2, UpCloud plan tier, Vultr VX1); check those
 docs links when a vendor changes its boot disk options.
 
+`ACTIVE_IN_RETIRED_REGION` (active zones or prices in a `RETIRED` region of ours)
+is also a bug in the vendor module: the `inventory_*` functions of the listed
+tables should skip the regions that are not orderable.
+
 For confirmed findings, look at the `code_hint` function in
 `src/sc_crawler/vendors/_<vendor>.py` and name the likely cause (hardcoded table,
 regex, unit conversion, price formula) in the `note`. Do not change ingest code as

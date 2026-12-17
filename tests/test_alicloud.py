@@ -32,10 +32,13 @@ from sc_crawler.vendors._alicloud import (
     _accelerator_type,
     _call_with_retries,
     _compatible_storage_ids,
+    _ecs_clients,
     _fetch_rds_offers,
     _fetch_rds_price,
     _get_instance_price,
     _get_instance_type_disk_categories,
+    _get_region_availability_info,
+    _get_spot_advices,
     _get_zones,
     _gpu_manufacturer_of_family,
     _gpu_memory_by_spec,
@@ -49,6 +52,7 @@ from sc_crawler.vendors._alicloud import (
     _rds_class_memory,
     _rds_class_status,
     _rds_class_vcpus,
+    _rds_clients,
     _rds_map_regions,
     _rds_multi_zone,
     _rds_region_prices,
@@ -64,11 +68,15 @@ from sc_crawler.vendors._alicloud import (
     inventory_database_storage_prices,
     inventory_database_storages,
     inventory_databases,
+    inventory_ipv4_prices,
     inventory_regions,
+    inventory_server_prices,
     inventory_server_prices_spot,
     inventory_servers,
     inventory_storage_prices,
     inventory_storages,
+    inventory_traffic_prices,
+    inventory_zones,
 )
 
 
@@ -1018,7 +1026,7 @@ def test_alicloud_inventory_storage_prices_per_gb():
         ),
         patch(
             "sc_crawler.vendors._alicloud.get_region_by_id",
-            return_value=Mock(region_id="r1"),
+            return_value=Mock(region_id="r1", status=Status.ACTIVE),
         ),
         patch("sc_crawler.vendors._alicloud._ecs_clients", return_value={}),
     ):
@@ -2721,3 +2729,135 @@ def test_alicloud_inventory_regions_status_from_region_retirement_rules():
         "eu-central-1": Status.PLANNED_FOR_RETIREMENT,
         "ap-southeast-1": Status.ACTIVE,
     }
+
+
+def _vendor_with_a_region_per_status():
+    """One region for each status, all with an active zone."""
+    regions = [
+        SimpleNamespace(
+            region_id=status.name,
+            api_reference=status.name,
+            aliases=[],
+            status=status,
+            zones=[SimpleNamespace(zone_id=f"{status.name}-a", status=Status.ACTIVE)],
+        )
+        for status in Status
+    ]
+    return Mock(vendor_id="alicloud", regions=regions)
+
+
+_ORDERABLE = {"ACTIVE", "PLANNED_FOR_RETIREMENT"}
+
+
+def test_alicloud_clients_only_for_orderable_regions():
+    """The zones, servers and databases are looked up only with these clients."""
+    vendor = _vendor_with_a_region_per_status()
+    with (
+        patch("sc_crawler.vendors._alicloud._ecs_client"),
+        patch("sc_crawler.vendors._alicloud._rds_client"),
+    ):
+        assert set(_ecs_clients(vendor)) == _ORDERABLE
+        assert set(_rds_clients(vendor)) == _ORDERABLE
+
+
+def test_alicloud_inventory_zones_only_in_orderable_regions():
+    with (
+        patch("sc_crawler.vendors._alicloud._ecs_client"),
+        patch(
+            "sc_crawler.vendors._alicloud._get_zones",
+            side_effect=lambda client, region_id: [{"ZoneId": f"{region_id}-a"}],
+        ),
+    ):
+        zones = inventory_zones(_vendor_with_a_region_per_status())
+    assert {zone["region_id"] for zone in zones} == _ORDERABLE
+
+
+def test_alicloud_availability_and_spot_advice_only_in_orderable_regions():
+    client = Mock()
+    client.describe_available_resource_with_options.return_value.body.available_zones = None
+    client.describe_spot_advice_with_options.return_value.body.available_spot_zones = (
+        None
+    )
+    with patch("sc_crawler.vendors._alicloud._ecs_client", return_value=client):
+        vendor = _vendor_with_a_region_per_status()
+        assert set(_get_region_availability_info(vendor)) == _ORDERABLE
+        assert set(_get_spot_advices(vendor)) == _ORDERABLE
+
+
+def _skus_in_all_regions(**factors):
+    return [
+        {
+            "SkuFactorMap": {"vm_region_no": status.name, **factors},
+            "CskuPriceList": [
+                {"Price": "0.1", "PriceType": "hourPrice", "Currency": "USD"}
+            ],
+        }
+        for status in Status
+    ]
+
+
+def test_alicloud_inventory_server_prices_only_in_orderable_regions():
+    vendor = _vendor_with_a_region_per_status()
+    # prices are also kept in the retiring zones, but not in the retired ones
+    vendor.regions[0].zones += [
+        SimpleNamespace(zone_id="retiring", status=Status.PLANNED_FOR_RETIREMENT),
+        SimpleNamespace(zone_id="retired", status=Status.RETIRED),
+    ]
+    skus = _skus_in_all_regions(instance_type="ecs.g7.large", vm_os_kind="linux")
+    with (
+        patch("sc_crawler.vendors._alicloud._get_server_sku_prices", return_value=skus),
+        patch(
+            "sc_crawler.vendors._alicloud._get_region_availability_info",
+            return_value={},
+        ),
+    ):
+        prices = inventory_server_prices(vendor)
+    assert {price["zone_id"] for price in prices} == {
+        "ACTIVE-a",
+        "retiring",
+        "PLANNED_FOR_RETIREMENT-a",
+    }
+
+
+def test_alicloud_region_level_prices_only_in_orderable_regions():
+    vendor = _vendor_with_a_region_per_status()
+    skus = _skus_in_all_regions(
+        datadisk_category="cloud_essd", datadisk_performance_level="PL1"
+    )
+    with (
+        patch(
+            "sc_crawler.vendors._alicloud._get_storage_sku_prices", return_value=skus
+        ),
+        patch("sc_crawler.vendors._alicloud._ecs_clients", return_value={}),
+        patch(
+            "sc_crawler.vendors._alicloud._get_traffic_sku_prices", return_value=skus
+        ),
+    ):
+        for inventory in [
+            inventory_storage_prices,
+            inventory_traffic_prices,
+            inventory_ipv4_prices,
+        ]:
+            prices = inventory(vendor)
+            assert {price["region_id"] for price in prices} == _ORDERABLE
+
+
+@pytest.mark.parametrize("status", list(Status))
+def test_alicloud_spot_prices_sampled_only_in_orderable_regions_and_zones(status):
+    from sc_crawler.table_fields import Allocation
+
+    for changed in ["regions", "zones"]:
+        vendor = _spot_vendor(("r1", "ecs.a", Allocation.ONDEMAND))
+        getattr(vendor, changed)[0].status = status
+        with (
+            patch(
+                "sc_crawler.vendors._alicloud._ecs_clients",
+                return_value={"r1": Mock()},
+            ),
+            patch(
+                "sc_crawler.vendors._alicloud._get_instance_price",
+                side_effect=_spot_instance_price({("r1", "ecs.a"): 0.1}),
+            ),
+        ):
+            items = inventory_server_prices_spot(vendor)
+        assert bool(items) == (status.name in _ORDERABLE)

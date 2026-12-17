@@ -235,7 +235,17 @@ def test_initial_archive_rules():
         "japanwest",
         "malaysiawest",
     ]:
-        assert rules[("zone", region, "azure", "0")] == {}
+        # split: one rule for each real zone
+        successors = [
+            rule.successor
+            for rule in archive_rules
+            if dict(rule.match)
+            == {"vendor_id": "azure", "region_id": region, "zone_id": "0"}
+        ]
+        assert successors == [
+            {"vendor_id": "azure", "region_id": region, "zone_id": zone}
+            for zone in "123"
+        ]
     for vendor_id, region_id in [
         ("alicloud", "cn-fuzhou"),
         ("alicloud", "cn-nanjing"),
@@ -1033,13 +1043,14 @@ def test_unmatched_archive_rules():
         assert len(server_messages) == 12
         assert all("'vendor_id': 'gcp'" in m for m in server_messages)
 
-        # the dropped Azure dummy zones are in neither database
+        # the 7 Azure dummy zones and their 3 successors are in neither database
         zone_messages = ArchiveRule.find_unmatched(sessions, ["zone"])
         azure_zone_messages = [m for m in zone_messages if "'azure'" in m]
-        assert len(azure_zone_messages) == 7
-        assert all(m.endswith("for its match.") for m in azure_zone_messages)
-        assert len(ArchiveRule.find_unmatched(sessions)) == 51
-        assert len(ArchiveRule.find_unmatched([source_session])) == 57
+        assert len(azure_zone_messages) == 42
+        assert sum(m.endswith("for its match.") for m in azure_zone_messages) == 21
+        assert sum(m.endswith("for its successor.") for m in azure_zone_messages) == 21
+        assert len(ArchiveRule.find_unmatched(sessions)) == 86
+        assert len(ArchiveRule.find_unmatched([source_session])) == 92
 
         rules = [
             ArchiveRule(

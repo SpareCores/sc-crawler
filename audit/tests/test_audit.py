@@ -1311,6 +1311,17 @@ def test_bootable_storage_ids_not_compatible(tmp_path):
     assert "['c']" in finding.note
 
 
+def test_active_records_in_retired_regions_are_flagged(tmp_path):
+    ours = _ours()
+    findings, _ = compare_vendor("hcloud", _vendor(), ours, tmp_path)
+    assert _by(findings, "ACTIVE_IN_RETIRED_REGION") == []
+    ours.active_in_retired_regions = {"ash": {"zone": 1, "ipv4_price": 1}}
+    findings, _ = compare_vendor("hcloud", _vendor(), ours, tmp_path)
+    (finding,) = _by(findings, "ACTIVE_IN_RETIRED_REGION")
+    assert finding.region == "ash"
+    assert finding.ours == {"zone": 1, "ipv4_price": 1}
+
+
 def test_load_ours_decodes_storage_ids(tmp_path):
     import sqlite3
 
@@ -1332,6 +1343,9 @@ def test_load_ours_decodes_storage_ids(tmp_path):
             "status".split(),
             "ipv4_price": "vendor_id region_id unit price currency status".split(),
             "zone": "vendor_id region_id zone_id name status".split(),
+            "storage_price": "vendor_id region_id status".split(),
+            "traffic_price": "vendor_id region_id status".split(),
+            "database_storage_price": "vendor_id region_id status".split(),
         }
         for table, cols in tables.items():
             conn.execute(f'CREATE TABLE "{table}" ({", ".join(cols)})')
@@ -1345,7 +1359,29 @@ def test_load_ours_decodes_storage_ids(tmp_path):
             "INSERT INTO database (vendor_id, database_id, status, "
             "compatible_storage_ids) VALUES ('aws', 'd', 'ACTIVE', '[\"gp3\"]')"
         )
+        for region_id in ("ACTIVE", "PLANNED_FOR_RETIREMENT", "RETIRED"):
+            # one region for each status, named after it
+            conn.execute(
+                "INSERT INTO region (vendor_id, region_id, status) "
+                "VALUES ('aws', ?, ?)",
+                (region_id, region_id),
+            )
+            for table, status in [
+                ("zone", "ACTIVE"),
+                ("zone", "ACTIVE"),
+                ("storage_price", "ACTIVE"),
+                ("traffic_price", "INACTIVE"),
+            ]:
+                conn.execute(
+                    f"INSERT INTO {table} (vendor_id, region_id, status) "
+                    "VALUES ('aws', ?, ?)",
+                    (region_id, status),
+                )
     ours = load_ours(path, "aws")
+    assert ours.active_in_retired_regions == {
+        "RETIRED": {"zone": 2, "storage_price": 1}
+    }
+    assert load_ours(path, "gcp").active_in_retired_regions == {}
     by_id = {s["server_id"]: s["compatible_storage_ids"] for s in ours.servers}
     assert by_id == {"a": ["gp3", "io2"], "b": [], "c": None}
     assert ours.databases[0]["compatible_storage_ids"] == ["gp3"]

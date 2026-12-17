@@ -323,3 +323,31 @@ def test_parallel_fetch_servers_only_in_orderable_locations(by):
         "in ACTIVE",
         "in PLANNED_FOR_RETIREMENT",
     }
+
+
+@pytest.mark.parametrize("zones", [["a", "b"], ["b", "a"]])
+@pytest.mark.parametrize(
+    ("statuses", "kept"),
+    [
+        ({"a": Status.ACTIVE, "b": Status.RETIRED}, "a"),
+        ({"a": Status.PLANNED_FOR_RETIREMENT, "b": Status.RETIRED}, "a"),
+        ({"a": Status.INACTIVE, "b": Status.ACTIVE}, "b"),
+    ],
+)
+def test_parallel_fetch_servers_keeps_the_best_status(zones, statuses, kept):
+    vendor = Mock(zones=[Mock(api_reference=z, status=Status.ACTIVE) for z in zones])
+    servers = parallel_fetch_servers(
+        vendor,
+        lambda zone: [{"name": "n1", "zone": zone, "status": statuses[zone]}],
+        "name",
+        "zones",
+    )
+    assert servers == [{"name": "n1", "zone": kept, "status": statuses[kept]}]
+
+
+def test_parallel_fetch_servers_keeps_the_last_one_without_status():
+    vendor = Mock(zones=[Mock(api_reference=z, status=Status.ACTIVE) for z in "ab"])
+    servers = parallel_fetch_servers(
+        vendor, lambda zone: [{"name": "n1", "zone": zone}], "name", "zones"
+    )
+    assert servers == [{"name": "n1", "zone": "b"}]

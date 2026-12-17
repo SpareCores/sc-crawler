@@ -133,12 +133,14 @@ archive_rules: List[ArchiveRule] = [
         ArchiveRule(
             table_name="zone",
             match={"vendor_id": "azure", "region_id": region, "zone_id": "0"},
+            successor={"vendor_id": "azure", "region_id": region, "zone_id": zone},
             reason=(
                 "Dummy zone of a region without availability zones, "
-                "not needed since the region got real zones."
+                "replaced by the real zones the region got since."
             ),
         )
         for region in _AZURE_REGIONS_WITH_DUMMY_ZONE
+        for zone in ("1", "2", "3")
     ],
     *[
         ArchiveRule(
