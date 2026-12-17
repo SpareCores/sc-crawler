@@ -109,8 +109,7 @@ Maintenance:
   [docs.sparecores.com/crawler](https://docs.sparecores.com/crawler): the
   MkDocs site (sparecores.github.io/sc-crawler) is no longer updated. The
   `mkdocs` extra is replaced by the `docs` extra with the dependencies of
-  `scripts/gen_md_docs.py` only, and `mkdocs` installs that until the docs
-  site build switches to it (#232)
+  `scripts/gen_md_docs.py` only (#232)
 
 ## v0.13.1 (December 4, 2026)
 

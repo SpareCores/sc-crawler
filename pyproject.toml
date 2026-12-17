@@ -49,8 +49,6 @@ docs = [
   # scripts/gen_md_docs.py patches griffe2md internals, so pinned
   "griffe2md==1.5.1",
 ]
-# TODO: drop once the sc-docusaurus build installs the docs extra instead
-mkdocs = ["sparecores-crawler[docs]"]
 # the doctests import scripts/ as well
 testing = ["pytest", "sparecores-crawler[docs]"]
 apm = ["sentry-sdk<3.0.0"]
