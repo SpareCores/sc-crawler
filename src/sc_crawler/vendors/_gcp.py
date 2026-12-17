@@ -47,6 +47,7 @@ from ..utils import (
 from ..vendor_helpers import (
     add_vendor_id,
     bootable_storage_ids,
+    orderable_regions,
     parallel_fetch_servers,
     preprocess_servers,
     split_disk_speed,
@@ -1465,7 +1466,7 @@ def _search_servers(zone_name: str) -> List[dict]:
 
 
 def _inventory_server_prices(vendor: Vendor, allocation: Allocation) -> List[dict]:
-    regions = scmodels_to_dict(vendor.regions, keys=["name"])
+    regions = scmodels_to_dict(orderable_regions(vendor), keys=["name"])
     skus = _skus_dict()
     items = []
 
@@ -1523,7 +1524,7 @@ def _inventory_server_prices(vendor: Vendor, allocation: Allocation) -> List[dic
             region = regions.get(server_region)
             if region is None:
                 vendor.log(
-                    f"Skip unknown '{server_region}' region for {server.name}",
+                    f"Skip unknown or closed '{server_region}' region for {server.name}",
                     DEBUG,
                 )
                 continue
@@ -2098,21 +2099,29 @@ def inventory_regions(vendor):
 
 
 def inventory_zones(vendor):
-    """List all available GCP zones via API calls."""
+    """List all available GCP zones via API calls.
+
+    Zones are not orderable in a region that is not orderable anymore, so these
+    get the status of the region, e.g. RETIRED.
+    """
     items = []
     regions = scmodels_to_dict(vendor.regions, keys=["name"])
     for zone in _zones():
+        # example `zone.region`:
+        # https://www.googleapis.com/compute/v1/projects/algebraic-pier-412621/regions/us-east4
+        region = regions[zone.region.split("/")[-1]]
+        status = _gcp_deprecation_status(zone.deprecated.state)
+        if status.is_orderable and not region.status.is_orderable:
+            status = region.status
         items.append(
             {
                 "vendor_id": vendor.vendor_id,
-                # example `zone.region`:
-                # https://www.googleapis.com/compute/v1/projects/algebraic-pier-412621/regions/us-east4
-                "region_id": regions[zone.region.split("/")[-1]].region_id,
+                "region_id": region.region_id,
                 "zone_id": str(zone.id),
                 "name": zone.name,
                 "api_reference": zone.name,
                 "display_name": zone.name,
-                "status": _gcp_deprecation_status(zone.deprecated.state),
+                "status": status,
             }
         )
     return items
@@ -2214,9 +2223,7 @@ def inventory_storages(vendor):
             break
 
     # Hyperdisk Balanced HA is regional-only (regionDiskTypes).
-    for region in vendor.regions:
-        if not region.status.is_orderable:
-            continue
+    for region in orderable_regions(vendor):
         for storage in _region_storages(region.name):
             if storage.name != ha_name:
                 continue
@@ -2233,7 +2240,7 @@ def inventory_storages(vendor):
 
 def inventory_storage_prices(vendor):
     """List all available GCP disk storage prices in all regions."""
-    regions = scmodels_to_dict(vendor.regions, keys=["name"])
+    regions = scmodels_to_dict(orderable_regions(vendor), keys=["name"])
     skus = _skus_dict()
     items = []
     for storage in vendor.storages:
@@ -2249,7 +2256,7 @@ def inventory_storage_prices(vendor):
             region = regions.get(storage_region)
             if region is None:
                 vendor.log(
-                    f"Skip unknown '{storage_region}' region for {storage.name}",
+                    f"Skip unknown or closed '{storage_region}' region for {storage.name}",
                     DEBUG,
                 )
                 continue
@@ -2272,7 +2279,7 @@ def inventory_storage_prices(vendor):
 
 def inventory_traffic_prices(vendor):
     """List inbound and outbound network traffic prices in all GCP regions."""
-    regions = scmodels_to_dict(vendor.regions, keys=["name"])
+    regions = scmodels_to_dict(orderable_regions(vendor), keys=["name"])
     skus = _skus("Compute Engine")
     items = []
     for sku in skus:
@@ -2304,7 +2311,7 @@ def inventory_traffic_prices(vendor):
             region = regions.get(traffic_region)
             if region is None:
                 vendor.log(
-                    f"Skip unknown '{traffic_region}' region for {sku.description}",
+                    f"Skip unknown or closed '{traffic_region}' region for {sku.description}",
                     DEBUG,
                 )
                 continue
@@ -2340,7 +2347,7 @@ def inventory_ipv4_prices(vendor):
     #     if sku.description == "Static Ip Charge":
     #         pass
     items = []
-    for region in vendor.regions:
+    for region in orderable_regions(vendor):
         items.append(
             {
                 "vendor_id": vendor.vendor_id,
@@ -3037,7 +3044,7 @@ def inventory_database_prices(vendor):
         sku_family = _pg_sku_family(tier_name)
         availabilities = ("zonal", "regional")
 
-        for region in vendor.regions:
+        for region in orderable_regions(vendor):
             if tier_regions and region.api_reference not in tier_regions:
                 continue
 
@@ -3173,7 +3180,7 @@ def inventory_database_storage_prices(vendor):
 
         tiered = sku.pricing_info[0].pricing_expression.tiered_rates
         currency = tiered[0].unit_price.currency_code or "USD"
-        for region in vendor.regions:
+        for region in orderable_regions(vendor):
             if region.api_reference not in sku.service_regions:
                 continue
             key = (region.region_id, storage_id)

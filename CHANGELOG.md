@@ -31,8 +31,9 @@ Improvements:
   go away when the servers are benchmarked again (#227)
 - `gcp`: regions and zones are `PLANNED_FOR_RETIREMENT` or `RETIRED` when
   the API marks them as deprecated (`DEPRECATED`) or obsolete/deleted
-  (`OBSOLETE`, `DELETED`). Retiring zones keep their servers, server prices
-  and storages, as they can still be ordered (#225)
+  (`OBSOLETE`, `DELETED`). Retiring regions and zones keep their servers,
+  storages and prices, as they can still be ordered, and `RETIRED` regions
+  have no active zones and prices (#225)
 - `hcloud`: `PLANNED_FOR_RETIREMENT` regions keep their zones and prices, as
   they can still be ordered, and the server prices of `RETIRED` regions are
   `INACTIVE` even if the API still returns them (#225)

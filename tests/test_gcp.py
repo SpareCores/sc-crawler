@@ -46,12 +46,16 @@ from sc_crawler.vendors._gcp import (
     _warn_unknown_storage_series,
     _warn_unknown_tier_storage,
     inventory_database_prices,
+    inventory_database_storage_prices,
     inventory_databases,
+    inventory_ipv4_prices,
     inventory_server_prices,
     inventory_server_prices_spot,
     inventory_servers,
     inventory_storage_prices,
     inventory_storages,
+    inventory_traffic_prices,
+    inventory_zones,
 )
 
 # us-central1 rates, rounded to the catalog's units + nanos pairs
@@ -181,6 +185,7 @@ def _gcp_vendor(*, servers):
         SimpleNamespace(
             name="us-central1",
             region_id="us-central1",
+            status=Status.ACTIVE,
             zones=[
                 SimpleNamespace(
                     name="us-central1-a", zone_id="us-central1-a", status=Status.ACTIVE
@@ -2067,6 +2072,7 @@ def test_gcp_inventory_storage_prices_use_capacity_skus():
         SimpleNamespace(
             name="us-central1",
             region_id="us-central1",
+            status=Status.ACTIVE,
             zones=[SimpleNamespace(name="us-central1-a")],
         )
     ]
@@ -3146,7 +3152,9 @@ def test_gcp_inventory_regions_and_zones_status_from_deprecation_state():
         ),
     ]
     vendor = Mock(vendor_id="gcp")
-    vendor.regions = [SimpleNamespace(name="us-central1", region_id="1")]
+    vendor.regions = [
+        SimpleNamespace(name="us-central1", region_id="1", status=Status.ACTIVE)
+    ]
     with patch("sc_crawler.vendors._gcp._zones", return_value=zones):
         items = inventory_zones(vendor)
     assert {item["name"]: item["status"] for item in items} == {
@@ -3246,3 +3254,143 @@ def test_gcp_inventory_servers_available_only_in_a_retiring_zone():
     ):
         rows = inventory_servers(vendor)
     assert {row["name"] for row in rows} == {"n1-zone-active", "n1-zone-retiring"}
+
+
+def _vendor_with_a_region_per_status():
+    """One region for each status, all with an active zone."""
+    vendor = Mock(vendor_id="gcp")
+    vendor.regions = [
+        SimpleNamespace(
+            name=status.name,
+            region_id=status.name,
+            api_reference=status.name,
+            status=status,
+            zones=[
+                SimpleNamespace(
+                    name=f"{status.name}-a",
+                    zone_id=f"{status.name}-a",
+                    status=Status.ACTIVE,
+                )
+            ],
+        )
+        for status in Status
+    ]
+    vendor.servers = [_a3_highgpu_4g()]
+    vendor.storages = [SimpleNamespace(storage_id="40001", name="hyperdisk-balanced")]
+    return vendor
+
+
+def _in_all_regions(skus):
+    for sku in skus:
+        sku.service_regions = [status.name for status in Status]
+    return skus
+
+
+_ORDERABLE = {"ACTIVE", "PLANNED_FOR_RETIREMENT"}
+
+
+@pytest.mark.parametrize(
+    ("state", "zone_status"),
+    [
+        ("", Status.ACTIVE),
+        ("DEPRECATED", Status.PLANNED_FOR_RETIREMENT),
+        ("OBSOLETE", Status.RETIRED),
+    ],
+)
+def test_gcp_inventory_zones_not_orderable_in_not_orderable_regions(state, zone_status):
+    zones = [
+        SimpleNamespace(
+            id=f"{status.name}-a",
+            name=f"{status.name}-a",
+            region=f"https://www.googleapis.com/compute/v1/projects/p/regions/{status.name}",
+            deprecated=SimpleNamespace(state=state),
+        )
+        for status in Status
+    ]
+    with patch("sc_crawler.vendors._gcp._zones", return_value=zones):
+        items = inventory_zones(_vendor_with_a_region_per_status())
+    statuses = {item["region_id"]: item["status"] for item in items}
+    # all zones are listed: skipped ones would keep PLANNED_FOR_RETIREMENT in the db
+    assert set(statuses) == {status.name for status in Status}
+    # the zone's own status is kept in the orderable regions
+    assert statuses["ACTIVE"] == zone_status
+    assert statuses["PLANNED_FOR_RETIREMENT"] == zone_status
+    assert statuses["RETIRED"] == Status.RETIRED
+    assert not statuses["INACTIVE"].is_orderable
+    assert not statuses["ARCHIVED"].is_orderable
+
+
+@pytest.mark.parametrize(
+    ("inventory", "usage_type"),
+    [
+        (inventory_server_prices, "OnDemand"),
+        (inventory_server_prices_spot, "Preemptible"),
+    ],
+)
+def test_gcp_inventory_server_prices_only_in_orderable_regions(inventory, usage_type):
+    skus = _in_all_regions(_a3_highgpu_4g_skus(usage_type))
+    with _a3_price_patches(skus):
+        prices = inventory(_vendor_with_a_region_per_status())
+    assert {price["region_id"] for price in prices} == _ORDERABLE
+
+
+def test_gcp_inventory_region_level_prices_only_in_orderable_regions():
+    skus = _in_all_regions(
+        [
+            _sku(
+                "Hyperdisk Balanced Capacity",
+                resource_group="SSD",
+                resource_family="Storage",
+                regions=[],
+                units=0,
+                nanos=80_000_000,
+                usage_unit="GiBy.mo",
+            ),
+            _sku(
+                "Network Internet Standard Tier Data Transfer Out",
+                resource_group="StandardInternetEgress",
+                resource_family="Network",
+                regions=[],
+                units=0,
+                nanos=85_000_000,
+                usage_unit="GiBy",
+            ),
+        ]
+    )
+    vendor = _vendor_with_a_region_per_status()
+    with patch("sc_crawler.vendors._gcp._skus", return_value=skus):
+        for inventory in [
+            inventory_storage_prices,
+            inventory_traffic_prices,
+            inventory_ipv4_prices,
+        ]:
+            prices = inventory(vendor)
+            assert {price["region_id"] for price in prices} == _ORDERABLE
+
+
+def test_gcp_inventory_database_prices_only_in_orderable_regions():
+    prefix = "Cloud SQL for PostgreSQL: Zonal"
+    skus = _in_all_regions(
+        [
+            _gcp_pg_sku(f"{prefix} - vCPU in X", regions=[], units=0, nanos=41_300_000),
+            _gcp_pg_sku(f"{prefix} - RAM in X", regions=[], units=0, nanos=7_000_000),
+        ]
+    )
+    storage = _gcp_pg_sku(
+        f"{prefix} - Standard storage in X", regions=[], units=0, nanos=170_000_000
+    )
+    storage.pricing_info[0].pricing_expression.usage_unit = "GiBy.mo"
+    skus += _in_all_regions([storage])
+    tiers = [{"tier": "db-n1-standard-4", "RAM": "16106127360", "region": []}]
+    vendor = _vendor_with_a_region_per_status()
+    with (
+        patch("sc_crawler.vendors._gcp._cloud_sql_skus", return_value=skus),
+        patch(
+            "sc_crawler.vendors._gcp._pg_sqladmin_metadata",
+            return_value={"tiers": tiers},
+        ),
+    ):
+        prices = inventory_database_prices(vendor)
+        storage_prices = inventory_database_storage_prices(vendor)
+    assert {price["region_id"] for price in prices} == _ORDERABLE
+    assert {price["region_id"] for price in storage_prices} == _ORDERABLE
