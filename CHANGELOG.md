@@ -103,6 +103,15 @@ Fixes:
   accelerator type (was `GPU`) and `AWS` as their manufacturer (was
   `Annapurna`), like the other Trainium and Inferentia servers (#226)
 
+Maintenance:
+
+- The package documentation is only published on
+  [docs.sparecores.com/crawler](https://docs.sparecores.com/crawler): the
+  MkDocs site (sparecores.github.io/sc-crawler) is no longer updated. The
+  `mkdocs` extra is replaced by the `docs` extra with the dependencies of
+  `scripts/gen_md_docs.py` only, and `mkdocs` installs that until the docs
+  site build switches to it
+
 ## v0.13.1 (December 4, 2026)
 
 New features:

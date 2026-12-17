@@ -38,23 +38,21 @@ classifiers = [
 [project.urls]
 repository = "https://github.com/SpareCores/sc-crawler"
 issues = "https://github.com/SpareCores/sc-crawler/issues"
-documentation = "https://sparecores.github.io/sc-crawler/"
+documentation = "https://docs.sparecores.com/crawler"
 homepage = "https://sparecores.com"
 
 [project.optional-dependencies]
-mkdocs = [
-  "markdown",
-  "mkdocs<2.0", # MkDocs 2.0 is incompatible with mkdocs-material
-  "mkdocs-material[imaging]", "mkdocs-material-extensions",
-  "mkdocs-autorefs", "mkdocs-gen-files", "mkdocs-literate-nav", "mkdocs-section-index",
-  "mkdocstrings[python]>=0.29",
+# generating the Crawler docs of docs.sparecores.com (scripts/gen_md_docs.py)
+docs = [
   "griffe",
   "griffe-inherited-docstrings",
   # scripts/gen_md_docs.py patches griffe2md internals, so pinned
   "griffe2md==1.5.1",
-  #  "zensical"  # TODO: switch to zensical once it fully replaces mkdocs+mkdocs-material
 ]
-testing = ["pytest", "sparecores-crawler[mkdocs]"]
+# TODO: drop once the sc-docusaurus build installs the docs extra instead
+mkdocs = ["sparecores-crawler[docs]"]
+# the doctests import scripts/ as well
+testing = ["pytest", "sparecores-crawler[docs]"]
 apm = ["sentry-sdk<3.0.0"]
 aws = ["boto3"]
 hcloud = ["hcloud"]

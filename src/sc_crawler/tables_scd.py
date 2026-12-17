@@ -29,13 +29,13 @@ from .table_bases import (
     ZoneBase,
 )
 from .table_fields import (
-    Allocation,  # noqa: F401 imported for mkdocstrings
-    CpuAllocation,  # noqa: F401 imported for mkdocstrings
-    CpuArchitecture,  # noqa: F401 imported for mkdocstrings
-    PriceUnit,  # noqa: F401 imported for mkdocstrings
-    Status,  # noqa: F401 imported for mkdocstrings
-    StorageType,  # noqa: F401 imported for mkdocstrings
-    TrafficDirection,  # noqa: F401 imported for mkdocstrings
+    Allocation,  # noqa: F401 imported for the docs
+    CpuAllocation,  # noqa: F401 imported for the docs
+    CpuArchitecture,  # noqa: F401 imported for the docs
+    PriceUnit,  # noqa: F401 imported for the docs
+    Status,  # noqa: F401 imported for the docs
+    StorageType,  # noqa: F401 imported for the docs
+    TrafficDirection,  # noqa: F401 imported for the docs
 )
 from .tables import is_table
 

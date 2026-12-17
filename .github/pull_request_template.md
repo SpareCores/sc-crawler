@@ -49,4 +49,5 @@ Documentation:
 - [ ] If users of the package, the schema or the data notice the change: updated `CHANGELOG.md` following `.agents/changelog.md`
 - [ ] If the change needs a new minor or major version (e.g. new columns, breaking changes): bumped `__version__` in `src/sc_crawler/__init__.py`, and the changelog entries are under the matching `## vX.Y.x (DEVELOPMENT)` heading
 - [ ] If fields, CLI commands or the vendor workflow changed: updated the field descriptions, `docs/` and `docs/add_vendor.md` as needed
+- [ ] If `docs/`, `CHANGELOG.md` or the docstrings changed in a way the docs check can't catch (e.g. layout, links): previewed the generated pages on a local `sc-docusaurus` (see `AGENTS.md`)
 - [ ] If the change can break downstream users: listed the breaking changes and the affected repos in the description

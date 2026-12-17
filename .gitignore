@@ -21,10 +21,6 @@ pip-delete-this-directory.txt
 nosetests.xml
 coverage.xml
 
-# Sphinx documentation
-docs/_build/
-docs/reference/
-
 # Temp linters
 flycheck_*
 
@@ -45,9 +41,6 @@ flycheck_*
 *.sql
 *.log
 !audit/tests/fixtures/*.json
-
-# Documentation
-site/
 
 # Draft files
 drafts/

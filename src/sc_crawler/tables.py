@@ -48,14 +48,14 @@ from .table_bases import (
 )
 from .table_fields import (
     Allocation,
-    CpuAllocation,  # noqa: F401 imported for mkdocstrings
-    CpuArchitecture,  # noqa: F401 imported for mkdocstrings
+    CpuAllocation,  # noqa: F401 imported for the docs
+    CpuArchitecture,  # noqa: F401 imported for the docs
     HashableDict,
-    PriceUnit,  # noqa: F401 imported for mkdocstrings
+    PriceUnit,  # noqa: F401 imported for the docs
     ResourceType,
     Status,
-    StorageType,  # noqa: F401 imported for mkdocstrings
-    TrafficDirection,  # noqa: F401 imported for mkdocstrings
+    StorageType,  # noqa: F401 imported for the docs
+    TrafficDirection,  # noqa: F401 imported for the docs
 )
 from .utils import table_name_to_model
 
