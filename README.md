@@ -28,7 +28,7 @@ pip install "sparecores-crawler @ git+https://git@github.com/SpareCores/sc-crawl
 
 ## References
 
-- [Package documentation](https://sparecores.github.io/sc-crawler/)
+- [Package documentation](https://docs.sparecores.com/crawler)
 - [Database schemas](https://dbdocs.io/spare-cores/sc-crawler)
 - [Latest SQLite database release](https://cdn.sparecores.net/sc-data/latest/sc-data-all.sql.xz)
 - [sparecores.com](https://sparecores.com)

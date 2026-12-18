@@ -18,6 +18,8 @@ ruff check --select I --fix . && ruff format .   # fix lint/format locally
 python scripts/gen_md_docs.py     # docs build check; fails on unresolved refs / undocumented enum values
 ```
 
+The package docs are published on [docs.sparecores.com/crawler](https://docs.sparecores.com/crawler), built by the `sc-docusaurus` repo from `docs/`, `CHANGELOG.md` and the docstrings, via `scripts/gen_md_docs.py` (output in `build/docs-md`). To preview them, run that script, then start `sc-docusaurus` checked out next to this repo (`npm start`, see its README). There is no mkdocs site anymore.
+
 Doctests run over `src/`, so docstring examples must stay correct. Alembic migration files are excluded from doctests.
 
 Main CLI flows:
