@@ -14,10 +14,12 @@ from sc_crawler import cli as cli_module
 from sc_crawler.alembic_helpers import get_revision, pkg_folder
 from sc_crawler.archive_rules import archive_rules
 from sc_crawler.cli import cli, supported_vendors
+from sc_crawler.content_hash import current_table_versions, write_table_versions
 from sc_crawler.table_fields import (
     Allocation,
     HashableDict,
     PriceTier,
+    PriceUnit,
     ResourceType,
     Status,
 )
@@ -28,6 +30,7 @@ from sc_crawler.tables import (
     Region,
     Server,
     ServerPrice,
+    TableVersion,
     Zone,
     tables,
 )
@@ -89,8 +92,10 @@ def _primary_keys(model) -> list[str]:
 
 def _engine(path=None):
     engine = create_sc_engine(f"sqlite:///{path}" if path else "sqlite://")
-    for table in tables:
+    for table in tables + [TableVersion]:
         table.__table__.create(engine)
+    with engine.begin() as connection:
+        write_table_versions(connection, current_table_versions())
     return engine
 
 
@@ -126,7 +131,7 @@ def _server_price(region_id, status=Status.ACTIVE, server_id="1"):
         server_id=server_id,
         allocation=Allocation.ONDEMAND,
         operating_system="Linux",
-        unit="HOUR",
+        unit=PriceUnit.HOUR,
         price=1,
         price_upfront=0,
         price_tiered=[],
@@ -764,13 +769,16 @@ def test_copy_exclude_status_leaves_out_rows_referencing_left_out_rows(tmp_path)
 def test_copy_validates_only_the_copied_rows(tmp_path):
     source = tmp_path / "source.sqlite"
     with Session(_engine(source)) as session:
-        # statuses valid only for servers and databases
-        session.add_all([_region("old", Status.RETIRED), _zone("old", Status.RETIRED)])
         session.add_all([_region("nbg1"), _zone("nbg1")])
+        # statuses valid only for servers and databases
+        invalid = [_region("old", Status.RETIRED), _zone("old", Status.RETIRED)]
         # left out due to its region, also invalid due to its status
         zone = _zone("old", Status.PLANNED_FOR_RETIREMENT)
         zone.zone_id = "planned"
-        session.add(zone)
+        invalid.append(zone)
+        # inserted without the ORM, which validates the rows to hash them
+        for row in invalid:
+            session.execute(type(row).__table__.insert().values(row.model_dump()))
         session.commit()
 
     args = ["copy", "--source", f"sqlite:///{source}", "--target"]

@@ -3,11 +3,12 @@
 from collections import defaultdict
 from enum import Enum
 from hashlib import sha1
-from json import dumps
+from json import dumps, loads
 from math import isinf
 from typing import Any, Dict, Iterable, List, Optional, Union
 
 from rich.progress import Progress
+from sqlalchemy import tuple_
 from sqlmodel import Session, create_engine, select
 
 from .table_bases import ScModel
@@ -63,25 +64,36 @@ def create_sc_engine(connection_string: str, **kwargs):
     return create_engine(connection_string, **kwargs)
 
 
+def database_name(engine) -> str:
+    """URL of the database without its password, for messages."""
+    return engine.url.render_as_string(hide_password=True)
+
+
 def hash_database(
     connection_string: str,
     level: HashLevels = HashLevels.DATABASE,
-    ignored: List[str] = ["observed_at"],
     progress: Optional[Progress] = None,
     exclude_tables: List[ScModel] = [],
 ) -> Union[str, dict]:
-    """Hash the content of a database.
+    """Hash the content of a database by the stored content hashes.
+
+    The hash of a row combines its `content_hash` and `status`, so
+    `observed_at` is not hashed. The table and database hashes are computed
+    from the primary keys and row hashes of their rows.
 
     Args:
         connection_string: SQLAlchemy connection string to connect to the database.
         level: The level at which to apply hashing. Possible values are 'DATABASE' (default), 'TABLE', or 'ROW'.
-        ignored: List of column names to be ignored during hashing.
         progress: Optional progress bar to track the status of the hashing.
         exclude_tables: Optional list of tables not to be hashed.
 
     Returns:
         A single SHA1 hash or dict of hashes, depending on the level.
+
+    Raises:
+        ContentHashError: If the stored hashes are out of date or missing.
     """
+    from .content_hash import check_table_versions
     from .tables import tables as alltables
 
     tables_to_sync = [t for t in alltables if t not in exclude_tables]
@@ -90,12 +102,13 @@ def hash_database(
         tables_task_id = progress.add_task("Hashing tables", total=len(tables_to_sync))
 
     engine = create_engine(connection_string)
+    check_table_versions(engine, tables_to_sync)
 
     with Session(engine) as session:
         hashes = {}
         for table in tables_to_sync:
             table_name = table.get_table_name()
-            hashes[table_name] = table.hash(session, ignored=ignored, progress=progress)
+            hashes[table_name] = table.hash(session, progress=progress)
             if progress:
                 progress.update(tables_task_id, advance=1)
 
@@ -106,6 +119,46 @@ def hash_database(
         hashes = jsoned_hash(hashes)
 
     return hashes
+
+
+def read_rows_by_keys(
+    session: Session,
+    model: ScModel,
+    keys: List[str],
+    progress: Progress,
+    description: str,
+) -> List[dict]:
+    """Read full rows of a table by the JSON dump of their primary keys, in batches.
+
+    Args:
+        session: Database connection.
+        model: Table of the rows.
+        keys: Primary keys of the rows, as dumped by [pk_key][sc_crawler.table_bases.ScModel.pk_key].
+        progress: Progress bar to track the reading.
+        description: Name of the progress bar task.
+
+    Returns:
+        The rows as dicts, with their stored `content_hash` (left out of `model_dump`).
+    """
+    if not keys:
+        return []
+    pks = model.get_columns()["primary_keys"]
+    key_columns = tuple_(*[getattr(model, pk) for pk in pks])
+    task_id = progress.add_task(description, total=len(keys))
+    rows = []
+    for chunk in chunk_list(keys, 500):
+        pk_values = [tuple(loads(key)[pk] for pk in pks) for key in chunk]
+        found = session.exec(select(model).where(key_columns.in_(pk_values))).all()
+        if len(found) != len(chunk):
+            raise RuntimeError(
+                f"Found {len(found)} of {len(chunk)} {model.get_table_name()} rows "
+                "by their primary keys."
+            )
+        rows += [
+            {**obj.model_dump(), "content_hash": obj.content_hash} for obj in found
+        ]
+        progress.update(task_id, advance=len(chunk))
+    return rows
 
 
 def chunk_list(items: List[Any], size: int) -> Iterable[List[Any]]:

@@ -29,7 +29,14 @@ from rich.progress import (
 )
 from rich.table import Table
 from rich.text import Text
-from sqlalchemy import Engine, create_mock_engine, func, inspect, text
+from sqlalchemy import (
+    Engine,
+    create_mock_engine,
+    delete,
+    func,
+    inspect,
+    text,
+)
 from sqlalchemy.engine.reflection import Inspector
 from sqlalchemy.sql import quoted_name
 from sqlmodel import Session, create_engine, select, update
@@ -37,7 +44,18 @@ from typing_extensions import Annotated
 
 from . import __version__
 from . import vendors as vendors_module
-from .alembic_helpers import alembic_cfg, get_revision
+from .alembic_helpers import alembic_cfg, get_revision, schema_heads, upgrade_schema
+from .content_hash import (
+    CONTENT_HASH_VERSION,
+    VERSION_ROW,
+    ContentHashError,
+    check_table_versions,
+    outdated_tables,
+    read_table_versions,
+    rehash_table,
+    table_fingerprint,
+    write_table_versions,
+)
 from .insert import _primary_key_tuple, insert_items
 from .inspector import inspector_task_images
 from .logger import ProgressPanel, ScRichHandler, VendorProgressTracker, logger
@@ -50,6 +68,7 @@ from .tables import (
     ComplianceFramework,
     Country,
     Metadata,
+    TableVersion,
     Vendor,
     tables,
 )
@@ -57,8 +76,9 @@ from .tables_scd import ArchiveRuleScd, tables_scd
 from .utils import (
     HashLevels,
     create_sc_engine,
-    get_row_by_pk,
+    database_name,
     hash_database,
+    read_rows_by_keys,
     table_name_to_model,
 )
 from .workload_profile_scores import recompute_workload_profiles
@@ -193,10 +213,13 @@ def upgrade(
 ):
     """
     Upgrade the database schema to a given (default: most recent) revision.
+
+    Run `sc-crawler rehash` after the upgrade, as a migration can leave the
+    stored content hashes out of date.
     """
     engine = create_engine(connection_string)
     with engine.begin() as connection:
-        command.upgrade(alembic_cfg(connection, scd), revision, sql)
+        upgrade_schema(connection, revision, scd, sql)
 
 
 @alembic_app.command()
@@ -333,8 +356,17 @@ def metadata_delete(
 def hash_command(
     connection_string: options.connection_string = "sqlite:///sc-data-all.db",
 ):
-    """Print the hash of the content of a database."""
-    print(hash_database(connection_string))
+    """Print the hash of the content of a database.
+
+    Computed from the stored content hashes and the statuses of the rows,
+    so `observed_at` is not hashed. Use `sc-crawler rehash --check` to compare
+    the stored hashes with the rows.
+    """
+    try:
+        print(hash_database(connection_string))
+    except ContentHashError as exc:
+        print(exc)
+        raise typer.Exit(code=1)
 
 
 @cli.command()
@@ -364,12 +396,20 @@ def copy(
     All rows are copied by default. Use `--exclude-status` to leave out rows,
     e.g. the archived records that are kept only for history. Rows referencing
     a left out row (e.g. the zones of an excluded region) are also left out.
+
+    The stored content hashes and table versions are copied unchanged, so
+    the hashes of the source have to be up to date.
     """
 
     source_engine = create_engine(source, pool_pre_ping=True)
     target_engine = create_sc_engine(target, pool_pre_ping=True)
+    try:
+        check_table_versions(source_engine, tables)
+    except ContentHashError as exc:
+        print(exc)
+        raise typer.Exit(code=1)
 
-    for table in tables:
+    for table in tables + [TableVersion]:
         table.__table__.create(target_engine)
 
     progress = Progress(
@@ -441,9 +481,13 @@ def copy(
                             kept.append(row)
                     rows = kept
                 # PostgreSQL JSONB columns lose the key order and older rows
-                # might miss new JSON fields, so normalize as when inserted
+                # might miss new JSON fields, so normalize as when inserted,
+                # keeping the stored hash excluded from model_dump
                 rows = [
-                    table.__validator__.model_validate(dict(row)).model_dump()
+                    {
+                        **table.__validator__.model_validate(dict(row)).model_dump(),
+                        "content_hash": row["content_hash"],
+                    }
                     for row in rows
                 ]
                 if dedupe:
@@ -459,6 +503,7 @@ def copy(
                 copied += len(rows)
                 progress.update(pid, completed=copied)
             progress.update(pid, total=copied)
+        write_table_versions(target_connection, read_table_versions(source_connection))
         command.stamp(alembic_cfg(target_connection), "heads")
 
 
@@ -503,25 +548,31 @@ def sync(
 ):
     """Sync a database to another one.
 
-    Hashing both the `source` and the `target` databases, then
-    comparing hashes and marking for syncing the following records:
+    Reading the primary key, stored content hash and status of each row of
+    both the `source` and the `target` databases, then comparing these and
+    marking for syncing the following records:
 
     - new (rows with primary keys found in `source`, but not found in `target`)
 
-    - update (rows with different values in `source` and in `target`).
+    - update (rows with different content hash or status in `source` and in `target`).
 
     - inactive (rows with primary keys found in `target`, but not found in
       `source`). Rows already archived in `target` are left unchanged, and
       rows matching an archive rule are marked as archived instead of inactive.
+
+    Full rows are read only for the marked records, in batches.
 
     The archive rules (see `sc_crawler.archive_rules`) are also checked: the
     rules of the synced tables referring to records found in neither database
     are reported.
 
     The records marked for syncing are written to the `target` database's
-    standard or SCD tables. When updating the SCD tables, the hashing still
-    happens on the standard tables/views, which are probably based on the
-    most recent records of the SCD tables.
+    standard or SCD tables with their stored content hash. When updating the
+    SCD tables, the comparison still happens on the standard tables/views,
+    which are probably based on the most recent records of the SCD tables.
+
+    The content hashes of the synced tables have to be up to date in both
+    databases, see `sc-crawler rehash`.
     """
 
     source_engine = create_engine(source, pool_pre_ping=True)
@@ -539,6 +590,10 @@ def sync(
         )
         raise typer.Exit(code=1)
 
+    exclude_tables = [
+        t for t in tables if t.get_table_name() not in [t.value for t in sync_tables]
+    ]
+
     ps = Progress(
         TimeElapsedColumn(),
         TextColumn("{task.description}"),
@@ -553,20 +608,21 @@ def sync(
     )
     g = Table.grid(padding=1)
     g.add_row(
-        Panel(ps, title="Hashing source database"),
-        Panel(pt, title="Hashing target database"),
+        Panel(ps, title="Reading source hashes"),
+        Panel(pt, title="Reading target hashes"),
     )
 
-    exclude_tables = [
-        t for t in tables if t.get_table_name() not in [t.value for t in sync_tables]
-    ]
-    with Live(g):
-        source_hash = hash_database(
-            source, level=HashLevels.ROW, progress=ps, exclude_tables=exclude_tables
-        )
-        target_hash = hash_database(
-            target, level=HashLevels.ROW, progress=pt, exclude_tables=exclude_tables
-        )
+    try:
+        with Live(g):
+            source_hash = hash_database(
+                source, level=HashLevels.ROW, progress=ps, exclude_tables=exclude_tables
+            )
+            target_hash = hash_database(
+                target, level=HashLevels.ROW, progress=pt, exclude_tables=exclude_tables
+            )
+    except ContentHashError as exc:
+        print(exc)
+        raise typer.Exit(code=1)
     actions = {
         k: {table: [] for table in source_hash.keys()}
         for k in ["update", "new", "deleted"]
@@ -601,55 +657,47 @@ def sync(
         with Session(source_engine) as session:
             tables_task_id = ps.add_task("Comparing tables", total=len(source_hash))
             for table_name, items in source_hash.items():
-                table_task_id = ps.add_task(table_name, total=len(items))
                 model = table_name_to_model(table_name)
-                for pks_json, item in items.items():
-                    action = None
-                    try:
-                        if item != target_hash[table_name][pks_json]:
-                            action = "update"
-                    except KeyError:
-                        action = "new"
-                    if action:
-                        # get the new version of the record from the
-                        # source database and store as JSON for future update
-                        obj = get_row_by_pk(session, model, loads(pks_json))
-                        actions[action][table_name].append(obj.model_dump())
-                    ps.update(table_task_id, advance=1)
+                target_items = target_hash[table_name]
+                keys = {"new": [], "update": []}
+                for key, row_hash in items.items():
+                    if key not in target_items:
+                        keys["new"].append(key)
+                    elif row_hash != target_items[key]:
+                        keys["update"].append(key)
+                # read the new version of the changed records from the source
+                for action, action_keys in keys.items():
+                    actions[action][table_name] = read_rows_by_keys(
+                        session, model, action_keys, ps, f"{table_name} ({action})"
+                    )
                 ps.update(tables_task_id, advance=1)
 
         # compare old records with new
         with Session(target_engine) as session:
             tables_task_id = pt.add_task("Comparing tables", total=len(target_hash))
             for table_name, items in target_hash.items():
-                table_task_id = pt.add_task(table_name, total=len(items))
                 model = table_name_to_model(table_name)
-                missing = [k for k in items if k not in source_hash[table_name]]
-                if missing:
-                    # look up the status of all rows at once instead of
-                    # loading the rows found only in the target one by one
-                    pks = model.get_columns()["primary_keys"]
-                    rows = session.exec(
-                        select(*[getattr(model, pk) for pk in pks], model.status)
-                    )
-                    statuses = {
-                        model.pk_key(dict(zip(pks, row[:-1]))): row[-1] for row in rows
-                    }
-                for key in missing:
+                statuses = {}
+                for key, row_hash in items.items():
+                    if key in source_hash[table_name]:
+                        continue
                     # archived rows are kept as-is, the others are set to
                     # ARCHIVED or INACTIVE unless already having that status
-                    if statuses[key] == Status.ARCHIVED:
+                    current = Status(row_hash.rpartition(":")[2])
+                    if current == Status.ARCHIVED:
                         continue
-                    pk = loads(key)
                     status = Status.INACTIVE
-                    if model.is_archived(pk):
+                    if model.is_archived(loads(key)):
                         status = Status.ARCHIVED
-                    if statuses[key] != status:
-                        obj = get_row_by_pk(session, model, pk).model_dump()
-                        obj["status"] = status
-                        obj["observed_at"] = datetime.now(UTC)
-                        actions["deleted"][table_name].append(obj)
-                pt.update(table_task_id, advance=len(items))
+                    if current != status:
+                        statuses[key] = status
+                rows = read_rows_by_keys(
+                    session, model, list(statuses), pt, f"{table_name} (deleted)"
+                )
+                for row in rows:
+                    row["status"] = statuses[model.pk_key(row)]
+                    row["observed_at"] = datetime.now(UTC)
+                actions["deleted"][table_name] = rows
                 pt.update(tables_task_id, advance=1)
 
     # check if the records referenced by the archive rules exist
@@ -743,7 +791,7 @@ def dump(
         typer.Option(
             help="Column names to exclude from JSON output. Can be specified multiple times."
         ),
-    ] = ["observed_at"],
+    ] = ["observed_at", "content_hash"],
 ):
     """
     Export database records to JSON files organized by primary keys.
@@ -971,7 +1019,12 @@ def pull(
         # alembic upgrade to ensure using the most recent version of the schemas
         engine = create_sc_engine(connection_string, pool_pre_ping=True)
         with engine.begin() as connection:
-            command.upgrade(alembic_cfg(connection, force_logging=False), "heads")
+            upgrade_schema(connection, force_logging=False)
+        try:
+            check_table_versions(engine, tables)
+        except ContentHashError as exc:
+            print(exc)
+            raise typer.Exit(code=1)
 
         with Session(engine) as session:
             # reset status of static objects to phase out old records
@@ -1196,6 +1249,135 @@ def archived_by_command(
                 str(first_seen) if first_seen else "unknown",
             )
         Console().print(table)
+
+
+@cli.command()
+def rehash(
+    connection_string: options.connection_string = "sqlite:///sc-data-all.db",
+    all_tables: Annotated[
+        bool,
+        typer.Option("--all", help="Recompute every table, also the up to date ones."),
+    ] = False,
+    rehash_tables: Annotated[
+        Optional[List[Tables]],
+        typer.Option(
+            "--tables",
+            help="Recompute only these tables (and their SCD tables). Can be specified multiple times.",
+        ),
+    ] = None,
+    check: Annotated[
+        bool,
+        typer.Option(
+            help="Write nothing, only report the rows with a missing or different content hash."
+        ),
+    ] = False,
+    batch_size: Annotated[
+        int, typer.Option(help="Number of rows read and updated at once.")
+    ] = 100_000,
+):
+    """
+    Recompute the stored content hashes of the out-of-date tables.
+
+    A table is out of date if its row in `zzz_table_versions` is missing or
+    differs from the fingerprint of its hashed columns, and all tables are if
+    the hash version differs. Both the standard and the SCD table of a table
+    are recomputed, if present in the database. `observed_at` is kept
+    unchanged. Run it after every schema upgrade, while no other command
+    writes to the database.
+
+    With `--check`, all tables (or the given ones) are compared with the
+    computed hashes, without writing anything, and the command fails if any
+    row has a missing or different hash.
+
+    In the SCD tables, only the latest version of each row is rehashed and
+    checked, as returned by the views: only these are compared by their
+    hashes. The older versions keep their stored hash, as written at the
+    time, or `NULL`.
+    """
+    engine = create_sc_engine(connection_string, pool_pre_ping=True)
+    database = database_name(engine)
+    with engine.connect() as connection:
+        revision = get_revision(connection)
+    heads = schema_heads()
+    if revision not in heads:
+        print(
+            f"{database} is at schema revision {revision}, not at {', '.join(heads)}: "
+            "run `sc-crawler schemas upgrade` first."
+        )
+        raise typer.Exit(code=1)
+
+    selected = tables
+    if rehash_tables:
+        selected = [table_name_to_model(t.value) for t in rehash_tables]
+    existing = set(inspect(engine).get_table_names())
+    relations = {
+        model: [m for m in (model, model.get_scd()) if m.get_table_name() in existing]
+        for model in tables
+    }
+
+    progress = Progress(
+        TimeElapsedColumn(),
+        TextColumn("{task.description}"),
+        BarColumn(),
+        MofNCompleteColumn(),
+    )
+
+    if check:
+        results = Table(title="Content hash check")
+        results.add_column("Table", no_wrap=True)
+        results.add_column("Missing hashes", justify="right")
+        results.add_column("Different hashes", justify="right")
+        examples = []
+        with Live(Panel(progress, title="Checking tables", expand=False)):
+            for model in selected:
+                for relation in relations[model]:
+                    mismatches = rehash_table(
+                        engine, relation, False, batch_size, progress
+                    )
+                    results.add_row(
+                        relation.get_table_name(),
+                        *[str(len(keys)) for keys in mismatches.values()],
+                    )
+                    for kind, keys in mismatches.items():
+                        examples += [
+                            f"{relation.get_table_name()} ({kind}): {key}"
+                            for key in keys[:5]
+                        ]
+        console = Console()
+        console.print(results)
+        for example in examples:
+            console.print(example)
+        if examples:
+            raise typer.Exit(code=1)
+        return
+
+    with engine.begin() as connection:
+        stored = read_table_versions(connection)
+        if stored.get(VERSION_ROW) != str(CONTENT_HASH_VERSION):
+            # the rows of the tables describe hashes of another version
+            connection.execute(delete(TableVersion.__table__))
+            stored = {VERSION_ROW: str(CONTENT_HASH_VERSION)}
+            write_table_versions(connection, stored)
+    if all_tables or rehash_tables:
+        todo = selected
+    else:
+        todo = outdated_tables(stored, tables)
+    if not todo:
+        print(f"The content hashes of {database} are up to date.")
+        return
+
+    with Live(Panel(progress, title="Rehashing tables", expand=False)):
+        for model in todo:
+            for relation in relations[model]:
+                rehash_table(engine, relation, True, batch_size, progress)
+            with engine.begin() as connection:
+                write_table_versions(
+                    connection, {model.get_table_name(): table_fingerprint(model)}
+                )
+    print(
+        f"Rehashed {len(todo)} table(s) of {database}: "
+        + ", ".join(m.get_table_name() for m in todo)
+    )
 
 
 if __name__ == "__main__":
