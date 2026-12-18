@@ -1334,7 +1334,8 @@ def test_alicloud_inventory_databases_maps_editions_and_lifecycle():
     basic = rows["pg.n2.2c.1m"]
     assert basic["status"] == Status.ACTIVE
     assert basic["family"] == "General Purpose"
-    assert basic["series"] == "pg.n2"
+    # no series: the API has none, pg.n2 of the class code is not one
+    assert basic["series"] is None
     assert basic["vcpus"] == 2
     assert basic["memory_amount"] == 4096
     assert basic["description"] == (

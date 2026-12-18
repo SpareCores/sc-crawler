@@ -891,7 +891,7 @@ def test_gcp_compatible_storage_names():
     )
     # A4X Max has Throughput, plain A4X does not
     assert "hyperdisk-throughput" in _compatible_storage_names(
-        _srv("a4x-maxgpu-4g-metal", "a4x", "GB300")
+        _srv("a4x-maxgpu-4g-metal", "a4x-max", "GB300")
     )
     assert "hyperdisk-throughput" not in _compatible_storage_names(
         _srv("a4x-highgpu-4g", "a4x", "GB200")
@@ -916,8 +916,9 @@ def test_gcp_compatible_storage_names():
     assert not any(n.startswith("hyperdisk") for n in names)
 
 
-def test_gcp_search_servers_shared_core_series_is_n1():
-    # f1-micro and g1-small belong to the N1 series, other series keep the name prefix
+def test_gcp_search_servers_series():
+    # f1-micro and g1-small belong to the N1 series, A4X Max is its own series,
+    # TPU machine types have none, other series keep the name prefix
     machines = [
         SimpleNamespace(
             id=i,
@@ -931,7 +932,17 @@ def test_gcp_search_servers_shared_core_series_is_n1():
             accelerators=[],
             bundled_local_ssds=None,
         )
-        for i, name in enumerate(["f1-micro", "g1-small", "n2d-standard-96"])
+        for i, name in enumerate(
+            [
+                "f1-micro",
+                "g1-small",
+                "n2d-standard-96",
+                "a4x-highgpu-4g",
+                "a4x-maxgpu-4g-metal",
+                "ct5lp-hightpu-1t",
+                "tpu7x-standard-4t",
+            ]
+        )
     ]
     with patch("sc_crawler.vendors._gcp._servers", return_value=machines):
         rows = _search_servers("us-central1-a")
@@ -940,18 +951,23 @@ def test_gcp_search_servers_shared_core_series_is_n1():
         "f1-micro": "n1",
         "g1-small": "n1",
         "n2d-standard-96": "n2d",
+        "a4x-highgpu-4g": "a4x",
+        "a4x-maxgpu-4g-metal": "a4x-max",
+        "ct5lp-hightpu-1t": None,
+        "tpu7x-standard-4t": None,
     }
 
 
 def test_gcp_compatible_storage_names_undocumented_tpu_copy_siblings():
     # no doc lists tpu7 and ct4p disks: they follow tpu7x and ct5lp
-    for name, series, sibling in [
-        ("tpu7-standard-4t", "tpu7", ("tpu7x-standard-4t", "tpu7x")),
-        ("ct4p-hightpu-4t", "ct4p", ("ct5lp-hightpu-4t", "ct5lp")),
+    # (TPU machine types have no series, the name prefix finds their table row)
+    for name, sibling in [
+        ("tpu7-standard-4t", "tpu7x-standard-4t"),
+        ("ct4p-hightpu-4t", "ct5lp-hightpu-4t"),
     ]:
-        names = _compatible_storage_names(_srv(name, series))
+        names = _compatible_storage_names(_srv(name, None))
         assert names
-        assert names == _compatible_storage_names(_srv(*sibling))
+        assert names == _compatible_storage_names(_srv(sibling, None))
 
 
 def test_gcp_unknown_storage_series_is_unknown_and_warned_once():
@@ -976,8 +992,8 @@ def test_gcp_every_family_series_has_storage_support():
         series
         for series in _SERIES_TO_FAMILY
         if _support_key(_srv(f"{series}-x", series)) not in supported
-        # A3 and A4X are split by GPU model in the storage tables
-        and series not in ("a3", "a4x")
+        # A3 is split by GPU model in the storage tables
+        and series != "a3"
         # f1 and g1 are name prefixes only, their series is n1
         and series not in ("f1", "g1")
     ]

@@ -149,11 +149,12 @@ _API_CATEGORIES = {
     "t4g": "General Purpose",
     "c7i-flex": "Compute Optimized",
     "r8g": "Memory Optimized",
-    "u-12tb1": "Memory Optimized",
+    "u-1": "Memory Optimized",
     "i4i": "Storage Optimized",
     "p5": "Accelerated Computing",
     "p6-b200": "Accelerated Computing",
     "trn2": "Accelerated Computing",
+    "u7i": "Memory Optimized",
     "f1": "Accelerated Computing",
     "g3s": "Accelerated Computing",
     "p2": "Accelerated Computing",
@@ -1161,15 +1162,19 @@ def test_aws_inventory_database_storage_prices_skip_missing_catalog():
         ("t4g.micro", "t4g", "General Purpose"),
         # not in the Pricing API, categories from the docs dict
         ("mac2-m1ultra.metal", "mac2-m1ultra", "General Purpose"),
-        ("trn2u.48xlarge", "trn2u", "Accelerated Computing"),
-        ("u7inh-32tb.480xlarge", "u7inh-32tb", "Memory Optimized"),
         ("c7i-flex.large", "c7i-flex", "Compute Optimized"),
         ("r8g.xlarge", "r8g", "Memory Optimized"),
-        ("u-12tb1.112xlarge", "u-12tb1", "Memory Optimized"),
         ("i4i.large", "i4i", "Storage Optimized"),
         ("p5.48xlarge", "p5", "Accelerated Computing"),
         ("p6-b200.48xlarge", "p6-b200", "Accelerated Computing"),
         ("trn2.48xlarge", "trn2", "Accelerated Computing"),
+        # listed on the page of another series: the U7i, U-1 and Trn2 pages
+        ("u7i-12tb.224xlarge", "u7i", "Memory Optimized"),
+        ("u7in-16tb.224xlarge", "u7i", "Memory Optimized"),
+        ("u7inh-32tb.480xlarge", "u7i", "Memory Optimized"),
+        ("u-3tb1.56xlarge", "u-1", "Memory Optimized"),
+        ("u-12tb1.112xlarge", "u-1", "Memory Optimized"),
+        ("trn2u.48xlarge", "trn2", "Accelerated Computing"),
         ("hpc7a.96xlarge", "hpc7a", "High Performance Computing"),
         # retired types, still listed by the Pricing API
         ("f1.2xlarge", "f1", "Accelerated Computing"),
@@ -1213,6 +1218,8 @@ def test_aws_server_series_categories_from_pricing_products():
         _product("m5n.xlarge", "General Purpose"),
         _product("i7ie.large", "Storage Optimized"),
         _product("p6-b200.48xlarge", "Accelerated Computing"),
+        # the U7i types are one series
+        _product("u7in-16tb.224xlarge", "Memory Optimized"),
         # no category: ignored
         _product("nocategory.large"),
         # no instance type, e.g. other products
@@ -1225,6 +1232,7 @@ def test_aws_server_series_categories_from_pricing_products():
         "m5n": "General Purpose",
         "i7ie": "Storage Optimized",
         "p6-b200": "Accelerated Computing",
+        "u7i": "Memory Optimized",
     }
 
 

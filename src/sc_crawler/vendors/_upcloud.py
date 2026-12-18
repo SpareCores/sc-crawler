@@ -588,15 +588,6 @@ def _server_family(server: dict):
     return None
 
 
-def _server_series(server_data: dict, gpu_count):
-    """Series of a plan: the GPU model of GPU plans, otherwise None.
-
-    UpCloud has no hardware line or generation inside a plan type, so no series is
-    made up for the other plans.
-    """
-    return server_data.get("gpu_model") if gpu_count else None
-
-
 def _parse_server_name(name, family=None):
     """Extract the plan specs and description from the server id.
 
@@ -999,7 +990,8 @@ def inventory_servers(vendor):
                     "display_name": server["name"],
                     "description": server_data["description"],
                     "family": family,
-                    "series": _server_series(server_data, gpu_count),
+                    # the plans API has no series field, the GPU model is not one
+                    "series": None,
                     "vcpus": server["core_number"],
                     # all plans are KVM VMs, also the GPU plans with GPU passthrough
                     # (dedicated GPU clusters are a separate product, not in the API):

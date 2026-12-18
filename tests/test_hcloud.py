@@ -15,7 +15,6 @@ from sc_crawler.vendors._hcloud import (
     _retired_servers,
     _server_cpu,
     _server_family,
-    _server_series,
     _warn_unknown_server,
     inventory_servers,
 )
@@ -194,39 +193,34 @@ def test_hcloud_inventory_servers_maps_compatible_storage_ids():
 
 
 @pytest.mark.parametrize(
-    "name,category,family,series",
+    "name,category,family",
     [
-        ("cx23", "cost_optimized", "Cost Optimized", "cx"),
-        ("cax11", "cost_optimized", "Cost Optimized", "cax"),
-        ("cpx31", "regular_purpose", "Regular Purpose", "cpx"),
-        ("ccx53", "general_purpose", "General Purpose", "ccx"),
+        ("cx23", "cost_optimized", "Cost Optimized"),
+        ("cax11", "cost_optimized", "Cost Optimized"),
+        ("cpx31", "regular_purpose", "Regular Purpose"),
+        ("ccx53", "general_purpose", "General Purpose"),
     ],
 )
-def test_hcloud_server_family_and_series(name, category, family, series):
+def test_hcloud_server_family(name, category, family):
     server = SimpleNamespace(name=name, category=category)
     assert _server_family(server) == family
-    assert _server_series(server) == series
 
 
-def test_hcloud_unknown_family_and_series_are_empty_and_warned_once():
+def test_hcloud_unknown_family_is_empty_and_warned_once():
     _warn_unknown_server.cache_clear()
     unknown = SimpleNamespace(name="123-new", category=None)
     with patch("sc_crawler.vendors._hcloud.logger") as logger:
         assert _server_family(unknown) is None
         assert _server_family(unknown) is None
-        assert _server_series(unknown) is None
-        assert _server_series(unknown) is None
         # known values do not warn
         known = SimpleNamespace(name="cx23", category="cost_optimized")
         assert _server_family(known) == "Cost Optimized"
-        assert _server_series(known) == "cx"
     warnings = [call.args[0] for call in logger.warning.call_args_list]
-    assert len(warnings) == 2
+    assert len(warnings) == 1
     assert "family of 123-new" in warnings[0]
-    assert "series of 123-new" in warnings[1]
 
 
-def test_hcloud_inventory_servers_sets_series():
+def test_hcloud_inventory_servers_has_no_series():
     server = SimpleNamespace(
         id=1,
         name="cx22",
@@ -249,7 +243,8 @@ def test_hcloud_inventory_servers_sets_series():
     ):
         rows = inventory_servers(SimpleNamespace(vendor_id="hcloud", servers=[]))
     assert rows[0]["family"] == "Cost Optimized"
-    assert rows[0]["series"] == "cx"
+    # the API has no series: not made up from the name letters
+    assert rows[0]["series"] is None
 
 
 def test_hcloud_retired_servers_are_known_ones_missing_from_the_api():
