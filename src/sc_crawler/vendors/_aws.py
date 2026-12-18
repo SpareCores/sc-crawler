@@ -361,8 +361,10 @@ def _price_list_server_ids() -> Tuple[set[str], set[str]]:
 
 
 # End of sale dates of EC2 instance types (documented, except where a rule says
-# otherwise), used as the retirement date of the RETIRED ones. There is no such
-# field in the APIs, and the previous generation types are listed without dates:
+# otherwise), stored as the retirement date of the RETIRED ones only: the status
+# comes from the EC2 offerings and the price list, not from these dates. There is
+# no such field in the APIs, and the previous generation types are listed without
+# dates:
 # https://docs.aws.amazon.com/ec2/latest/instancetypes/pg.html
 # Rule format: (compiled regex on the instance type, retirement date).
 _AWS_EC2_RETIREMENT_RULES = (
