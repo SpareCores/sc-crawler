@@ -2,16 +2,15 @@
 
 Breaking changes:
 
-- `Server.series` and `Database.series` columns: only the series the vendor
-  defines, empty otherwise, instead of a value made up from the server or plan
-  name. Empty now: `hcloud` (was e.g. `cx`), `ovh` (e.g. `b3`, `l40s`, and
-  `db1` for databases), `upcloud` GPU plans (e.g. `L40S`), `vultr` (e.g.
-  `vc2`, `vhp-amd`, and the GPU model `a100` of the GPU plans, also for
-  databases), `alicloud` databases (e.g. `pg.x4`) and the `gcp` TPU machine
-  types (e.g. `ct5lp`, which the docs call TPU v5e). To group these records,
-  use the `family` column, or the prefix of the server or database name.
-  Servers and databases that the vendor API no longer returns keep their
-  earlier series (#230)
+- `alicloud`: the series of the databases is the edition, as in the "Series"
+  column of the Alibaba Cloud docs: `Basic`, `High-availability` or `Cluster`
+  (was the start of the instance type, e.g. `pg.x4` of `pg.x4.large.2c`: use
+  the database name to group by it). Databases that the API no longer returns
+  keep their earlier series (#230)
+- `gcp`: the series of the TPU machine types is their TPU version, as the
+  Google docs group them: e.g. `v5e` (was `ct5lp`), `v6e` (was `ct6e`) and
+  `v7x` (was `tpu7x`); empty for `tpu7`, which no doc lists. The earlier value
+  is the prefix of the server name (#230)
 
 New features:
 

@@ -621,6 +621,14 @@ entries:
     evidence: audit-runs/2026-11-20.tar.xz
     date: 2026-11-20
   - vendor: ovh
+    type: SERIES_SPLIT
+    page: "^prices$"
+    verdict: expected
+    note: "The prices page groups flavors by category (General Purpose, Compute/Memory Optimised, GPU Instances), not by series."
+    by: claude (claude-code)
+    evidence: audit-runs/2026-11-20.tar.xz
+    date: 2026-11-20
+  - vendor: ovh
     type: NO_PRICES_EXTRACTED
     page: "^postgresql$"
     verdict: expected
@@ -1048,6 +1056,14 @@ entries:
     field: continuous_backups_days
     verdict: to_verify
     note: "The page says Hobbyist plans have no backups ('None'); we store NULL instead of 0 for the hobbyist plans. Decide whether 0 should be stored."
+    by: claude (opus, DEV-1155 audit)
+    evidence: audit-runs/2026-12-04.tar.xz
+    date: 2026-12-04
+  - vendor: vultr
+    type: SERIES_MERGED
+    page: "^vx1$"
+    verdict: false_positive
+    note: "The same series is spelled 'General Purpose (`vx1-g-`)' on the VX1 docs and 'VX1 General Purpose' on the pricing page."
     by: claude (opus, DEV-1155 audit)
     evidence: audit-runs/2026-12-04.tar.xz
     date: 2026-12-04

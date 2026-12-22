@@ -797,6 +797,14 @@ def _get_server_family(commercial: dict) -> str | None:
     return _BRICK_SUBTYPE_FAMILY.get(commercial.get("brickSubtype"))
 
 
+def _get_server_series(server_id: str) -> str | None:
+    """Server series from the flavor name prefix, e.g. b3 for b3-16, l40s for l40s-90.
+
+    Flavors of the same prefix are kept together, e.g. t1-le-45 is in the t1 series.
+    """
+    return server_id.lower().split("-")[0] or None
+
+
 def _get_gpu_info(
     flavor_name: str,
 ) -> tuple[int, int | None, str | None, str | None, str | None]:
@@ -1374,9 +1382,7 @@ def inventory_servers(vendor) -> list[dict]:
             "display_name": name,
             "description": describe(storages),
             "family": family,
-            # the catalog has no series field, the flavor name prefix (b3 of b3-8,
-            # l40s of l40s-90) is only a naming convention
-            "series": None,
+            "series": _get_server_series(server_id),
             "vcpus": vcpus,
             # Metal instances are physical servers, the others run on KVM (also
             # verified from lscpu on B3-8 instance on 2025-11-17):
@@ -1964,8 +1970,8 @@ def inventory_databases(vendor):
                 "engine_versions": sorted(engine_versions),
                 # Service plan tier (Essential, Production, Advanced, ...).
                 "family": plan_label,
-                # the API has no series field, see inventory_servers
-                "series": None,
+                # hardware of the plan: b3 (General Purpose) or db1 (DBaaS only flavor)
+                "series": _get_server_series(flavor_name),
                 "vcpus": vcpus,
                 "memory_amount": memory * _MIB_PER_GIB if memory is not None else None,
                 "storage_size": storage_size,

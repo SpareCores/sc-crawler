@@ -52,7 +52,7 @@ _COMMENTS = (
         "database",
         "series",
         "Hardware line and generation of the database, matching the series of the server it runs on, where known.",
-        "Hardware line and generation of the database as named by the vendor, matching the series of the server it runs on, where known. Empty if the vendor does not define one.",
+        "Line of the database as named by the vendor: the series of the server it runs on where known, or e.g. the edition (Alibaba Cloud). Empty if the vendor does not define one.",
     ),
 )
 

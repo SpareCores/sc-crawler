@@ -3908,9 +3908,10 @@ def inventory_databases(vendor):
                         + f" ({', '.join(filter(None, description_parts))})"
                     ),
                     "family": family,
-                    # the API has no series field; the docs call the edition (e.g.
-                    # High-availability) "series", pg.x4 of pg.x4.large.2c is not one
-                    "series": None,
+                    # the docs list the edition in their "Series" column (e.g.
+                    # High-availability series), pg.x4 of pg.x4.large.2c is not one
+                    # https://www.alibabacloud.com/help/en/rds/apsaradb-rds-for-postgresql/primary-apsaradb-rds-for-postgresql-instance-types
+                    "series": edition["name"].removesuffix(" Edition"),
                     # the underlying ECS instance type is not disclosed, neither by
                     # ListClasses, DescribeClassDetails nor DescribeAvailableClasses
                     "server_id": None,

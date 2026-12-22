@@ -918,7 +918,8 @@ def test_gcp_compatible_storage_names():
 
 def test_gcp_search_servers_series():
     # f1-micro and g1-small belong to the N1 series, A4X Max is its own series,
-    # TPU machine types have none, other series keep the name prefix
+    # TPU machine types are in their TPU version (none if undocumented), other
+    # series keep the name prefix
     machines = [
         SimpleNamespace(
             id=i,
@@ -939,8 +940,12 @@ def test_gcp_search_servers_series():
                 "n2d-standard-96",
                 "a4x-highgpu-4g",
                 "a4x-maxgpu-4g-metal",
+                "ct3p-hightpu-4t",
+                "ct5l-hightpu-1t",
                 "ct5lp-hightpu-1t",
+                "ct6e-standard-1t",
                 "tpu7x-standard-4t",
+                "tpu7-standard-4t",
             ]
         )
     ]
@@ -953,21 +958,25 @@ def test_gcp_search_servers_series():
         "n2d-standard-96": "n2d",
         "a4x-highgpu-4g": "a4x",
         "a4x-maxgpu-4g-metal": "a4x-max",
-        "ct5lp-hightpu-1t": None,
-        "tpu7x-standard-4t": None,
+        "ct3p-hightpu-4t": "v3",
+        "ct5l-hightpu-1t": "v5e",
+        "ct5lp-hightpu-1t": "v5e",
+        "ct6e-standard-1t": "v6e",
+        "tpu7x-standard-4t": "v7x",
+        "tpu7-standard-4t": None,
     }
 
 
 def test_gcp_compatible_storage_names_undocumented_tpu_copy_siblings():
     # no doc lists tpu7 and ct4p disks: they follow tpu7x and ct5lp
-    # (TPU machine types have no series, the name prefix finds their table row)
+    # (the name prefix finds the table row of TPU machine types, not the series)
     for name, sibling in [
-        ("tpu7-standard-4t", "tpu7x-standard-4t"),
-        ("ct4p-hightpu-4t", "ct5lp-hightpu-4t"),
+        ("tpu7-standard-4t", ("tpu7x-standard-4t", "v7x")),
+        ("ct4p-hightpu-4t", ("ct5lp-hightpu-4t", "v5e")),
     ]:
         names = _compatible_storage_names(_srv(name, None))
         assert names
-        assert names == _compatible_storage_names(_srv(sibling, None))
+        assert names == _compatible_storage_names(_srv(*sibling))
 
 
 def test_gcp_unknown_storage_series_is_unknown_and_warned_once():

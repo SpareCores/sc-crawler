@@ -250,10 +250,11 @@ in several of ours) and `SERIES_MERGED` (several vendor series in one of ours) a
 usually real bugs in the series rules of the vendor module; `SERIES_NAME` is a
 spelling difference only, triaged as `expected` (one entry per pattern) once the
 naming is accepted.
-Our `series` is only what the vendor defines, NULL otherwise (not made up from
-the SKU name): the servers of Hetzner, OVH, UpCloud and Vultr, the databases of
-OVH, UpCloud, Vultr and Alibaba (RDS), and the GCP TPU machine types have none.
-The series check skips such rows (`series_missing_in_db` in the stats); do not
+Our `series` is what the vendor calls a line of servers, also when the API has
+no such field (e.g. a "plan" at Hetzner, a "range" at OVH, the GPU family at
+Vultr, the edition at Alibaba RDS, the TPU version at GCP), and NULL when there
+is none (e.g. the UpCloud plans without GPU, the Vultr bare metal plans). The
+series check skips NULL rows (`series_missing_in_db` in the stats); do not
 report them as missing.
 
 Storage findings (`STORAGE_IDS_MISSING`, `STORAGE_IDS_EMPTY`) check our data

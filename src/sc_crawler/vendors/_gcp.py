@@ -560,8 +560,13 @@ def _is_n1_memory_optimized(server_name: str) -> bool:
 
 def _support_key(server: dict) -> str:
     """Map our series to the row names Google uses in the table."""
-    # TPU machine types have no series, their table rows use the name prefix
-    series = server["series"] or server["name"].split("-")[0]
+    name_prefix = server["name"].split("-")[0]
+    # the series of TPU machine types is their TPU version (v5e), but their table
+    # rows use the name prefix (ct5lp)
+    if _SERIES_TO_FAMILY.get(name_prefix) == "TPU Machines":
+        series = name_prefix
+    else:
+        series = server["series"]
     gpu = server["accelerator_model"]
     if series == "a3":
         return "a3-h200" if gpu == "H200" else "a3-h100"
@@ -1305,10 +1310,11 @@ def _search_servers(zone_name: str) -> List[dict]:
             # https://docs.cloud.google.com/compute/docs/machine-resource
             series = "a4x-max"
         elif _SERIES_TO_FAMILY.get(name_prefix) == "TPU Machines":
-            # TPU machine types are in no machine series: the docs name TPU versions
-            # (TPU v5e for ct5lp-hightpu-1t), not the machine type name prefix
-            # https://docs.cloud.google.com/tpu/docs/v5e
-            series = None
+            # Google groups TPU machine types by TPU version (TPU v5e for
+            # ct5lp-hightpu-1t), not by the name prefix; None if the version is
+            # not documented (tpu7)
+            # https://docs.cloud.google.com/compute/docs/tpus/tpu-machines
+            series = _GCP_ACCELERATOR.get(name_prefix, (None,))[0]
         zone_servers.append(
             {
                 "server_id": str(server.id),

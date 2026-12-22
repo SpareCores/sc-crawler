@@ -16,8 +16,10 @@ from sc_crawler.table_fields import (
 from sc_crawler.vendors._vultr import (
     _database_description,
     _database_family,
+    _database_series,
     _server_description,
     _server_family,
+    _server_series,
     _warn_unknown,
     inventory_database_prices,
     inventory_database_storage_prices,
@@ -93,24 +95,6 @@ def test_vultr_inventory_servers_status_from_locations():
     assert by_id["vbm-6c-32gb"]["bootable_storage_ids"] == []
     assert by_id["vc2-1c-1gb"]["hypervisor"] == Hypervisor.KVM
     assert by_id["vbm-6c-32gb"]["hypervisor"] == Hypervisor.BARE_METAL
-
-
-def test_vultr_inventory_servers_have_no_series():
-    """The plans API has no series field: not made up from the plan id."""
-    vendor = Mock(vendor_id="vultr")
-    gpu = _plan("vcg-a100-12c-120g-80vram", ["ewr"]) | {"type": "vdm"}
-    with (
-        patch(
-            "sc_crawler.vendors._vultr._get_plans",
-            return_value=[_plan("vc2-1c-1gb", ["ewr"]), gpu],
-        ),
-        patch(
-            "sc_crawler.vendors._vultr._get_plans_metal",
-            return_value=[_metal_plan("vbm-6c-32gb", ["ewr"])],
-        ),
-    ):
-        rows = inventory_servers(vendor)
-    assert [row["series"] for row in rows] == [None, None, None]
 
 
 def test_vultr_inventory_servers_vx1_boots_from_high_perf_block_storage():
@@ -292,8 +276,8 @@ def test_vultr_inventory_databases_maps_plans_and_versions():
     )
     assert by_id["vultr-dbaas-business-cc-2-80-4"]["engine_versions"] == ["15", "16"]
     assert by_id["vultr-dbaas-business-cc-2-80-4"]["family"] == "Business"
-    # the API has no series, the description keeps the tier and hardware text
-    assert by_id["vultr-dbaas-business-cc-2-80-4"]["series"] is None
+    # the series is the hardware, the description keeps the tier and hardware text
+    assert by_id["vultr-dbaas-business-cc-2-80-4"]["series"] == "vc2"
     # storage is bundled in the plan: nothing to attach, which is not the same as unknown
     assert by_id["vultr-dbaas-business-cc-2-80-4"]["compatible_storage_ids"] == []
     assert (
@@ -400,26 +384,27 @@ def test_vultr_inventory_database_storage_collectors_are_empty():
 
 
 @pytest.mark.parametrize(
-    "plan_type,plan_id,family",
+    "plan_type,plan_id,family,series",
     [
         # ids from the live public /v2/plans and /v2/plans-metal responses
-        ("vc2", "vc2-1c-0.5gb", "Cloud Compute"),
-        ("vhf", "vhf-2c-2gb", "High Frequency Compute"),
-        ("vhp", "vhp-2c-4gb-amd", "High Performance"),
-        ("vhp", "vhp-1c-1gb-intel", "High Performance"),
-        ("voc", "voc-g-1c-4gb-30s-amd", "Optimized Cloud Compute"),
-        ("voc", "voc-m-1c-8gb-50s-amd", "Optimized Cloud Compute"),
-        ("vx1", "vx1-m-2c-16g", "VX1 Cloud Compute"),
-        ("vcg", "vcg-l40s-16c-180g-48vram", "Cloud GPU"),
-        ("vdm", "vcg-a100-12c-120g-80vram", "Dedicated Metal GPU"),
-        ("SSD", "vbm-4c-32gb", "Bare Metal SSD"),
-        ("NVMe", "vbm-24c-384gb-amd", "Bare Metal NVMe"),
-        ("NVMe", "vbm-112c-2048gb-8-h100-gpu", "Bare Metal NVMe"),
+        ("vc2", "vc2-1c-0.5gb", "Cloud Compute", "vc2"),
+        ("vhf", "vhf-2c-2gb", "High Frequency Compute", "vhf"),
+        ("vhp", "vhp-2c-4gb-amd", "High Performance", "vhp-amd"),
+        ("vhp", "vhp-1c-1gb-intel", "High Performance", "vhp-intel"),
+        ("voc", "voc-g-1c-4gb-30s-amd", "Optimized Cloud Compute", "voc-g"),
+        ("voc", "voc-m-1c-8gb-50s-amd", "Optimized Cloud Compute", "voc-m"),
+        ("vx1", "vx1-m-2c-16g", "VX1 Cloud Compute", "vx1-m"),
+        ("vcg", "vcg-l40s-16c-180g-48vram", "Cloud GPU", "l40s"),
+        ("vdm", "vcg-a100-12c-120g-80vram", "Dedicated Metal GPU", "a100"),
+        ("SSD", "vbm-4c-32gb", "Bare Metal SSD", None),
+        ("NVMe", "vbm-24c-384gb-amd", "Bare Metal NVMe", None),
+        ("NVMe", "vbm-112c-2048gb-8-h100-gpu", "Bare Metal NVMe", None),
     ],
 )
-def test_vultr_server_family(plan_type, plan_id, family):
+def test_vultr_server_family_and_series(plan_type, plan_id, family, series):
     server = {"id": plan_id, "type": plan_type}
     assert _server_family(server) == family
+    assert _server_series(server) == series
 
 
 def test_vultr_unknown_plan_type_is_empty_and_warned_once():
@@ -428,32 +413,44 @@ def test_vultr_unknown_plan_type_is_empty_and_warned_once():
     with patch("sc_crawler.vendors._vultr.logger") as logger:
         assert _server_family(new) is None
         assert _server_family(new) is None
+        assert _server_series(new) is None
+        assert _server_series(new) is None
         # known values do not warn
         assert _server_family({"id": "vc2-1c-1gb", "type": "vc2"}) == "Cloud Compute"
     warnings = [call.args[0] for call in logger.warning.call_args_list]
-    assert len(warnings) == 1
+    assert len(warnings) == 2
     assert "family of vzz" in warnings[0]
+    assert "series of vzz-2c-4gb" in warnings[1]
 
 
 @pytest.mark.parametrize(
-    "plan_id,plan_type,family",
+    "plan_id,plan_type,family,series",
     [
-        ("vultr-dbaas-hobbyist-cc-1-25-1", "vdb", "Hobbyist"),
-        ("vultr-dbaas-startup-cc-hp-amd-1-64-2", "cc_hp_amd", "Startup"),
-        ("vultr-dbaas-business-cc-hp-intel-2-128-4", "cc_hp_intel", "Business"),
-        ("vultr-dbaas-premium-occ-gp-1-30-4", "occ_gp", "Premium"),
-        ("vultr-dbaas-premium-occ-so-1-150-8", "occ_so", "Premium"),
+        ("vultr-dbaas-hobbyist-cc-1-25-1", "vdb", "Hobbyist", "vc2"),
+        ("vultr-dbaas-startup-cc-hp-amd-1-64-2", "cc_hp_amd", "Startup", "vhp-amd"),
+        (
+            "vultr-dbaas-business-cc-hp-intel-2-128-4",
+            "cc_hp_intel",
+            "Business",
+            "vhp-intel",
+        ),
+        ("vultr-dbaas-premium-occ-gp-1-30-4", "occ_gp", "Premium", "voc-g"),
+        ("vultr-dbaas-premium-occ-so-1-150-8", "occ_so", "Premium", "voc-s"),
     ],
 )
-def test_vultr_database_family_is_tier(plan_id, plan_type, family):
+def test_vultr_database_family_is_tier_and_series_is_hardware(
+    plan_id, plan_type, family, series
+):
     plan = {"id": plan_id, "type": plan_type}
     assert _database_family(plan) == family
+    assert _database_series(plan) == series
 
 
-def test_vultr_unknown_database_tier_is_empty_and_warned():
+def test_vultr_unknown_database_tier_and_type_are_empty_and_warned():
     _warn_unknown.cache_clear()
     plan = {"id": "vultr-dbaas-enterprise-zz-1-1-1", "type": "zz"}
     with patch("sc_crawler.vendors._vultr.logger") as logger:
         assert _database_family(plan) is None
+        assert _database_series(plan) is None
     warnings = [call.args[0] for call in logger.warning.call_args_list]
-    assert len(warnings) == 1
+    assert len(warnings) == 2

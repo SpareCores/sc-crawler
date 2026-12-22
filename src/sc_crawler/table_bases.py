@@ -1195,8 +1195,8 @@ class DatabaseFields(
     series: Optional[str] = Field(
         default=None,
         description=(
-            "Hardware line and generation of the database as named by the vendor, "
-            "matching the series of the server it runs on, where known. "
+            "Line of the database as named by the vendor: the series of the server "
+            "it runs on where known, or e.g. the edition (Alibaba Cloud). "
             "Empty if the vendor does not define one."
         ),
     )

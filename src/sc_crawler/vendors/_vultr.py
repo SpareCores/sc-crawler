@@ -141,6 +141,18 @@ _PLAN_TYPES: dict[str, str] = {
     "NVMe": "Bare Metal NVMe",
 }
 
+# Series of the managed database plan types: the server plan line they run on, e.g.
+# cc_hp_amd (High Performance AMD) is vhp-amd and occ_gp (Optimized Cloud Compute
+# General Purpose) is voc-g.
+_DATABASE_PLAN_SERIES: dict[str, str] = {
+    "vdb": "vc2",
+    "vc2": "vc2",
+    "cc_hp_amd": "vhp-amd",
+    "cc_hp_intel": "vhp-intel",
+    "occ_gp": "voc-g",
+    "occ_so": "voc-s",
+}
+
 _DATABASE_PLAN_TYPES: dict[str, str] = {
     # Managed DB plan type codes and node-plan tier labels come from:
     # - GET /v2/databases/plans payload (`type`, `id`)
@@ -285,9 +297,9 @@ def _storage_type_from_plan(plan: dict) -> StorageType:
 
 
 @cache
-def _warn_unknown(name: str) -> None:
-    """Warn about a plan without known family, once per name and run."""
-    logger.warning(f"Unknown Vultr plan family of {name}, leaving family empty.")
+def _warn_unknown(field: str, name: str) -> None:
+    """Warn about a plan without known family or series, once per name and run."""
+    logger.warning(f"Unknown Vultr plan {field} of {name}, leaving {field} empty.")
 
 
 def _server_family(server: dict) -> str | None:
@@ -298,8 +310,35 @@ def _server_family(server: dict) -> str | None:
     """
     family = _PLAN_TYPES.get(server["type"])
     if family is None:
-        _warn_unknown(server["type"])
+        _warn_unknown("family", server["type"])
     return family
+
+
+def _server_series(server: dict) -> str | None:
+    """Series of a plan from its id: the hardware line of the plan type.
+
+    E.g. vc2-1c-1gb -> vc2, vhp-2c-4gb-amd -> vhp-amd, voc-g-2c-8gb-50s-amd -> voc-g,
+    vx1-m-2c-16g -> vx1-m. GPU plans get the GPU token (vcg-l40s-16c-... -> l40s). Bare
+    metal plans have no series.
+    """
+    plan_id = server["id"]
+    plan_type = server["type"]
+    parts = plan_id.split("-")
+    series = None
+    if plan_type in ("vc2", "vhf"):
+        series = parts[0]
+    elif plan_type == "vhp" and parts[-1] in ("amd", "intel"):
+        series = f"vhp-{parts[-1]}"
+    elif plan_type in ("voc", "vx1") and len(parts) > 1:
+        series = f"{parts[0]}-{parts[1]}"
+    elif plan_type in ("vcg", "vdm") and len(parts) > 1:
+        series = parts[1]
+    elif plan_type in ("SSD", "NVMe"):
+        # bare metal plans have no series
+        return None
+    if series is None:
+        _warn_unknown("series", plan_id)
+    return series
 
 
 def _database_plan_tier(database_id: str) -> str:
@@ -323,13 +362,22 @@ def _database_family_name(plan: dict) -> str:
 def _database_family(plan: dict) -> str | None:
     """Family of a database plan: the service tier, e.g. Business or Startup.
 
-    The hardware is in the description. Returns None if the plan id has no known tier.
+    The hardware is in the series. Returns None if the plan id has no known tier.
     """
     tier = _database_plan_tier(plan.get("id", ""))
     if not tier:
-        _warn_unknown(plan.get("id", ""))
+        _warn_unknown("family", plan.get("id", ""))
         return None
     return tier.title()
+
+
+def _database_series(plan: dict) -> str | None:
+    """Series of a database plan: the hardware line of its plan type, e.g. vhp-amd."""
+    plan_type = plan.get("type")
+    series = _DATABASE_PLAN_SERIES.get(plan_type)
+    if series is None:
+        _warn_unknown("series", plan.get("id", ""))
+    return series
 
 
 def _database_pitr_days(database_id: str) -> int | None:
@@ -922,8 +970,7 @@ def inventory_servers(vendor):
             "display_name": server["id"],
             "description": description,
             "family": family,
-            # the plans API has no series field, only the plan type (see family)
-            "series": None,
+            "series": _server_series(server),
             "vcpus": vcpus,
             # bare metal plans have no hypervisor, the others run on KVM:
             # https://www.vultr.com/trust-center/
@@ -1267,8 +1314,7 @@ def inventory_databases(vendor):
                 "wire_protocol": DatabaseWireProtocol.POSTGRESQL,
                 "engine_versions": versions,
                 "family": _database_family(plan),
-                # the database plans API has no series field
-                "series": None,
+                "series": _database_series(plan),
                 "vcpus": vcpus,
                 "memory_amount": memory,
                 "storage_size": storage_size,
