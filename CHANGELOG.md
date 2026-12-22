@@ -39,6 +39,13 @@ Improvements:
   processing speed by 5-17%. CPU runs of the smaller models were slowed down by
   up to about 6% in the same period, and their scores have no note. The notes
   go away when the servers are benchmarked again (#227)
+- `aws`: the `Server.retirement_date` column of the RETIRED server types without
+  a date: `f1.*` and `p3.*` December 20, 2025, `g3.*` and `g3s.*` October 31,
+  2025, `g4ad.*` September 1, 2026 (start of the launch restrictions), and `a1.*`
+  December 6, 2026, the day of their last spot price, as AWS has not documented
+  their end of sale (#228)
+- `upcloud`: the `Server.retirement_date` column of the RETIRED Developer,
+  General Purpose, High CPU and High Memory plans is April 16, 2026 (#228)
 - `azure`, `gcp`: the task rules (`block_reasons`) allow benchmarking all
   managed databases that support single-node deployment, and the cheaper tasks
   and `pgbench_postgres_ro_durable` on their underlying servers, despite the
