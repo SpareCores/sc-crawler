@@ -35,7 +35,7 @@ jobs:
       # fails on e.g. unresolved references or undocumented enum values
       - name: Generate the docs
         run: |
-          pip install ".[mkdocs]"
+          pip install ".[docs]"
           python scripts/gen_md_docs.py
 
   # sc-keeper uses the inspector rules from the main branch on top of the PyPI

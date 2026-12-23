@@ -135,6 +135,14 @@ Database migrations:
   `server_scd`, `database` and `database_scd` tables (PostgreSQL only, SQLite
   has no column comments). No rows are changed (#230)
 
+Maintenance:
+
+- The package documentation is only published on
+  [docs.sparecores.com/crawler](https://docs.sparecores.com/crawler): the
+  MkDocs site (sparecores.github.io/sc-crawler) is no longer updated. The
+  `mkdocs` extra is replaced by the `docs` extra with the dependencies of
+  `scripts/gen_md_docs.py` only (#232)
+
 ## v0.13.1 (December 4, 2026)
 
 New features:

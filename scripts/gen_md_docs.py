@@ -1,14 +1,14 @@
 """Generate Markdown docs for the central Spare Cores docs site (Docusaurus).
 
-Renders the API reference of the package with griffe2md, using the same griffe
-extensions and object inventories as mkdocs.yml, and converts the hand-written
-pages in docs/:
+Renders the API reference of the package with griffe2md (with the griffe
+extensions and object inventories below), and converts the hand-written pages
+in docs/:
 
 - cross-references to package objects become links between the generated pages,
 - references to the standard library and other packages link out using their
   Sphinx inventories (objects.inv), others are rendered as plain code,
-- mkdocs-only syntax is converted (autorefs, `<details markdown="1">`, the
-  asciinema player, `!!!` labels),
+- the mkdocs-style syntax of the sources is converted (autorefs,
+  `<details markdown="1">`, the asciinema player, `!!!` labels),
 - each object links to its lines on GitHub instead of showing its source (as
   mkdocstrings' show_source), at the commit the docs are built from.
 
@@ -53,7 +53,7 @@ PACKAGE = "sc_crawler"
 REPO_URL = "https://github.com/SpareCores/sc-crawler"
 BRANCH = "main"
 
-# same as the mkdocstrings handler options in mkdocs.yml
+# objects.inv files of the packages that the docstrings link to
 INVENTORIES = [
     "https://docs.python.org/3/objects.inv",
     "https://rich.readthedocs.io/en/stable/objects.inv",
@@ -71,7 +71,7 @@ RENDER_CONFIG = {
     "merge_init_into_class": False,
     "inherited_members": False,
     "show_submodules": False,
-    # options from mkdocs.yml
+    # options of the former mkdocs site
     "show_signature": True,
     "separate_signature": True,
     "show_root_heading": True,
@@ -103,7 +103,7 @@ class ProblemHandler(logging.Handler):
         problems.append(f"griffe: {record.getMessage()}")
 
 
-# modules removed before the mkdocs build as well
+# modules left out of the reference
 SKIP_MODULES = re.compile(rf"^{PACKAGE}\.alembic(\.|$)|\.__main__$")
 
 
