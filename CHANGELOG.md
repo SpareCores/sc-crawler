@@ -109,6 +109,17 @@ Fixes:
   `trn3.48xlarge`), listed among the GPUs by the API, have the `NPU`
   accelerator type (was `GPU`) and `AWS` as their manufacturer (was
   `Annapurna`), like the other Trainium and Inferentia servers (#226)
+- `pull`: `PLANNED_FOR_RETIREMENT` servers and databases no longer returned by
+  the vendor are `RETIRED` from their `retirement_date` (stayed
+  `PLANNED_FOR_RETIREMENT` forever) (#233)
+
+Maintenance:
+
+- Refactored the retirement date rules of the vendor modules: the
+  `_<VENDOR>_RETIREMENT_RULES` tables list `RetirementRule` objects (were
+  regex and date pairs). Their `retired_after_retirement_date` field is `False`
+  for server types still orderable after the date, e.g. the previous generation
+  `oci` shapes, which stay `PLANNED_FOR_RETIREMENT` (#233)
 
 ## v0.13.1 (December 4, 2026)
 
