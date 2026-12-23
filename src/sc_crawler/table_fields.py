@@ -78,7 +78,9 @@ class Status(str, Enum):
       from the source by `sync`.
     - `PLANNED_FOR_RETIREMENT` and `RETIRED` are only valid for Server and
       Database, and are set only from explicit vendor signals. These are kept
-      by `pull` when the record is no longer returned by the vendor.
+      by `pull` when the record is no longer returned by the vendor, except
+      that `PLANNED_FOR_RETIREMENT` becomes `RETIRED` from the retirement date
+      (unless known to be still orderable after that).
     - `ARCHIVED` is valid for all tables. It is set only from the
       [archive rules][sc_crawler.archive_rules] by `pull` and `sync`, also for
       child records (e.g. prices of a region), and archived records are not

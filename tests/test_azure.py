@@ -2145,6 +2145,35 @@ def test_azure_vm_retirement_dates_from_the_compute_resources():
     assert dates == {"Standard_A2m_v2": date(2028, 11, 15)}
 
 
+@pytest.mark.parametrize(
+    "states, retiring",
+    [
+        (["End of Life"], True),
+        (["Current"], False),
+        (["Extended"], False),
+        # set only in some of the locations
+        (["End of Life", None], True),
+        (["Extended", None], False),
+        # differs by location, in any order
+        (["End of Life", "Extended"], False),
+        (["Extended", "End of Life"], False),
+        # never set: the date is the only signal
+        ([None], True),
+    ],
+)
+def test_azure_vm_retirement_dates_only_of_end_of_life_sizes(states, retiring):
+    # one resource per location
+    resources = [
+        _vm("Standard_D16ps_v7", RetirementDateUtc="11/17/2036", LifecycleState=state)
+        for state in states
+    ]
+    _vm_retirement_dates.cache_clear()
+    with patch("sc_crawler.vendors._azure._compute_resources", return_value=resources):
+        dates = _vm_retirement_dates()
+    _vm_retirement_dates.cache_clear()
+    assert dates == ({"Standard_D16ps_v7": date(2036, 11, 17)} if retiring else {})
+
+
 def test_azure_sku_lifecycle_status_prefers_the_api_retirement_date():
     dates = {"Standard_GS5": date(2028, 5, 1)}
     with patch("sc_crawler.vendors._azure._vm_retirement_dates", return_value=dates):

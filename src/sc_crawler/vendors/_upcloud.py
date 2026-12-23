@@ -31,7 +31,11 @@ from ..table_fields import (
     TrafficDirection,
 )
 from ..utils import _GIB_TO_GB, _HOURS_PER_MONTH, _MIB_PER_GIB, jsoned_hash
-from ..vendor_helpers import disk_speed_totals, retirement_date_from_rules
+from ..vendor_helpers import (
+    RetirementRule,
+    disk_speed_totals,
+    retirement_date_from_rules,
+)
 
 # ##############################################################################
 # Cached client wrappers
@@ -627,9 +631,11 @@ def _parse_server_name(name, family=None):
 # https://upcloud.com/docs/products/cloud-servers/configurations/general-purpose-plans/
 # the date is from the blog:
 # https://upcloud.com/blog/introducing-starter-and-premium-plans/
-# Rule format: (compiled regex on the plan name, retirement date).
+# Rule format: RetirementRule(compiled regex on the plan name, retirement date).
 _UPCLOUD_RETIREMENT_RULES = (
-    (recompile(r"^(DEV|HICPU|HIMEM)-.*$|^\d+xCPU-\d+GB$"), date(2026, 4, 16)),
+    RetirementRule(
+        recompile(r"^(DEV|HICPU|HIMEM)-.*$|^\d+xCPU-\d+GB$"), date(2026, 4, 16)
+    ),
 )
 
 

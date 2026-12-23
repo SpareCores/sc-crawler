@@ -109,6 +109,24 @@ Fixes:
   `trn3.48xlarge`), listed among the GPUs by the API, have the `NPU`
   accelerator type (was `GPU`) and `AWS` as their manufacturer (was
   `Annapurna`), like the other Trainium and Inferentia servers (#226)
+- `pull`: `PLANNED_FOR_RETIREMENT` servers and databases no longer returned by
+  the vendor are `RETIRED` from their `retirement_date` (stayed
+  `PLANNED_FOR_RETIREMENT` forever), except for the ones known to be still
+  orderable after that date, e.g. the previous generation `oci` shapes (#233)
+- `azure`: 158 server types without an announced retirement (e.g.
+  `Standard_D16ps_v7`, `Standard_NC4as_T4_v3` and `Standard_NV36ads_A10_v5`)
+  are `ACTIVE` without a `retirement_date` (was `PLANNED_FOR_RETIREMENT`), as the
+  retirement date of the Resource SKUs API is used only for the types in the
+  `End of Life` lifecycle state. The `retirement_date` of the HBv2 series (e.g.
+  `Standard_HB120rs_v2`) is May 31, 2027, as announced (was May 31, 2028) (#233)
+
+Maintenance:
+
+- Refactored the retirement date rules of the vendor modules: the
+  `_<VENDOR>_RETIREMENT_RULES` tables list `RetirementRule` objects (were
+  regex and date pairs). Their `retired_after_retirement_date` field is `False`
+  for server types still orderable after the date, e.g. the previous generation
+  `oci` shapes, which stay `PLANNED_FOR_RETIREMENT` (#233)
 
 ## v0.13.1 (December 4, 2026)
 
