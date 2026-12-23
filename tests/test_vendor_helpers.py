@@ -1,5 +1,6 @@
 from datetime import UTC, date, datetime, timedelta
-from unittest.mock import MagicMock
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
 
 import pytest
 from sqlmodel import Session, SQLModel, create_engine, select, update
@@ -14,7 +15,7 @@ from sc_crawler.table_fields import (
     Status,
     StorageType,
 )
-from sc_crawler.tables import Country, Database, Region, Server
+from sc_crawler.tables import Country, Database, Region, Server, Vendor
 from sc_crawler.vendor_helpers import (
     bootable_storage_ids,
     disk_speed_totals,
@@ -158,7 +159,9 @@ def test_set_table_rows_inactive_retires_planned_rows_from_their_date(model):
     }
     engine = create_engine("sqlite://")
     SQLModel.metadata.create_all(engine)
-    with Session(engine) as session:
+    # no rules, so that the vendor SDK is not needed
+    no_rules = patch.object(Vendor, "_get_methods", return_value=SimpleNamespace())
+    with Session(engine) as session, no_rules:
         vendor = session.merge(vendors.hcloud.model_copy())
         session.merge(vendors.aws.model_copy())
         for row_id, (status, retirement_date) in rows.items():
@@ -193,7 +196,9 @@ def test_planned_rows_past_their_date_stay_planned_if_returned_by_the_vendor(mod
     ]
     engine = create_engine("sqlite://")
     SQLModel.metadata.create_all(engine)
-    with Session(engine) as session:
+    # no rules, so that the vendor SDK is not needed
+    no_rules = patch.object(Vendor, "_get_methods", return_value=SimpleNamespace())
+    with Session(engine) as session, no_rules:
         vendor = session.merge(vendors.hcloud.model_copy())
         session.add_all([model(**row) for row in rows])
         session.commit()
@@ -209,6 +214,7 @@ def test_planned_rows_past_their_date_stay_planned_if_returned_by_the_vendor(mod
 
 
 def test_set_table_rows_inactive_keeps_planned_rows_orderable_after_their_date():
+    pytest.importorskip("oci")
     past = date(2022, 2, 28)
     planned = Status.PLANNED_FOR_RETIREMENT
     engine = create_engine("sqlite://")
