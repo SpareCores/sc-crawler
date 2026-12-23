@@ -697,22 +697,37 @@ def _vm_retirement_dates() -> dict[str, date]:
 
     Read from the `RetirementDateUtc` capability (`MM/DD/YYYY`). The `9999-01-01`
     placeholder, meaning no retirement date, is skipped, as are the sizes without date.
+
+    Sizes without an announced retirement can have a date as well, so the dates are
+    kept only if the `LifecycleState` capability is `End of Life` in all locations
+    where it is set (not `Current` or `Extended`):
+    <https://learn.microsoft.com/en-us/azure/virtual-machines/sizes/lifecycle/lifecycle-overview>
     """
     dates = {}
+    states = defaultdict(set)
     for resource in _compute_resources():
         if resource["resourceType"] != "virtualMachines":
             continue
-        for capability in resource.get("capabilities") or []:
-            if capability["name"] != "RetirementDateUtc":
-                continue
-            try:
-                retired_on = datetime.strptime(capability["value"], "%m/%d/%Y").date()
-            except (TypeError, ValueError):
-                break
-            if retired_on.year < 9999:
-                dates[resource["name"]] = retired_on
-            break
-    return dates
+        size = resource["name"]
+        capabilities = {
+            capability["name"]: capability["value"]
+            for capability in resource.get("capabilities") or []
+        }
+        if capabilities.get("LifecycleState"):
+            states[size].add(capabilities["LifecycleState"])
+        try:
+            retired_on = datetime.strptime(
+                capabilities.get("RetirementDateUtc"), "%m/%d/%Y"
+            ).date()
+        except (TypeError, ValueError):
+            continue
+        if retired_on.year < 9999:
+            dates[size] = retired_on
+    return {
+        size: retired_on
+        for size, retired_on in dates.items()
+        if states[size] <= {"End of Life"}
+    }
 
 
 def _azure_sku_retirement_date(sku_name: str) -> date | None:

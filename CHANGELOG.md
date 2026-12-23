@@ -113,6 +113,12 @@ Fixes:
   the vendor are `RETIRED` from their `retirement_date` (stayed
   `PLANNED_FOR_RETIREMENT` forever), except for the ones known to be still
   orderable after that date, e.g. the previous generation `oci` shapes (#233)
+- `azure`: 158 server types without an announced retirement (e.g.
+  `Standard_D16ps_v7`, `Standard_NC4as_T4_v3` and `Standard_NV36ads_A10_v5`)
+  are `ACTIVE` without a `retirement_date` (was `PLANNED_FOR_RETIREMENT`), as the
+  retirement date of the Resource SKUs API is used only for the types in the
+  `End of Life` lifecycle state. The `retirement_date` of the HBv2 series (e.g.
+  `Standard_HB120rs_v2`) is May 31, 2027, as announced (was May 31, 2028) (#233)
 
 Maintenance:
 
