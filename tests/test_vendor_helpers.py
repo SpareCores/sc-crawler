@@ -1,13 +1,20 @@
+from datetime import UTC, datetime, timedelta
+from unittest.mock import MagicMock
+
+import pytest
 from sqlmodel import Session, SQLModel, create_engine, select, update
 
+from sc_crawler.insert import insert_items
 from sc_crawler.table_fields import (
+    CpuAllocation,
+    CpuArchitecture,
     DatabaseHaLevel,
     DatabaseHaStrategy,
     Disk,
     Status,
     StorageType,
 )
-from sc_crawler.tables import Country, Region
+from sc_crawler.tables import Country, Database, Region, Server
 from sc_crawler.vendor_helpers import (
     bootable_storage_ids,
     disk_speed_totals,
@@ -110,6 +117,96 @@ def test_set_table_rows_inactive_keeps_retiring_and_retired():
         vendor.set_table_rows_inactive(Region)
         result = dict(session.exec(select(Region.region_id, Region.status)).all())
     assert result == statuses | {"nbg1": Status.INACTIVE}
+
+
+def _retirement_row(model, row_id, status, retirement_date, vendor_id="hcloud"):
+    row = {
+        "vendor_id": vendor_id,
+        "name": row_id,
+        "api_reference": row_id,
+        "display_name": row_id,
+        "description": row_id,
+        "status": status,
+        "retirement_date": retirement_date,
+    }
+    if model is Database:
+        return row | {"database_id": row_id}
+    return row | {
+        "server_id": row_id,
+        "vcpus": 1,
+        "memory_amount": 1024,
+        "cpu_allocation": CpuAllocation.SHARED,
+        "cpu_architecture": CpuArchitecture.X86_64,
+    }
+
+
+@pytest.mark.parametrize("model", [Server, Database])
+def test_set_table_rows_inactive_retires_planned_rows_from_their_date(model):
+    today = datetime.now(UTC).date()
+    past = today - timedelta(days=1)
+    future = today + timedelta(days=1)
+    planned = Status.PLANNED_FOR_RETIREMENT
+    rows = {
+        "planned-past": (planned, past),
+        "planned-today": (planned, today),
+        "planned-future": (planned, future),
+        "planned-no-date": (planned, None),
+        "planned-filtered": (planned, past),
+        "retired": (Status.RETIRED, past),
+        "archived": (Status.ARCHIVED, past),
+        "active": (Status.ACTIVE, None),
+    }
+    engine = create_engine("sqlite://")
+    SQLModel.metadata.create_all(engine)
+    with Session(engine) as session:
+        vendor = session.merge(vendors.hcloud.model_copy())
+        session.merge(vendors.aws.model_copy())
+        for row_id, (status, retirement_date) in rows.items():
+            session.add(
+                model(**_retirement_row(model, row_id, status, retirement_date))
+            )
+        session.add(model(**_retirement_row(model, "other", planned, past, "aws")))
+        session.commit()
+        vendor.session = session
+        vendor.set_table_rows_inactive(model, model.name != "planned-filtered")
+        result = {
+            name: (status, retirement_date)
+            for name, status, retirement_date in session.exec(
+                select(model.name, model.status, model.retirement_date)
+            ).all()
+        }
+    assert result == rows | {
+        "planned-past": (Status.RETIRED, past),
+        "planned-today": (Status.RETIRED, today),
+        "active": (Status.INACTIVE, None),
+        # another vendor
+        "other": (planned, past),
+    }
+
+
+@pytest.mark.parametrize("model", [Server, Database])
+def test_planned_rows_past_their_date_stay_planned_if_returned_by_the_vendor(model):
+    # e.g. the previous generation shapes of OCI, still orderable after the date
+    past = datetime.now(UTC).date() - timedelta(days=1)
+    rows = [
+        _retirement_row(model, name, Status.PLANNED_FOR_RETIREMENT, past)
+        for name in ("returned", "gone")
+    ]
+    engine = create_engine("sqlite://")
+    SQLModel.metadata.create_all(engine)
+    with Session(engine) as session:
+        vendor = session.merge(vendors.hcloud.model_copy())
+        session.add_all([model(**row) for row in rows])
+        session.commit()
+        vendor.session = session
+        vendor.progress_tracker = MagicMock()
+        vendor.set_table_rows_inactive(model)
+        insert_items(model, rows[:1], vendor)
+        result = dict(session.exec(select(model.name, model.status)).all())
+    assert result == {
+        "returned": Status.PLANNED_FOR_RETIREMENT,
+        "gone": Status.RETIRED,
+    }
 
 
 def test_alicloud_stock_categories_match_status_orderability():
