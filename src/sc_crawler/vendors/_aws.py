@@ -1533,16 +1533,16 @@ def _get_gpus_of_instance_type(instance_type):
 # `instanceFamilyCategory` of the Pricing API (see `_server_series_categories`), which
 # is the main source. As of 2026-10-30 these are the series missing from the Linux,
 # shared tenancy, on-demand EC2 products (25,326 products in all regions): the Mac
-# instances, which only run on Dedicated Hosts, and a few UltraServer / high memory
-# types. Categories as on the docs page:
+# instances, which only run on Dedicated Hosts, and the p6e-gb200 UltraServer type
+# (u7inh-32tb and trn2u are in the u7i and trn2 series, see `_instance_series`).
+# Categories as on the docs page:
 # https://docs.aws.amazon.com/ec2/latest/instancetypes/instance-types.html
 _SERIES_FAMILY = {
     "General Purpose": (
         "mac-m3ultra mac-m4 mac-m4max mac-m4pro mac1 mac2 mac2-m1ultra mac2-m2 "
         "mac2-m2pro"
     ),
-    "Memory Optimized": "u7inh-32tb",
-    "Accelerated Computing": "p6e-gb200 trn2u",
+    "Accelerated Computing": "p6e-gb200",
 }
 _SERIES_TO_FAMILY = {
     series: family
@@ -1552,8 +1552,25 @@ _SERIES_TO_FAMILY = {
 
 
 def _instance_series(instance_type: str) -> str:
-    """Instance type series, e.g. c5 for c5.large."""
-    return instance_type.split(".")[0]
+    """Instance type series, e.g. c5 for c5.large.
+
+    The part before the dot, except for the types that AWS lists on the page of
+    another series: the U7i high memory types (e.g. u7i-12tb.224xlarge,
+    u7in-16tb.224xlarge and u7inh-32tb.480xlarge) are all u7i, the older High
+    Memory (U-1) types (e.g. u-6tb1.112xlarge) are u-1, and the Trn2 UltraServer
+    type trn2u.48xlarge is trn2.
+    https://aws.amazon.com/ec2/instance-types/u7i/
+    https://aws.amazon.com/ec2/instance-types/high-memory/
+    https://aws.amazon.com/ec2/instance-types/trn2/
+    """
+    series = instance_type.split(".")[0]
+    if series.startswith("u7i"):
+        return "u7i"
+    if series.startswith("u-"):
+        return "u-1"
+    if series == "trn2u":
+        return "trn2"
+    return series
 
 
 @cache

@@ -1,5 +1,17 @@
 ## v0.13.x (DEVELOPMENT)
 
+Breaking changes:
+
+- `alicloud`: the series of the databases is the edition, as in the "Series"
+  column of the Alibaba Cloud docs: `Basic`, `High-availability` or `Cluster`
+  (was the start of the instance type, e.g. `pg.x4` of `pg.x4.large.2c`: use
+  the database name to group by it). Databases that the API no longer returns
+  keep their earlier series (#230)
+- `gcp`: the series of the TPU machine types is their TPU version, as the
+  Google docs group them: e.g. `v5e` (was `ct5lp`), `v6e` (was `ct6e`) and
+  `v7x` (was `tpu7x`); empty for `tpu7`, which no doc lists. The earlier value
+  is the prefix of the server name (#230)
+
 New features:
 
 - `Inspector`: LLM benchmark scores are also loaded from the per-model
@@ -109,6 +121,19 @@ Fixes:
   `trn3.48xlarge`), listed among the GPUs by the API, have the `NPU`
   accelerator type (was `GPU`) and `AWS` as their manufacturer (was
   `Annapurna`), like the other Trainium and Inferentia servers (#226)
+- `gcp`: the `a4x-maxgpu-4g-metal` server is in the `a4x-max` series (A4X Max
+  in the Google docs, was `a4x`) (#230)
+- `aws`: the series of the high memory and Trn2 servers follow the AWS product
+  pages: the U7i servers are in one `u7i` series (was e.g. `u7i-12tb` and
+  `u7in-16tb`), the older High Memory (U-1) ones in `u-1` (was e.g. `u-6tb1`),
+  and `trn2u.48xlarge` is in `trn2` (was `trn2u`). Servers that the API no
+  longer returns keep their earlier series (#230)
+
+Database migrations:
+
+- Updated the comments of the `family` and `series` columns of the `server`,
+  `server_scd`, `database` and `database_scd` tables (PostgreSQL only, SQLite
+  has no column comments). No rows are changed (#230)
 
 ## v0.13.1 (December 4, 2026)
 

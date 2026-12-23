@@ -281,10 +281,10 @@ entries:
     date: 2026-11-20
   - vendor: gcp
     type: SERIES_MERGED
-    match: "a2|a3|a4x"
+    match: "a2|a3"
     verdict: expected
-    note: "The docs split machine series into sub-variants (A2 Standard/Ultra, A3 Edge/High/Mega/Ultra, A4X/A4X Max); we use the machine series prefix."
-    by: claude (claude-code)
+    note: "The docs split machine series into sub-variants (A2 Standard/Ultra, A3 Edge/High/Mega/Ultra); we use the machine series prefix. A4X Max is a separate machine series in the docs and in our data (a4x-max)."
+    by: NeonWest
     evidence: audit-runs/2026-11-20.tar.xz
     date: 2026-11-20
   - vendor: gcp
