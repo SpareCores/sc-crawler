@@ -81,6 +81,7 @@ from ..tables import (
 )
 from ..utils import _GIB_TO_GB, _HOURS_PER_MONTH, jsoned_hash
 from ..vendor_helpers import (
+    RetirementRule,
     get_region_by_id,
     retirement_date_from_rules,
     server_status_from_availability_categories,
@@ -1530,17 +1531,19 @@ def _category_spelling(category: str) -> str:
 # the s6, n4, mn4, xn4 and e4 families applies only to the China regions
 # (https://www.alibabacloud.com/notice/ecs20230927), so these are not listed.
 # https://www.alibabacloud.com/help/en/ecs/user-guide/retired-instance-types
-# Rule format: (compiled regex on the instance type, retirement date).
+# Rule format: RetirementRule(compiled regex on the instance type, retirement date).
 _ALICLOUD_RETIREMENT_RULES = (
     # https://www.alibabacloud.com/en/notice/product_change_notification_of_termination_and_migration_of_some_gpu_cloud_server_specifications_6e0
-    (
+    RetirementRule(
         recompile(
             r"^ecs\.(ga1|gn4|vgn5i|gn5t|ebmgi6s|sgn6ia|vgn6ia|sgn6i-vws|vgn6i|vgn6i-vws)\..*$"
         ),
         date(2026, 10, 1),
     ),
     # https://www.alibabacloud.com/en/notice/product_changeinstance_offline_announcement_for_ecsebmc48xlarge_and_ecsebmhfg52xlarge_6cc
-    (recompile(r"^ecs\.(ebmc4\.8xlarge|ebmhfg5\.2xlarge)$"), date(2026, 9, 15)),
+    RetirementRule(
+        recompile(r"^ecs\.(ebmc4\.8xlarge|ebmhfg5\.2xlarge)$"), date(2026, 9, 15)
+    ),
 )
 
 # The API returns no `InstanceCategory` for these retired families, so the category

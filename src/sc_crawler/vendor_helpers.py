@@ -1,6 +1,7 @@
 """Helpers shared by the vendor modules of [sc_crawler.vendors][], e.g. fetching the servers of all regions in parallel."""
 
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from itertools import chain, repeat
 from re import Pattern
@@ -36,18 +37,41 @@ def server_status_from_availability_categories(
     return Status.best(mapped)
 
 
-def retirement_date_from_rules(
-    name: str, rules: Collection[tuple[Pattern, date]]
-) -> Optional[date]:
-    """Retirement date of the first `(pattern, date)` rule fully matching the SKU `name`.
+@dataclass(frozen=True)
+class RetirementRule:
+    """Vendor-documented retirement date of the SKUs fully matching a pattern.
 
-    The rules are the vendor-documented retirement dates, e.g.
-    `_AZURE_RETIREMENT_RULES`. Returns `None` if no rule matches.
+    Listed in the `_<VENDOR>_RETIREMENT_RULES` of the vendor modules.
     """
-    for pattern, retirement_date in rules:
-        if pattern.fullmatch(name):
-            return retirement_date
+
+    pattern: Pattern
+    """Compiled regex on the SKU name."""
+    retirement_date: date
+    """End of support if published, else end of sale."""
+    retired_after_retirement_date: bool = True
+    """Set to `False` if the SKUs can still be ordered after the date (e.g. at OCI).
+
+    Used only by [status_from_rules][sc_crawler.vendor_helpers.status_from_rules],
+    so it has no effect where the status comes from another vendor signal.
+    """
+
+
+def matching_retirement_rule(
+    name: str, rules: Collection[RetirementRule]
+) -> Optional[RetirementRule]:
+    """First rule fully matching the SKU `name`, or `None` if no rule matches."""
+    for rule in rules:
+        if rule.pattern.fullmatch(name):
+            return rule
     return None
+
+
+def retirement_date_from_rules(
+    name: str, rules: Collection[RetirementRule]
+) -> Optional[date]:
+    """Retirement date of the first rule fully matching the SKU `name`, or `None`."""
+    rule = matching_retirement_rule(name, rules)
+    return rule.retirement_date if rule else None
 
 
 def status_from_retirement_date(
@@ -63,6 +87,21 @@ def status_from_retirement_date(
     if (as_of or datetime.now(UTC).date()) >= retirement_date:
         return Status.RETIRED
     return Status.PLANNED_FOR_RETIREMENT
+
+
+def status_from_rules(name: str, rules: Collection[RetirementRule]) -> Status:
+    """Server/Database status from the first rule fully matching the SKU `name`.
+
+    The same as [status_from_retirement_date][sc_crawler.vendor_helpers.status_from_retirement_date]
+    of the rule's date, except that rules with `retired_after_retirement_date=False`
+    stay `PLANNED_FOR_RETIREMENT` after the date. `ACTIVE` if no rule matches.
+    """
+    rule = matching_retirement_rule(name, rules)
+    if rule is None:
+        return Status.ACTIVE
+    if not rule.retired_after_retirement_date:
+        return Status.PLANNED_FOR_RETIREMENT
+    return status_from_retirement_date(rule.retirement_date)
 
 
 def fetch_servers(fn: Callable, where: str, vendor: Optional[Vendor]) -> List[dict]:

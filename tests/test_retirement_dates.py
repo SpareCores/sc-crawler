@@ -1,4 +1,5 @@
-from datetime import date
+import re
+from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -6,8 +7,11 @@ import pytest
 
 from sc_crawler.table_fields import Status
 from sc_crawler.vendor_helpers import (
+    RetirementRule,
+    matching_retirement_rule,
     retirement_date_from_rules,
     status_from_retirement_date,
+    status_from_rules,
 )
 from sc_crawler.vendors._alicloud import _ALICLOUD_RETIREMENT_RULES
 from sc_crawler.vendors._aws import _AWS_EC2_RETIREMENT_RULES, _AWS_RDS_RETIREMENT_RULES
@@ -68,6 +72,48 @@ def test_status_from_retirement_date():
 )
 def test_retirement_date_from_rules(rules, name, expected):
     assert retirement_date_from_rules(name, rules) == expected
+
+
+def test_matching_retirement_rule():
+    first = RetirementRule(re.compile(r"a1\..*"), date(2026, 1, 1))
+    second = RetirementRule(re.compile(r"a.*"), date(2027, 1, 1))
+    rules = (first, second)
+    # the first match wins
+    assert matching_retirement_rule("a1.large", rules) is first
+    assert matching_retirement_rule("a2.large", rules) is second
+    # the full name has to match
+    assert matching_retirement_rule("ma1.large", rules) is None
+    assert matching_retirement_rule("a1.large", ()) is None
+    assert retirement_date_from_rules("a1.large", ()) is None
+
+
+@pytest.mark.parametrize(
+    "days, retired_after_retirement_date, expected",
+    [
+        (-1, True, Status.RETIRED),
+        (0, True, Status.RETIRED),
+        (1, True, Status.PLANNED_FOR_RETIREMENT),
+        # still orderable after the date
+        (-1, False, Status.PLANNED_FOR_RETIREMENT),
+        (0, False, Status.PLANNED_FOR_RETIREMENT),
+        (1, False, Status.PLANNED_FOR_RETIREMENT),
+    ],
+)
+def test_status_from_rules(days, retired_after_retirement_date, expected):
+    rule = RetirementRule(
+        re.compile(r"a1\..*"),
+        datetime.now(UTC).date() + timedelta(days=days),
+        retired_after_retirement_date,
+    )
+    assert status_from_rules("a1.large", (rule,)) == expected
+    assert status_from_rules("a2.large", (rule,)) == Status.ACTIVE
+    assert status_from_rules("a1.large", ()) == Status.ACTIVE
+
+
+def test_retirement_rules_retire_the_skus_by_default():
+    rule = RetirementRule(re.compile(r"a1\..*"), date(2020, 1, 1))
+    assert rule.retired_after_retirement_date
+    assert status_from_rules("a1.large", (rule,)) == Status.RETIRED
 
 
 def test_azure_sku_retirement_date():

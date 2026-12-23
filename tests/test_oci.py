@@ -639,6 +639,22 @@ def test_shape_servers_always_free_is_inactive():
     assert server["cpu_allocation"] == CpuAllocation.BURSTABLE
 
 
+@pytest.mark.parametrize(
+    "name, status, retirement_date",
+    [
+        # still orderable, so not RETIRED despite the past date
+        ("VM.Standard2.1", Status.PLANNED_FOR_RETIREMENT, date(2022, 2, 28)),
+        ("VM.Standard.E2.4", Status.PLANNED_FOR_RETIREMENT, date(2021, 2, 8)),
+        ("BM.Standard.E3.128", Status.PLANNED_FOR_RETIREMENT, date(2022, 3, 31)),
+        ("BM.Standard.E4.128", Status.ACTIVE, None),
+    ],
+)
+def test_shape_servers_previous_generation_status(name, status, retirement_date):
+    (server,) = _shape_servers(_fixed_shape(name, 1, 16), Mock(vendor_id="oci"))
+    assert server["status"] == status
+    assert server["retirement_date"] == retirement_date
+
+
 def test_inventory_regions_status_from_subscriptions():
     vendor = Mock(vendor_id="oci")
     with (

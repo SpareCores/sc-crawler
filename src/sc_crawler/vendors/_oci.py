@@ -35,7 +35,12 @@ from ..table_fields import (
     TrafficDirection,
 )
 from ..utils import _MIB_PER_GIB
-from ..vendor_helpers import parallel_fetch_servers, retirement_date_from_rules
+from ..vendor_helpers import (
+    RetirementRule,
+    parallel_fetch_servers,
+    retirement_date_from_rules,
+    status_from_rules,
+)
 
 _API_TIMEOUT = 30
 # https://docs.oracle.com/en-us/iaas/Content/GSG/Tasks/signingup_topic-Estimating_Costs.htm
@@ -1051,15 +1056,28 @@ def _server_description(
 # End of orderability dates of the previous generation shapes that can still be
 # ordered (checked in the console in Nov 2026), so these are
 # PLANNED_FOR_RETIREMENT with the (past) end of orderability as the retirement
-# date, instead of being RETIRED from that date. Add the other previous
-# generation shapes (e.g. DenseIO2, HPC2) once confirmed to be still orderable.
+# date, instead of being RETIRED from that date
+# (`retired_after_retirement_date=False`). Add the other previous generation
+# shapes (e.g. DenseIO2, HPC2) once confirmed to be still orderable.
 # https://docs.oracle.com/en-us/iaas/Content/Compute/References/computeshapes.htm#previous-generation-shapes
-# Rule format: (compiled regex on the shape name, retirement date).
+# Rule format: RetirementRule(compiled regex on the shape name, retirement date).
 _OCI_RETIREMENT_RULES = (
-    (recompile(r"^(VM|BM)\.Standard2\..*$"), date(2022, 2, 28)),
+    RetirementRule(
+        recompile(r"^(VM|BM)\.Standard2\..*$"),
+        date(2022, 2, 28),
+        retired_after_retirement_date=False,
+    ),
     # except for the Always Free micro shape
-    (recompile(r"^(VM|BM)\.Standard\.E2\.(?!1\.Micro$).*$"), date(2021, 2, 8)),
-    (recompile(r"^(VM|BM)\.Standard\.E3\..*$"), date(2022, 3, 31)),
+    RetirementRule(
+        recompile(r"^(VM|BM)\.Standard\.E2\.(?!1\.Micro$).*$"),
+        date(2021, 2, 8),
+        retired_after_retirement_date=False,
+    ),
+    RetirementRule(
+        recompile(r"^(VM|BM)\.Standard\.E3\..*$"),
+        date(2022, 3, 31),
+        retired_after_retirement_date=False,
+    ),
 )
 
 
@@ -1102,10 +1120,8 @@ def _shape_servers(shape: dict, vendor) -> list[dict]:
         retirement_date = retirement_date_from_rules(name, _OCI_RETIREMENT_RULES)
         if shape.get("billing_type") == "ALWAYS_FREE":
             status = Status.INACTIVE
-        elif retirement_date:
-            status = Status.PLANNED_FOR_RETIREMENT
         else:
-            status = Status.ACTIVE
+            status = status_from_rules(name, _OCI_RETIREMENT_RULES)
         items.append(
             {
                 "vendor_id": vendor.vendor_id,

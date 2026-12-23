@@ -51,6 +51,7 @@ from ..utils import (
     scmodels_to_dict,
 )
 from ..vendor_helpers import (
+    RetirementRule,
     bootable_storage_ids,
     preprocess_servers,
     retirement_date_from_rules,
@@ -649,38 +650,44 @@ STORAGE_PRICE_UNIT_MAPPING: dict[str, float | None] = {
 # https://learn.microsoft.com/en-us/azure/virtual-machines/sizes/lifecycle/retirement/msv2-mdsv2-retirement
 # Fallback of the retirement dates of the API (`_vm_retirement_dates`), for the sizes
 # without date there.
-# Rule format: (compiled regex on the size name, retirement date).
+# Rule format: RetirementRule(compiled regex on the size name, retirement date).
 _AZURE_RETIREMENT_RULES = (
-    (recompile(r"^A\d+$", IGNORECASE), date(2024, 8, 31)),  # noqa: E501  # Av1-series (Basic/Standard)
-    (recompile(r"^NC\d+r?$", IGNORECASE), date(2023, 8, 31)),  # NC v1-series
-    (recompile(r"^NC\d+r?s_v2$", IGNORECASE), date(2023, 8, 31)),  # NCv2-series
-    (recompile(r"^ND\d+r?s?$", IGNORECASE), date(2023, 8, 31)),  # ND v1-series
-    (recompile(r"^DC\d+s?_v2$", IGNORECASE), date(2026, 6, 30)),  # DCsv2-series
-    (recompile(r"^DC\d+d?s_v3$", IGNORECASE), date(2029, 10, 31)),  # noqa: E501  # DCsv3/DCdsv3-series
-    (recompile(r"^DC\d+a[d]?s_cc_v5$", IGNORECASE), date(2026, 9, 1)),  # noqa: E501  # DCas/DCads_cc_v5
-    (recompile(r"^EC\d+a[d]?s_cc_v5$", IGNORECASE), date(2026, 9, 1)),  # noqa: E501  # ECas/ECads_cc_v5
-    (recompile(r"^NC(?:6s|12s|24s|24rs)_v3$", IGNORECASE), date(2025, 9, 30)),  # noqa: E501  # NCv3-series
-    (recompile(r"^D\d+(-\d+)?$", IGNORECASE), date(2028, 5, 1)),  # D-series
-    (recompile(r"^DS\d+(-\d+)?$", IGNORECASE), date(2028, 5, 1)),  # Ds-series
-    (recompile(r"^D\d+(-\d+)?_v2$", IGNORECASE), date(2028, 5, 1)),  # noqa: E501  # Dv2-series (incl. memory D11-D15)
-    (recompile(r"^DS\d+(-\d+)?_v2$", IGNORECASE), date(2028, 5, 1)),  # noqa: E501  # Dsv2-series (incl. memory DS11-DS15)
-    (recompile(r"^L\d+s$", IGNORECASE), date(2028, 5, 1)),  # Ls-series
-    (recompile(r"^A\d+_v2$", IGNORECASE), date(2028, 11, 15)),  # Av2-series
-    (recompile(r"^A\d+m_v2$", IGNORECASE), date(2028, 11, 15)),  # Amv2-series
-    (recompile(r"^B\d+[a-z]*$", IGNORECASE), date(2028, 11, 15)),  # Bv1-series, not Bv2
-    (recompile(r"^F\d+$", IGNORECASE), date(2028, 11, 15)),  # F-series
-    (recompile(r"^F\d+s$", IGNORECASE), date(2028, 11, 15)),  # Fs-series
-    (recompile(r"^F\d+s_v2$", IGNORECASE), date(2028, 11, 15)),  # Fsv2-series
-    (recompile(r"^G\d+$", IGNORECASE), date(2028, 11, 15)),  # G-series
-    (recompile(r"^GS\d+(-\d+)?$", IGNORECASE), date(2028, 11, 15)),  # Gs-series
-    (recompile(r"^L\d+s_v2$", IGNORECASE), date(2028, 11, 15)),  # Lsv2-series
-    (recompile(r"^[DE]\d+(-\d+)?i?s?_v3$", IGNORECASE), date(2029, 11, 15)),  # noqa: E501  # Dv3/Dsv3/Ev3/Esv3-series
-    (recompile(r"^NV\d+s_v3$", IGNORECASE), date(2026, 9, 30)),  # noqa: E501  # NVv3-series (M60), not NCasT4_v3
-    (recompile(r"^NV\d+a[h]?s_v4$", IGNORECASE), date(2026, 9, 30)),  # NVv4-series
-    (recompile(r"^NP\d+s$", IGNORECASE), date(2027, 5, 31)),  # NP-series
-    (recompile(r"^HC44(-\d+)?rs$", IGNORECASE), date(2027, 5, 31)),  # HC-series
-    (recompile(r"^HB120(-\d+)?rs_v2$", IGNORECASE), date(2027, 5, 31)),  # HBv2-series
-    (recompile(r"^M192i(?:dm?|m)?s_v2$", IGNORECASE), date(2027, 3, 31)),  # noqa: E501  # Msv2/Mdsv2 isolated
+    RetirementRule(recompile(r"^A\d+$", IGNORECASE), date(2024, 8, 31)),  # noqa: E501  # Av1-series (Basic/Standard)
+    RetirementRule(recompile(r"^NC\d+r?$", IGNORECASE), date(2023, 8, 31)),  # noqa: E501  # NC v1-series
+    RetirementRule(recompile(r"^NC\d+r?s_v2$", IGNORECASE), date(2023, 8, 31)),  # noqa: E501  # NCv2-series
+    RetirementRule(recompile(r"^ND\d+r?s?$", IGNORECASE), date(2023, 8, 31)),  # noqa: E501  # ND v1-series
+    RetirementRule(recompile(r"^DC\d+s?_v2$", IGNORECASE), date(2026, 6, 30)),  # noqa: E501  # DCsv2-series
+    RetirementRule(recompile(r"^DC\d+d?s_v3$", IGNORECASE), date(2029, 10, 31)),  # noqa: E501  # DCsv3/DCdsv3-series
+    RetirementRule(recompile(r"^DC\d+a[d]?s_cc_v5$", IGNORECASE), date(2026, 9, 1)),  # noqa: E501  # DCas/DCads_cc_v5
+    RetirementRule(recompile(r"^EC\d+a[d]?s_cc_v5$", IGNORECASE), date(2026, 9, 1)),  # noqa: E501  # ECas/ECads_cc_v5
+    # NCv3-series
+    RetirementRule(
+        recompile(r"^NC(?:6s|12s|24s|24rs)_v3$", IGNORECASE), date(2025, 9, 30)
+    ),
+    RetirementRule(recompile(r"^D\d+(-\d+)?$", IGNORECASE), date(2028, 5, 1)),  # noqa: E501  # D-series
+    RetirementRule(recompile(r"^DS\d+(-\d+)?$", IGNORECASE), date(2028, 5, 1)),  # noqa: E501  # Ds-series
+    RetirementRule(recompile(r"^D\d+(-\d+)?_v2$", IGNORECASE), date(2028, 5, 1)),  # noqa: E501  # Dv2-series (incl. memory D11-D15)
+    RetirementRule(recompile(r"^DS\d+(-\d+)?_v2$", IGNORECASE), date(2028, 5, 1)),  # noqa: E501  # Dsv2-series (incl. memory DS11-DS15)
+    RetirementRule(recompile(r"^L\d+s$", IGNORECASE), date(2028, 5, 1)),  # Ls-series
+    RetirementRule(recompile(r"^A\d+_v2$", IGNORECASE), date(2028, 11, 15)),  # noqa: E501  # Av2-series
+    RetirementRule(recompile(r"^A\d+m_v2$", IGNORECASE), date(2028, 11, 15)),  # noqa: E501  # Amv2-series
+    RetirementRule(recompile(r"^B\d+[a-z]*$", IGNORECASE), date(2028, 11, 15)),  # noqa: E501  # Bv1-series, not Bv2
+    RetirementRule(recompile(r"^F\d+$", IGNORECASE), date(2028, 11, 15)),  # F-series
+    RetirementRule(recompile(r"^F\d+s$", IGNORECASE), date(2028, 11, 15)),  # Fs-series
+    RetirementRule(recompile(r"^F\d+s_v2$", IGNORECASE), date(2028, 11, 15)),  # noqa: E501  # Fsv2-series
+    RetirementRule(recompile(r"^G\d+$", IGNORECASE), date(2028, 11, 15)),  # G-series
+    RetirementRule(recompile(r"^GS\d+(-\d+)?$", IGNORECASE), date(2028, 11, 15)),  # noqa: E501  # Gs-series
+    RetirementRule(recompile(r"^L\d+s_v2$", IGNORECASE), date(2028, 11, 15)),  # noqa: E501  # Lsv2-series
+    # Dv3/Dsv3/Ev3/Esv3-series
+    RetirementRule(
+        recompile(r"^[DE]\d+(-\d+)?i?s?_v3$", IGNORECASE), date(2029, 11, 15)
+    ),
+    RetirementRule(recompile(r"^NV\d+s_v3$", IGNORECASE), date(2026, 9, 30)),  # noqa: E501  # NVv3-series (M60), not NCasT4_v3
+    RetirementRule(recompile(r"^NV\d+a[h]?s_v4$", IGNORECASE), date(2026, 9, 30)),  # noqa: E501  # NVv4-series
+    RetirementRule(recompile(r"^NP\d+s$", IGNORECASE), date(2027, 5, 31)),  # NP-series
+    RetirementRule(recompile(r"^HC44(-\d+)?rs$", IGNORECASE), date(2027, 5, 31)),  # noqa: E501  # HC-series
+    RetirementRule(recompile(r"^HB120(-\d+)?rs_v2$", IGNORECASE), date(2027, 5, 31)),  # noqa: E501  # HBv2-series
+    RetirementRule(recompile(r"^M192i(?:dm?|m)?s_v2$", IGNORECASE), date(2027, 3, 31)),  # noqa: E501  # Msv2/Mdsv2 isolated
 )
 
 
