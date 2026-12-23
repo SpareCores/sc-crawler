@@ -1,4 +1,4 @@
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from unittest.mock import MagicMock
 
 import pytest
@@ -186,7 +186,6 @@ def test_set_table_rows_inactive_retires_planned_rows_from_their_date(model):
 
 @pytest.mark.parametrize("model", [Server, Database])
 def test_planned_rows_past_their_date_stay_planned_if_returned_by_the_vendor(model):
-    # e.g. the previous generation shapes of OCI, still orderable after the date
     past = datetime.now(UTC).date() - timedelta(days=1)
     rows = [
         _retirement_row(model, name, Status.PLANNED_FOR_RETIREMENT, past)
@@ -207,6 +206,23 @@ def test_planned_rows_past_their_date_stay_planned_if_returned_by_the_vendor(mod
         "returned": Status.PLANNED_FOR_RETIREMENT,
         "gone": Status.RETIRED,
     }
+
+
+def test_set_table_rows_inactive_keeps_planned_rows_orderable_after_their_date():
+    past = date(2022, 2, 28)
+    planned = Status.PLANNED_FOR_RETIREMENT
+    engine = create_engine("sqlite://")
+    SQLModel.metadata.create_all(engine)
+    with Session(engine) as session:
+        vendor = session.merge(vendors.oci.model_copy())
+        # only the first one matches a rule with retired_after_retirement_date=False
+        for name in ("VM.Standard2.1", "VM.DenseIO2.8"):
+            session.add(Server(**_retirement_row(Server, name, planned, past, "oci")))
+        session.commit()
+        vendor.session = session
+        vendor.set_table_rows_inactive(Server)
+        result = dict(session.exec(select(Server.name, Server.status)).all())
+    assert result == {"VM.Standard2.1": planned, "VM.DenseIO2.8": Status.RETIRED}
 
 
 def test_alicloud_stock_categories_match_status_orderability():

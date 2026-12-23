@@ -51,8 +51,10 @@ class RetirementRule:
     retired_after_retirement_date: bool = True
     """Set to `False` if the SKUs can still be ordered after the date (e.g. at OCI).
 
-    Used only by [status_from_rules][sc_crawler.vendor_helpers.status_from_rules],
-    so it has no effect where the status comes from another vendor signal.
+    Such SKUs stay `PLANNED_FOR_RETIREMENT` after the date, both in
+    [status_from_rules][sc_crawler.vendor_helpers.status_from_rules] and when no
+    longer returned by the vendor. It has no effect on the status set by the
+    vendor modules from other signals.
     """
 
 
@@ -102,6 +104,14 @@ def status_from_rules(name: str, rules: Collection[RetirementRule]) -> Status:
     if not rule.retired_after_retirement_date:
         return Status.PLANNED_FOR_RETIREMENT
     return status_from_retirement_date(rule.retirement_date)
+
+
+def orderable_after_retirement_date(
+    name: str, rules: Collection[RetirementRule]
+) -> bool:
+    """If the first rule fully matching the SKU `name` has `retired_after_retirement_date=False`."""
+    rule = matching_retirement_rule(name, rules)
+    return rule is not None and not rule.retired_after_retirement_date
 
 
 def fetch_servers(fn: Callable, where: str, vendor: Optional[Vendor]) -> List[dict]:

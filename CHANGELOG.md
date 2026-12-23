@@ -111,7 +111,8 @@ Fixes:
   `Annapurna`), like the other Trainium and Inferentia servers (#226)
 - `pull`: `PLANNED_FOR_RETIREMENT` servers and databases no longer returned by
   the vendor are `RETIRED` from their `retirement_date` (stayed
-  `PLANNED_FOR_RETIREMENT` forever) (#233)
+  `PLANNED_FOR_RETIREMENT` forever), except for the ones known to be still
+  orderable after that date, e.g. the previous generation `oci` shapes (#233)
 
 Maintenance:
 
