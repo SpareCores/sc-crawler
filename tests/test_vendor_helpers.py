@@ -145,7 +145,8 @@ def _retirement_row(model, row_id, status, retirement_date, vendor_id="hcloud"):
 def test_set_table_rows_inactive_retires_planned_rows_from_their_date(model):
     today = datetime.now(UTC).date()
     past = today - timedelta(days=1)
-    future = today + timedelta(days=1)
+    # not tomorrow, so that the test also passes when run at midnight
+    future = today + timedelta(days=2)
     planned = Status.PLANNED_FOR_RETIREMENT
     rows = {
         "planned-past": (planned, past),

@@ -92,11 +92,12 @@ def test_matching_retirement_rule():
     [
         (-1, True, Status.RETIRED),
         (0, True, Status.RETIRED),
-        (1, True, Status.PLANNED_FOR_RETIREMENT),
+        # not tomorrow, so that the test also passes when run at midnight
+        (2, True, Status.PLANNED_FOR_RETIREMENT),
         # still orderable after the date
         (-1, False, Status.PLANNED_FOR_RETIREMENT),
         (0, False, Status.PLANNED_FOR_RETIREMENT),
-        (1, False, Status.PLANNED_FOR_RETIREMENT),
+        (2, False, Status.PLANNED_FOR_RETIREMENT),
     ],
 )
 def test_status_from_rules(days, retired_after_retirement_date, expected):
