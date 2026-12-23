@@ -215,14 +215,18 @@ def test_set_table_rows_inactive_keeps_planned_rows_orderable_after_their_date()
     SQLModel.metadata.create_all(engine)
     with Session(engine) as session:
         vendor = session.merge(vendors.oci.model_copy())
-        # only the first one matches a rule with retired_after_retirement_date=False
-        for name in ("VM.Standard2.1", "VM.DenseIO2.8"):
+        # the last one matches no rule with retired_after_retirement_date=False
+        for name in ("VM.Standard2.1", "VM.Standard.E3.Flex.1-16", "VM.DenseIO2.8"):
             session.add(Server(**_retirement_row(Server, name, planned, past, "oci")))
         session.commit()
         vendor.session = session
         vendor.set_table_rows_inactive(Server)
         result = dict(session.exec(select(Server.name, Server.status)).all())
-    assert result == {"VM.Standard2.1": planned, "VM.DenseIO2.8": Status.RETIRED}
+    assert result == {
+        "VM.Standard2.1": planned,
+        "VM.Standard.E3.Flex.1-16": planned,
+        "VM.DenseIO2.8": Status.RETIRED,
+    }
 
 
 def test_alicloud_stock_categories_match_status_orderability():

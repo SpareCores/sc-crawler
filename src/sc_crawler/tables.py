@@ -270,8 +270,8 @@ class Vendor(VendorBase, table=True):
     def _retire_planned_rows(self, model, *args) -> None:
         """Set the `PLANNED_FOR_RETIREMENT` records to `RETIRED` from their retirement date.
 
-        Records matching a rule with `retired_after_retirement_date=False` in the
-        `_<VENDOR>_RETIREMENT_RULES` of the vendor module are kept as-is.
+        Records with a `name` matching a rule with `retired_after_retirement_date=False`
+        in the `_<VENDOR>_RETIREMENT_RULES` of the vendor module are kept as-is.
         """
         # circular import, as vendor_helpers needs the tables
         from .vendor_helpers import orderable_after_retirement_date
