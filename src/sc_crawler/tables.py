@@ -7,9 +7,11 @@ from typing import Callable, Dict, List, Optional
 
 from pydantic import PrivateAttr
 from sqlalchemy import Enum as SaEnum
-from sqlalchemy import ForeignKeyConstraint, literal, update
+from sqlalchemy import ForeignKeyConstraint, event, literal, update
+from sqlalchemy.orm import Mapper
 from sqlmodel import Relationship, Session, SQLModel, select
 
+from .content_hash import set_content_hash
 from .description_ingestor import (
     descriptions_data_path,
     ingest_server_description,
@@ -1089,3 +1091,23 @@ class Metadata(SQLModel, table=True):
     __tablename__ = "_metadata"
     key: str = Field(primary_key=True)
     value: str
+
+
+class TableVersion(SQLModel, table=True):
+    """What the stored content hashes of the database were computed with.
+
+    Has a `content_hash_version` row with the
+    [hash version][sc_crawler.content_hash.CONTENT_HASH_VERSION], and a row per
+    table with the [fingerprint][sc_crawler.content_hash.table_fingerprint] of
+    its hashed columns, also covering its SCD table. A missing row means that
+    the table is out of date. Written by `sc-crawler rehash`, `copy` and the
+    commands creating tables, see [sc_crawler.content_hash][].
+    """
+
+    __tablename__ = "zzz_table_versions"
+    name: str = Field(primary_key=True)
+    value: str
+
+
+event.listen(Mapper, "before_insert", set_content_hash)
+event.listen(Mapper, "before_update", set_content_hash)

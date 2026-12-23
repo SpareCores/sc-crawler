@@ -12,6 +12,7 @@ from sqlalchemy.dialects.postgresql import insert as insert_postgresql
 from sqlalchemy.dialects.sqlite import insert as insert_sqlite
 from sqlmodel import Session, SQLModel
 
+from .content_hash import content_hash, hash_values
 from .str_utils import space_after
 from .utils import chunk_list, is_postgresql, is_sqlite
 
@@ -94,17 +95,24 @@ def validate_items(
 
     Returns:
         List of validated dicts in the same order. Note that missing fields
-            has been filled in with default values (needed for bulk inserts).
+            has been filled in with default values (needed for bulk inserts),
+            and `content_hash` is set if the table has it, unless the item
+            already had one.
     """
     model_name = model.get_table_name()
     # use the Pydantic data model for validation instead of the table definition
     schema = model.__validator__
+    # tables defined outside sc-crawler (e.g. in sc-keeper) might have no hash
+    hashed = "content_hash" in model.__table__.columns
     if vendor:
         vendor.progress_tracker.start_task(
             name=f"Validating {space_after(prefix)}{model_name}(s)", total=len(items)
         )
     for i, item in enumerate(items):
+        given_hash = item.get("content_hash")
         items[i] = schema.model_validate(item).model_dump()
+        if hashed:
+            items[i]["content_hash"] = given_hash or hash_values(model, items[i])
         if vendor:
             vendor.progress_tracker.advance_task()
     if vendor:
@@ -129,7 +137,8 @@ def bulk_insert_items(
 
     Args:
         model: An SQLModel table definition with primary key(s).
-        items: List of dicts with all columns of the model.
+        items: List of dicts with all columns of the model. Their missing
+            `content_hash` is computed after validating them, if the table has it.
         vendor: Optional related Vendor instance used for logging and progress bar updates.
         session: Optional database connections. When not provided, defaults to the `vendor`'s session.
         progress: Optional progress bar to use instead of `vendor`'s progress bar.
@@ -142,6 +151,10 @@ def bulk_insert_items(
         session = vendor.session
     model_name = model.get_table_name()
     columns = model.get_columns()
+    if "content_hash" in model.__table__.columns:
+        for item in items:
+            if item.get("content_hash") is None:
+                item["content_hash"] = content_hash(model, item)
     if progress:
         pid = progress.add_task(
             f"Inserting {space_after(prefix)}{model_name}(s)", total=len(items)

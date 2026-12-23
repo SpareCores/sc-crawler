@@ -292,16 +292,34 @@ Example run:
 
 ### Hash data
 
+Every table has a `content_hash` column with the hash of the row's content
+(all columns except the primary key, `status` and `observed_at`), which the
+Crawler sets whenever it writes a row. See [sc_crawler.content_hash][] for
+details.
+
 Database content can be hashed via the `sc-crawler hash` command. It will provide
-a single SHA1 hash value based on all records of all Crawler tables, which is
-useful to track if database content has changed.
+a single SHA1 hash value based on the stored content hashes and statuses of all
+records of all Crawler tables, which is useful to track if database content has
+changed.
 
 ```shell
 $ sc-crawler hash --connection-string sqlite:///sc-data-all.db
-b13b9b06cfb917b591851d18c824037914564418
+0cfa8d5ba46b37622a038901a49ffdb4baf57521
 ```
 
 For advanced usage, check [sc_crawler.utils.hash_database][] to hash tables or rows.
+
+The stored hashes need to be recomputed after a schema upgrade, and in the
+published database dumps, which have no hashes: `hash`, `pull`, `sync` and
+`copy` stop until `sc-crawler rehash` has recomputed the out-of-date tables.
+
+```shell
+sc-crawler schemas upgrade --connection-string sqlite:///sc-data-all.db
+sc-crawler rehash --connection-string sqlite:///sc-data-all.db
+```
+
+Use `sc-crawler rehash --check` to compare the stored hashes with the rows,
+without writing anything.
 
 ### Copy and sync data
 

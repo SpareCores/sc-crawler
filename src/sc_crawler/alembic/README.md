@@ -242,3 +242,29 @@ def upgrade() -> None:
         )
     )
 ```
+## Content hashes after a migration
+
+Every table has a `content_hash` column with the hash of the row's content, computed only in Python, see
+`sc_crawler.content_hash`. The `zzz_table_versions` table records the hash version and a fingerprint of each table's
+hashed columns, which is computed from the table models. So a migration adding, dropping, renaming or retyping a column
+(or a field of a JSON model) puts its table out of date without any extra step, and `pull`, `sync`, `copy` and `hash`
+stop on that database until the hashes are recomputed:
+
+```sh
+sc-crawler schemas upgrade --connection-string ...
+sc-crawler rehash --connection-string ...
+```
+
+Run `sc-crawler rehash` on every database after every migration, while no other command writes to it. On the
+production PostgreSQL (SCD), run it right after applying the offline migration SQL, as part of the coordinated rollout.
+New columns are added at the end of the SCD tables, so also recreate the views over them with `CREATE OR REPLACE VIEW`,
+as PostgreSQL fixes the columns of a view when it is created.
+
+A migration that changes values in the hashed columns of a table without changing its columns (e.g. a backfill) leaves
+the fingerprint unchanged, so it also deletes the table's row from `zzz_table_versions` in both chains:
+
+```python
+from alembic import op
+
+op.execute("DELETE FROM zzz_table_versions WHERE name = 'server'")
+```

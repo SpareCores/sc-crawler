@@ -1,10 +1,12 @@
 """Helpers functions for the Alembic database migrations."""
 
 from os.path import dirname, join
-from typing import Optional
+from typing import List, Optional
 
+from alembic import command
 from alembic.config import Config
 from alembic.runtime.migration import MigrationContext
+from alembic.script import ScriptDirectory
 from sqlalchemy.engine import Connection
 
 pkg_folder = dirname(__file__)
@@ -34,3 +36,29 @@ def get_revision(
     return MigrationContext.configure(
         connection, opts={"version_table": version_table}
     ).get_current_revision()
+
+
+def schema_heads() -> List[str]:
+    """The latest schema revisions of the running sc-crawler."""
+    return ScriptDirectory(join(pkg_folder, "alembic")).get_heads()
+
+
+def upgrade_schema(
+    connection: Connection,
+    revision: str = "heads",
+    scd: Optional[bool] = None,
+    sql: bool = False,
+    force_logging: bool = True,
+) -> None:
+    """Upgrade the database schema with Alembic.
+
+    When the upgrade creates the tables (the database had no schema revision)
+    up to the latest revision, also records the current table versions, as the
+    new tables have no rows to rehash.
+    """
+    from .content_hash import current_table_versions, write_table_versions
+
+    created = not sql and get_revision(connection) is None
+    command.upgrade(alembic_cfg(connection, scd, force_logging), revision, sql)
+    if created and get_revision(connection) in schema_heads():
+        write_table_versions(connection, current_table_versions())

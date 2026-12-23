@@ -2,7 +2,6 @@
 
 from datetime import UTC, date, datetime
 from functools import cache
-from hashlib import sha1
 from json import dumps
 from typing import TYPE_CHECKING, List, Optional, Set, Union
 
@@ -345,62 +344,48 @@ class ScModel(SQLModel, metaclass=ScMetaModel):
     def hash(
         cls,
         session: Session,
-        ignored: List[str] = ["observed_at"],
         progress: Optional[Progress] = None,
     ) -> dict:
-        """Hash the content of the rows.
+        """Hash the rows by their stored content hash and status.
+
+        Reads only the primary key, `content_hash` and `status` of the rows,
+        so `observed_at` is not hashed. The stored hashes are not checked
+        against the rows: use `sc-crawler rehash --check` for that.
 
         Args:
-            session: Database connection to use for object lookups.
-            ignored: List of column names to exclude from hashing.
+            session: Database connection.
             progress: Optional progress bar to track the status of the hashing.
 
         Returns:
             Dictionary of the row hashes keyed by the JSON dump of primary keys.
+
+        Raises:
+            ContentHashError: If a row has no stored `content_hash`.
         """
-        pks = sorted(cls.get_columns()["primary_keys"])
-        rows = session.exec(statement=select(cls))
+        from .content_hash import null_hash_error
+
+        pks = cls.get_columns()["primary_keys"]
         row_count = session.exec(select(func.count()).select_from(cls)).one()
         if progress:
-            table_task_id = progress.add_task(
-                cls.get_table_name(),
-                total=row_count,
-            )
-
-        def json_default(value):
-            # plain dates only, so datetime (a date subclass) is rejected too
-            if type(value) is date:
-                return value.isoformat()
-            raise TypeError(f"Cannot hash {type(value).__name__} value: {value!r}")
-
-        # no use of a generator as will need to serialize to JSON anyway
+            table_task_id = progress.add_task(cls.get_table_name(), total=row_count)
+        rows = session.exec(
+            select(*[getattr(cls, pk) for pk in pks], cls.content_hash, cls.status)
+        )
         hashes = {}
-        for i, row in enumerate(rows):
-            # NOTE Pydantic is warning when read Accelerator/Storage as dict
-            # https://github.com/tiangolo/sqlmodel/issues/63#issuecomment-1081555082
-            rowdict = row.model_dump(warnings=False)
-            keys_id = cls.pk_key(rowdict)
-            for dropkey in [*ignored, *pks]:
-                rowdict.pop(dropkey, None)
-            rowhash = sha1(
-                dumps(rowdict, sort_keys=True, default=json_default).encode()
-            ).hexdigest()
-            hashes[keys_id] = rowhash
-            if progress:
-                # updating the progress bar is expensive, so limit with manu iterations
-                if row_count > 1e3:
-                    if (i + 1) % 1000 == 0:
-                        progress.update(table_task_id, advance=1000)
-                    if i == row_count - 1:
-                        progress.update(table_task_id, advance=row_count % 1000)
-                else:
-                    progress.update(table_task_id, advance=1)
-
+        for *keys, content_hash, status in rows:
+            if content_hash is None:
+                database = session.bind.url.render_as_string(hide_password=True)
+                raise null_hash_error(cls, database)
+            # same as pk_key, without looking up the primary keys for each row
+            key = dumps(dict(zip(pks, keys)), sort_keys=True)
+            hashes[key] = f"{content_hash}:{status.value}"
+        if progress:
+            progress.update(table_task_id, completed=row_count)
         return hashes
 
 
 class MetaColumns(ScModel):
-    """Helper class to add the `status` and `observed_at` columns."""
+    """Helper class to add the `status`, `observed_at` and `content_hash` columns."""
 
     status: Status = Field(
         default=Status.ACTIVE,
@@ -410,6 +395,16 @@ class MetaColumns(ScModel):
         default_factory=lambda: datetime.now(UTC),
         sa_column_kwargs={"onupdate": lambda: datetime.now(UTC)},
         description="Timestamp of the last observation.",
+    )
+    content_hash: Optional[str] = Field(
+        default=None,
+        exclude=True,
+        description=(
+            "Hash of the row's content (all columns except the primary key, "
+            "status and observed_at), as 16 hex characters of SHA-1, used to "
+            "detect changes. Not unique: rows with the same content can have "
+            "the same hash."
+        ),
     )
 
     @field_validator("status")
