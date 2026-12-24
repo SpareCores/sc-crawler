@@ -2535,7 +2535,9 @@ _PG_SUPPORTED_MAJOR_VERSIONS = frozenset(
 _PG_ENTERPRISE_PLUS_MAJOR_VERSIONS = frozenset(
     {"12", "13", "14", "15", "16", "17", "18"}
 )
-_PG_SHARED_TIERS = {"db-f1-micro": "f1-micro", "db-g1-small": "g1-small"}
+# Shared-core tiers and their name in the billing SKUs, e.g. "Zonal - Micro instance in
+# Americas": https://cloud.google.com/skus/sku-groups/cloud-sql-enterprise
+_PG_SHARED_TIERS = {"db-f1-micro": "Micro", "db-g1-small": "Small"}
 _PG_PLUS_PREFIXES = ("db-perf-optimized-", "db-memory-optimized-")
 _PG_STORAGE_METERS = (
     (
@@ -2596,9 +2598,7 @@ _PG_STORAGE_SPECS: dict[str, dict] = {
         "max_throughput": 2400,
     },
 }
-_PG_SHARED_INSTANCE_RE = recompile(
-    r"(?:Extended support )?(f1-micro|g1-small)(?: v\d+)? in "
-)
+_PG_SHARED_INSTANCE_RE = recompile(r"(Micro|Small) instance in ")
 _PG_EXTENSION_FLAGS = frozenset(
     {
         "cloudsql.enable_pg_cron",
@@ -2709,6 +2709,8 @@ def _pg_sku_family(tier_name: str) -> str:
         return "enterprise_plus_c4a"
     if tier_name.startswith("db-perf-optimized-C4-"):
         return "enterprise_plus_c4"
+    if tier_name.startswith("db-perf-optimized-C4D-"):
+        return "enterprise_plus_c4d"
     if tier_name.startswith(_PG_PLUS_PREFIXES):
         return "enterprise_plus"
     return "enterprise"
@@ -2716,8 +2718,15 @@ def _pg_sku_family(tier_name: str) -> str:
 
 def _pg_compute_sku_class(description: str) -> tuple[str, str] | None:
     """Map a Cloud SQL Postgres compute SKU description to (price_family, component)."""
-    if "for Postgre" not in description or "FDC Trial" in description:
+    if (
+        "for Postgre" not in description
+        or "FDC Trial" in description
+        # surcharge of the old PostgreSQL versions, not the instance price
+        or "Extended support" in description
+    ):
         return None
+    if match := _PG_SHARED_INSTANCE_RE.search(description):
+        return ("shared", match.group(1))
     if "vCPU in" in description:
         component = "vcpu"
     elif "RAM in" in description:
@@ -2725,25 +2734,18 @@ def _pg_compute_sku_class(description: str) -> tuple[str, str] | None:
     else:
         return None
 
-    if match := _PG_SHARED_INSTANCE_RE.search(description):
-        return ("shared", match.group(1))
-
-    extended = "Extended support" in description
     if "C4A" in description:
         family = "enterprise_plus_c4a"
     elif "Enterprise Plus C4 " in description:
         family = "enterprise_plus_c4"
+    elif "Enterprise Plus C4D " in description:
+        family = "enterprise_plus_c4d"
     elif "Enterprise Plus" in description:
         family = "enterprise_plus"
     elif "Enterprise N4" in description:
         family = "enterprise_n4"
-    elif extended:
-        family = "enterprise_extended"
     else:
         family = "enterprise"
-
-    if extended and family not in ("enterprise_extended", "shared"):
-        return None
     return (family, component)
 
 

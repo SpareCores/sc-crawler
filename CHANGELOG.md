@@ -128,6 +128,17 @@ Fixes:
   `u7in-16tb`), the older High Memory (U-1) ones in `u-1` (was e.g. `u-6tb1`),
   and `trn2u.48xlarge` is in `trn2` (was `trn2u`). Servers that the API no
   longer returns keep their earlier series (#230)
+- `gcp`: the prices of the Cloud SQL Enterprise Plus N2
+  (`db-perf-optimized-N-*`) and C4D (`db-perf-optimized-C4D-*`) databases use the
+  vCPU and memory rates of their own machine series. Before, the rates of the
+  two series were mixed, so N2 was up to 13% too expensive and C4D up to 11% too
+  cheap, depending on the region. `db-memory-optimized-N-*` is priced with the
+  N2 rates, so its prices change as well (#236)
+- `gcp`: the shared-core `db-f1-micro` and `db-g1-small` databases have
+  single-node and HA prices, e.g. 0.0105 USD per hour for `db-f1-micro` in
+  `us-central1`, and `multi-zone` in the `Database.ha` column. Before, they had
+  no active prices, and their inactive ones were the extended support
+  surcharges (#236)
 
 Database migrations:
 
