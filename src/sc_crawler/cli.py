@@ -11,6 +11,7 @@ from json import dump as json_dump
 from json import dumps, loads
 from logging.handlers import QueueHandler, QueueListener
 from multiprocessing import Queue, get_context
+from multiprocessing.managers import BaseProxy
 from os import environ
 from pathlib import Path
 from re import sub
@@ -47,7 +48,7 @@ from .insert import _primary_key_tuple, insert_items
 from .inspector import inspector_data_path, inspector_task_images
 from .logger import ProgressPanel, ScRichHandler, VendorProgressTracker, logger
 from .lookup import benchmarks, compliance_frameworks, countries
-from .parallel import scratch_session, share_progress_panel
+from .parallel import BatchedProgress, scratch_session, share_progress_panel
 from .sentry import before_send, sentry_capture_or_raise
 from .table_fields import HashableJSON, Status
 from .tables import (
@@ -988,7 +989,12 @@ def _init_vendor_process(
 
 
 def _pull_vendor_in_process(
-    vendor_id: str, database: str, record_names: List[str], *args
+    vendor_id: str,
+    database: str,
+    record_names: List[str],
+    full_run: bool,
+    vendors_progress: BaseProxy,
+    tasks_progress: BaseProxy,
 ) -> bool:
     """Run `_pull_vendor` on a scratch copy of the vendor's rows."""
     vendor = next(v for v in supported_vendors if v.vendor_id == vendor_id)
@@ -1002,7 +1008,12 @@ def _pull_vendor_in_process(
             vendor,
             scratch_session(database, vendor_id, models),
             records,
-            *args,
+            full_run,
+            SimpleNamespace(
+                vendors=BatchedProgress(vendors_progress),
+                tasks=BatchedProgress(tasks_progress),
+                metadata=None,
+            ),
         )
     except Exception:
         # not all SDK exceptions can be sent to the main process
@@ -1187,7 +1198,7 @@ def pull(
                 log_queue = context.Queue()
                 log_listener = QueueListener(log_queue, channel)
                 log_listener.start()
-                shared_pbars = share_progress_panel(pbars)
+                progress_proxies = share_progress_panel(pbars)
                 with ProcessPoolExecutor(
                     max_workers=min(jobs, max(len(vendors), 1)),
                     mp_context=context,
@@ -1201,7 +1212,7 @@ def pull(
                             engine.url.database,
                             [r.value for r in records],
                             full_run,
-                            shared_pbars,
+                            *progress_proxies,
                         )
                         for vendor in vendors
                     }

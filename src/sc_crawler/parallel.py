@@ -8,15 +8,17 @@ reading and replacing those rows.
 """
 
 import sqlite3
+from collections import Counter
 from contextlib import closing, contextmanager
 from multiprocessing import current_process
-from multiprocessing.managers import BaseManager
+from multiprocessing.managers import BaseManager, BaseProxy
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from threading import Thread
-from types import SimpleNamespace
-from typing import Iterator, List
+from threading import Lock, Thread
+from time import monotonic
+from typing import Iterator, List, Tuple
 
+from rich.progress import TaskID
 from sqlmodel import Session, SQLModel
 
 from .logger import ProgressPanel
@@ -91,13 +93,12 @@ class _ProgressManager(BaseManager):
     """Lets the vendor processes update the progress bars of the main process."""
 
 
-def share_progress_panel(panel: ProgressPanel) -> SimpleNamespace:
+def share_progress_panel(panel: ProgressPanel) -> Tuple[BaseProxy, BaseProxy]:
     """Serve the progress bars of a panel to other processes from a thread.
 
     Returns:
-        Picklable stand-in of the panel to be used by the
-            [VendorProgressTracker][sc_crawler.logger.VendorProgressTracker]
-            of the vendor processes.
+        Picklable proxies of the `vendors` and `tasks` progress bars, to be
+            wrapped in [BatchedProgress][sc_crawler.parallel.BatchedProgress].
     """
     methods = ["add_task", "update", "stop_task"]
     for name in ["vendors", "tasks"]:
@@ -109,6 +110,36 @@ def share_progress_panel(panel: ProgressPanel) -> SimpleNamespace:
     Thread(target=server.serve_forever, daemon=True).start()
     manager = _ProgressManager(address=server.address, authkey=authkey)
     manager.connect()
-    return SimpleNamespace(
-        vendors=manager.vendors(), tasks=manager.tasks(), metadata=None
-    )
+    return manager.vendors(), manager.tasks()
+
+
+class BatchedProgress:
+    """Progress bars of the main process, updated from a vendor process.
+
+    Each update waits for the main process, which is slow when done for each
+    record, so the advances are summed up and sent at most 10 times a second.
+    """
+
+    def __init__(self, proxy: BaseProxy):
+        self._proxy = proxy
+        self._advances = Counter()
+        self._last_sent = 0.0
+        self._lock = Lock()
+
+    def add_task(self, description: str, **kwargs) -> TaskID:
+        """Add a progress bar."""
+        return self._proxy.add_task(description, **kwargs)
+
+    def update(self, task_id: TaskID, advance: float = 0, **kwargs) -> None:
+        """Advance a progress bar, sent right away if anything else is updated as well."""
+        with self._lock:
+            self._advances[task_id] += advance
+            if kwargs or monotonic() - self._last_sent > 0.1:
+                self._proxy.update(
+                    task_id, advance=self._advances.pop(task_id), **kwargs
+                )
+                self._last_sent = monotonic()
+
+    def stop_task(self, task_id: TaskID) -> None:
+        """Stop the timer of a progress bar."""
+        self._proxy.stop_task(task_id)

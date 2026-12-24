@@ -1,11 +1,12 @@
 import sqlite3
+from unittest.mock import MagicMock
 
 import pytest
 from sqlmodel import Session, create_engine, select
 from typer.testing import CliRunner
 
 from sc_crawler.cli import cli, supported_vendors
-from sc_crawler.parallel import scratch_session
+from sc_crawler.parallel import BatchedProgress, scratch_session
 from sc_crawler.table_fields import Status
 from sc_crawler.tables import Region, Vendor, VendorComplianceLink, tables
 from sc_crawler.vendors import gcp, hcloud
@@ -80,6 +81,18 @@ def test_scratch_session_is_dropped_on_error(database):
             session.commit()
             raise RuntimeError("vendor API error")
     assert _regions(database) == before
+
+
+def test_batched_progress_sends_all_advances_in_a_few_updates():
+    proxy = MagicMock()
+    progress = BatchedProgress(proxy)
+    for _ in range(1000):
+        progress.update(1, advance=1)
+    progress.update(1, visible=False)
+    calls = [call.kwargs for call in proxy.update.call_args_list]
+    assert sum(call["advance"] for call in calls) == 1000
+    assert calls[-1]["visible"] is False
+    assert len(calls) < 100
 
 
 def _pull(monkeypatch, connection_string, *args):
