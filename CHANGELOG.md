@@ -75,8 +75,8 @@ Fixes:
   in the regions with zone-redundant high availability. Before, they were also
   active in regions without it (e.g. `westus`, `ukwest`), or where Azure blocks
   new zone-redundant deployments for now (e.g. `westeurope`, `northeurope`,
-  `westus2`). Regions that do not offer databases to our Azure subscription
-  (e.g. `eastus`) keep these prices (#235)
+  `westus2`). Regions with availability zones that do not offer databases to our
+  Azure subscription (e.g. `eastus`) keep these prices (#235)
 - `azure`: the `price_tiered` column of the `Premium_LRS` and `Premium_ZRS`
   storage prices lists each disk size once, with its monthly price. Before, it
   also had the total price of the 1-year and 10-year reservations as monthly

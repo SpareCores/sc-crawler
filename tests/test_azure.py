@@ -1445,7 +1445,9 @@ def _pg_capability(**features):
 def test_azure_inventory_database_prices_without_regional_capabilities():
     """Retail meters are enough; OfferRestricted empty capabilities must not block prices."""
     vendor = Mock(vendor_id="azure")
-    vendor.regions = [Mock(region_id="eastus", api_reference="eastus")]
+    vendor.regions = [
+        Mock(region_id="eastus", api_reference="eastus", zones=[Mock()] * 3)
+    ]
     vendor.databases = [
         Mock(
             database_id="Standard_D16ds_v5",
@@ -1538,22 +1540,37 @@ def test_azure_inventory_database_prices_without_regional_capabilities():
 
 
 @pytest.mark.parametrize(
-    "capabilities,multi_zone",
+    "capabilities,zones,multi_zone",
     [
-        ([_pg_capability(ZoneRedundantHa="Enabled", OfferRestricted="Disabled")], True),
+        (
+            [_pg_capability(ZoneRedundantHa="Enabled", OfferRestricted="Disabled")],
+            3,
+            True,
+        ),
         (
             [_pg_capability(ZoneRedundantHa="Disabled", OfferRestricted="Disabled")],
+            3,
             False,
         ),
         # the answer only reflects our subscription
-        ([_pg_capability(ZoneRedundantHa="Disabled", OfferRestricted="Enabled")], True),
-        ([_pg_capability(GeoBackup="Disabled")], True),
-        ([SimpleNamespace()], True),
-        ([], True),
+        (
+            [_pg_capability(ZoneRedundantHa="Disabled", OfferRestricted="Enabled")],
+            3,
+            True,
+        ),
+        # no availability zones in the region
+        (
+            [_pg_capability(ZoneRedundantHa="Disabled", OfferRestricted="Enabled")],
+            1,
+            False,
+        ),
+        ([_pg_capability(GeoBackup="Disabled")], 3, True),
+        ([SimpleNamespace()], 3, True),
+        ([], 3, True),
     ],
 )
 def test_azure_database_prices_multi_zone_only_where_supported(
-    capabilities, multi_zone
+    capabilities, zones, multi_zone
 ):
     vendor = Mock(vendor_id="azure")
     vendor.databases = [
@@ -1571,7 +1588,13 @@ def test_azure_database_prices_multi_zone_only_where_supported(
     with (
         patch(
             "sc_crawler.vendors._azure._pg_database_regions",
-            return_value=[Mock(region_id="westus", api_reference="westus")],
+            return_value=[
+                Mock(
+                    region_id="westus",
+                    api_reference="westus",
+                    zones=[Mock()] * zones,
+                )
+            ],
         ),
         patch(
             "sc_crawler.vendors._azure._pg_retail_prices",

@@ -3109,7 +3109,8 @@ def inventory_database_prices(vendor):
     OfferRestricted=Enabled means this subscription cannot list or provision
     Flexible Server SKUs there (empty supportedServerEditions), so capabilities
     give no confirmed region availability. Retail list prices may still exist;
-    we keep those rows, including the zone-redundant HA ones.
+    we keep those rows, including the zone-redundant HA ones if the region has
+    availability zones.
     https://learn.microsoft.com/en-us/azure/postgresql/troubleshoot/how-to-resolve-capacity-errors
     https://learn.microsoft.com/en-us/rest/api/postgresql/capabilities-by-location/list
 
@@ -3151,10 +3152,11 @@ def inventory_database_prices(vendor):
                 # HA bills primary + standby at the same rate (exactly 2x); SameZone
                 # and ZoneRedundant cost the same. No separate retail HA meters.
                 ha_levels = {DatabaseHaLevel(level) for level in database.ha or []}
-                # with OfferRestricted the answer only reflects our subscription
-                if (
-                    features.get("ZoneRedundantHa") == "Disabled"
-                    and features.get("OfferRestricted") != "Enabled"
+                # with OfferRestricted the answer only reflects our subscription, but
+                # a region without availability zones cannot have zone-redundant HA
+                if features.get("ZoneRedundantHa") == "Disabled" and (
+                    features.get("OfferRestricted") != "Enabled"
+                    or len(region.zones) == 1
                 ):
                     ha_levels.discard(DatabaseHaLevel.MULTI_ZONE)
                 price_rows = [
