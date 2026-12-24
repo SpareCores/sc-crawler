@@ -89,6 +89,9 @@ Steps for each page:
 cannot save some of them, go on: `compare` reports the missing priced pages as
 `NO_PRICES_EXTRACTED`.
 
+After the last import, run `sc-audit pending` again and extract from that list: the
+earlier one does not have the imported pages.
+
 #### With the Claude in Chrome extension
 
 In the run of 2026-12-22, all of these pages opened normally in the user's own

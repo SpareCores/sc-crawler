@@ -114,10 +114,24 @@ entries:
   - vendor: aws
     type: SPEC_MISMATCH
     field: gpu_memory_total_gib
-    match: "trn2\\.(3|48)xlarge"
+    match: "trn2\\.3xlarge"
     page: "^instancetypes-ac$"
+    ours: "96"
+    theirs: "512"
     verdict: expected
     note: "Our value is right. The docs table shows 512 GiB per Trainium2 chip, the same wrong number as the API; the override _DEVICE_MEMORY_OVERRIDES_MIB (_aws.py:1435-1438) sets 96 GiB per chip on purpose. The product page cited there still says 96 GB for trn2.3xlarge and 1.5 TB for 16 chips. Checked 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: aws
+    type: SPEC_MISMATCH
+    field: gpu_memory_total_gib
+    match: "trn2\\.48xlarge"
+    page: "^instancetypes-ac$"
+    ours: "1536"
+    theirs: "8192"
+    verdict: expected
+    note: "Same as the entry above."
     by: claude (opus, year-end audit)
     evidence: audit-runs/2026-12-22.tar.xz
     date: 2026-12-22
@@ -228,6 +242,8 @@ entries:
     type: SPEC_MISMATCH
     field: memory_gib
     match: "db\\.m1\\.medium"
+    ours: "3.69921875"
+    theirs: "3.75"
     verdict: expected
     note: "The EC2 docs say 3.70 GiB like ours, only the RDS feed says 3.75; the class is retired and not on the RDS docs page any more."
     by: claude (opus, year-end audit)
@@ -729,10 +745,36 @@ entries:
   - vendor: alicloud
     type: SPEC_MISMATCH
     field: network_gbps
-    match: "ecs\\.gn9gc-(2x\\.16|4x\\.32|8x\\.64)xlarge"
+    match: "ecs\\.gn9gc-2x\\.16xlarge"
     page: "^instance-families$"
+    ours: "64"
+    theirs: "65"
     verdict: expected
     note: "Unit rounding. We convert the Kbit/s of the API with /1024/1000 (_alicloud.py:2052), giving 64, 128 and 200, which matches the docs tables of nearly all other families (e.g. re8.60xlarge 64). The gn9gc table is the exception and shows the same values divided by 1,000,000 and truncated: 65.5, 131.07 and 204.8 become 65, 131 and 204. Place before the general network_gbps entry. Checked on 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: alicloud
+    type: SPEC_MISMATCH
+    field: network_gbps
+    match: "ecs\\.gn9gc-4x\\.32xlarge"
+    page: "^instance-families$"
+    ours: "128"
+    theirs: "131"
+    verdict: expected
+    note: "Same as the entry above."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: alicloud
+    type: SPEC_MISMATCH
+    field: network_gbps
+    match: "ecs\\.gn9gc-8x\\.64xlarge"
+    page: "^instance-families$"
+    ours: "200"
+    theirs: "204"
+    verdict: expected
+    note: "Same as the entry above."
     by: claude (opus, year-end audit)
     evidence: audit-runs/2026-12-22.tar.xz
     date: 2026-12-22
@@ -1163,10 +1205,36 @@ entries:
   - vendor: ovh
     type: SPEC_MISMATCH
     field: storage_gb
-    match: "i1-(45|90|180)"
+    match: "i1-45"
     page: "^prices$"
+    ours: "1950"
+    theirs: "2139"
     verdict: false_positive
     note: "The page labels the 1.9 TB NVMe disks as \"1.9 TiB\", so the extraction converts them to 2089 GB each (theirs: 2139, 4228 and 8406 GB with the 50 GB system disk). The catalog has a capacity of 1900 per disk, and lsblk on our i1 benchmark runs shows Samsung MZQLB1T9HAJR disks of 1920383410176 bytes. So ours (1950, 3850 and 7650 GB) is right. Checked 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: ovh
+    type: SPEC_MISMATCH
+    field: storage_gb
+    match: "i1-90"
+    page: "^prices$"
+    ours: "3850"
+    theirs: "4228"
+    verdict: false_positive
+    note: "Same as the entry above."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: ovh
+    type: SPEC_MISMATCH
+    field: storage_gb
+    match: "i1-180"
+    page: "^prices$"
+    ours: "7650"
+    theirs: "8406"
+    verdict: false_positive
+    note: "Same as the entry above."
     by: claude (opus, year-end audit)
     evidence: audit-runs/2026-12-22.tar.xz
     date: 2026-12-22
@@ -1389,7 +1457,7 @@ entries:
     match: "Standard_B\\d+a[lt]?s_v2"
     page: "^postgresql-pricing$"
     verdict: expected
-    note: "We follow the API. The page has exactly twice the price of the Retail Prices API for the five of our Basv2 sizes it lists, in all 44 compared regions (B2as_v2 in eastus: 0.29, the API has 0.0725 per vCore). The page is most likely wrong, as the burstable B2as_v2 would cost more than D2s_v5 (0.178). These sizes have no price in our data before the PostgreSQL price fix of this audit, so the entry is stale until then. Checked on 2026-12-24 with a test crawl."
+    note: "We follow the API. The page has exactly twice the price of the Retail Prices API for the five of our Basv2 sizes it lists, in all 44 compared regions (B2as_v2 in eastus: 0.29, the API has 0.0725 per vCore). The page is most likely wrong, as the burstable B2as_v2 would cost more than D2s_v5 (0.178). These sizes have no price in our data before the PostgreSQL price fix of this audit, so the entry is stale until then. Checked on 2026-12-24 with a test crawl. The values differ by region, so they are not pinned: check that the page still has twice the price of the API on the next runs."
     by: claude (opus, year-end audit)
     evidence: audit-runs/2026-12-22.tar.xz
     date: 2026-12-24
@@ -1614,7 +1682,7 @@ entries:
     match: "Standard_E96-48s_v6"
     page: "^vm-pricing/"
     verdict: false_positive
-    note: "The pricing feed is wrong for this one size, checked on 2026-12-22. It shows a third of the price of E96s_v6, although it has E96-24s_v6 and E96s_v6 at the full price. Our price equals the Retail Prices API, and the docs say constrained sizes cost the same as the original size. The other constrained E sizes now match the feed in every region compared."
+    note: "The pricing feed is wrong for this one size, checked on 2026-12-22. It shows a third of the price of E96s_v6, although it has E96-24s_v6 and E96s_v6 at the full price. Our price equals the Retail Prices API, and the docs say constrained sizes cost the same as the original size. The other constrained E sizes now match the feed in every region compared. The values differ by region, so they are not pinned: check that the feed still has a third of our price on the next runs."
     by: claude (opus, year-end audit)
     evidence: audit-runs/2026-12-22.tar.xz
     date: 2026-12-22
@@ -1806,6 +1874,7 @@ entries:
     match: "Standard_E\\d+i?bs_v5"
     page: "^sizes-toc/ebdsv5-ebsv5-series$"
     ours: "8370C"
+    theirs: "Xeon Platinum 8272CL (Cascade Lake)"
     verdict: false_positive
     note: "The page contradicts itself: the Ebsv5 section says 8272CL, the introduction says both series run on the 8370C. Ours is the CPU seen by sc-inspector on the servers (lscpu, inspector.py:1975). Checked on 2026-12-22."
     by: claude (opus, year-end audit)
@@ -2201,6 +2270,7 @@ entries:
     match: "VM\\.Standard\\.E2\\.1\\.Micro"
     page: "^compute-shapes$"
     ours: "INACTIVE"
+    theirs: "listed"
     verdict: expected
     note: "By design: the Always Free micro shape is limited to two instances per tenancy, so it is stored as INACTIVE without prices (inventory_servers docstring, status set at _oci.py:1103, prices skipped at _oci.py:1344). Checked 2026-12-22."
     by: claude (opus, year-end audit)
@@ -2211,6 +2281,7 @@ entries:
     match: "(VM\\.Standard2\\..*|BM\\.Standard2\\.52|BM\\.Standard\\.E3\\.128)"
     page: "^cost-estimator-shapes$"
     ours: "PLANNED_FOR_RETIREMENT"
+    theirs: "active"
     verdict: expected
     note: "The status in the feed only says that the calculator offers the shape. The docs list these as previous generation with a past end of orderability date, and by design we store such shapes, while they can still be ordered, as PLANNED_FOR_RETIREMENT with that date (_OCI_RETIREMENT_RULES, _oci.py:1049-1063). Checked 2026-12-22."
     by: claude (opus, year-end audit)
@@ -2344,9 +2415,23 @@ entries:
     date: 2026-12-22
   - vendor: vultr
     type: SPEC_MISMATCH
+    field: memory_gib
     match: "vcg-h100-216c-1914gb-640vram"
+    ours: "1883.90625"
+    theirs: "1914"
     verdict: false_positive
     note: "Rounding on the page: we store the exact MiB and GB values of the API (1883.9 GiB, 13312 GB), the page shows 1914 GB and 13 TB."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: vultr
+    type: SPEC_MISMATCH
+    field: storage_gb
+    match: "vcg-h100-216c-1914gb-640vram"
+    ours: "13312"
+    theirs: "13000"
+    verdict: false_positive
+    note: "Same as the entry above."
     by: claude (opus, year-end audit)
     evidence: audit-runs/2026-12-22.tar.xz
     date: 2026-12-22
@@ -2364,6 +2449,7 @@ entries:
   - vendor: vultr
     type: STATUS_MISMATCH
     match: "(vcg|vbm|vx1)-.*"
+    theirs: "listed"
     verdict: expected
     note: "Decision of daroczig on 2026-12-23: when the API has no location or stock for a plan that is still on the vendor page, or our quota hides it, we follow the API. The API lists no location for 31 of these plans (_vultr.py:1044), and no longer returns vcg-a16-6c-64g-16vram, vcg-a16-12c-128g-32vram and vcg-l40s-128c-1500g-384vram."
     by: claude (opus, year-end audit)
