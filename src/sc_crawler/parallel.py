@@ -13,7 +13,6 @@ from contextlib import closing, contextmanager
 from multiprocessing import current_process
 from multiprocessing.managers import BaseManager, BaseProxy
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from threading import Lock, Thread
 from time import monotonic
 from typing import Iterator, List, Tuple
@@ -66,7 +65,7 @@ def _replace_rows(
 
 @contextmanager
 def scratch_session(
-    database: str, vendor_id: str, models: List[ScModel]
+    database: str, folder: str, vendor_id: str, models: List[ScModel]
 ) -> Iterator[Session]:
     """Session on a temporary copy of a vendor's rows, written back on success.
 
@@ -74,19 +73,18 @@ def scratch_session(
 
     Args:
         database: Path of the shared SQLite file.
+        folder: Path of the folder to create the scratch SQLite file in.
         vendor_id: Identifier of the vendor.
         models: Tables available in the session.
     """
-    with TemporaryDirectory(prefix="sc-crawler-") as folder:
-        scratch = str(Path(folder) / f"{vendor_id}.db")
-        engine = create_sc_engine(f"sqlite:///{scratch}")
-        SQLModel.metadata.create_all(engine, tables=[m.__table__ for m in models])
-        _replace_rows(database, scratch, models, vendor_id)
-        with Session(engine) as session:
-            yield session
-        engine.dispose()
-        vendor_models = [m for m in models if "vendor_id" in m.__table__.columns]
-        _replace_rows(scratch, database, vendor_models, vendor_id)
+    scratch = str(Path(folder) / f"{vendor_id}.db")
+    engine = create_sc_engine(f"sqlite:///{scratch}")
+    SQLModel.metadata.create_all(engine, tables=[m.__table__ for m in models])
+    _replace_rows(database, scratch, models, vendor_id)
+    with Session(engine) as session:
+        yield session
+    vendor_models = [m for m in models if "vendor_id" in m.__table__.columns]
+    _replace_rows(scratch, database, vendor_models, vendor_id)
 
 
 class _ProgressManager(BaseManager):

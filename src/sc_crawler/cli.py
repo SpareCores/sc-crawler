@@ -3,18 +3,20 @@
 Check `sc-crawler --help` for more details."""
 
 import logging
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, wait
 from contextlib import AbstractContextManager, nullcontext, suppress
 from datetime import UTC, datetime, timedelta
 from enum import Enum, StrEnum
 from json import dump as json_dump
 from json import dumps, loads
 from logging.handlers import QueueHandler, QueueListener
-from multiprocessing import Queue, get_context
+from multiprocessing import Queue, active_children, get_context
 from multiprocessing.managers import BaseProxy
 from os import environ
 from pathlib import Path
 from re import sub
+from signal import SIG_IGN, SIGINT, signal
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from typing import List, Optional
 
@@ -983,6 +985,8 @@ def _init_vendor_process(
     log_queue: Queue, log_level: str, cache: bool, cache_ttl: int
 ) -> None:
     """Set up caching, and logging through the main process."""
+    # the main process stops the vendor processes on Ctrl-C
+    signal(SIGINT, SIG_IGN)
     set_global_params(caching_enabled=cache, stale_after=timedelta(minutes=cache_ttl))
     logger.setLevel(log_level)
     logger.addHandler(QueueHandler(log_queue))
@@ -991,6 +995,7 @@ def _init_vendor_process(
 def _pull_vendor_in_process(
     vendor_id: str,
     database: str,
+    folder: str,
     record_names: List[str],
     full_run: bool,
     vendors_progress: BaseProxy,
@@ -1006,7 +1011,7 @@ def _pull_vendor_in_process(
     try:
         return _pull_vendor(
             vendor,
-            scratch_session(database, vendor_id, models),
+            scratch_session(database, folder, vendor_id, models),
             records,
             full_run,
             SimpleNamespace(
@@ -1199,23 +1204,33 @@ def pull(
                 log_listener = QueueListener(log_queue, channel)
                 log_listener.start()
                 progress_proxies = share_progress_panel(pbars)
-                with ProcessPoolExecutor(
-                    max_workers=min(jobs, max(len(vendors), 1)),
-                    mp_context=context,
-                    initializer=_init_vendor_process,
-                    initargs=(log_queue, log_level.value, cache, cache_ttl),
-                ) as executor:
+                with (
+                    TemporaryDirectory(prefix="sc-crawler-") as folder,
+                    ProcessPoolExecutor(
+                        max_workers=min(jobs, max(len(vendors), 1)),
+                        mp_context=context,
+                        initializer=_init_vendor_process,
+                        initargs=(log_queue, log_level.value, cache, cache_ttl),
+                    ) as executor,
+                ):
                     futures = {
                         vendor.vendor_id: executor.submit(
                             _pull_vendor_in_process,
                             vendor.vendor_id,
                             engine.url.database,
+                            folder,
                             [r.value for r in records],
                             full_run,
                             *progress_proxies,
                         )
                         for vendor in vendors
                     }
+                    try:
+                        wait(futures.values())
+                    except KeyboardInterrupt:
+                        for process in active_children():
+                            process.terminate()
+                        raise
                 log_listener.stop()
                 failed_vendors = [k for k, v in futures.items() if not v.result()]
                 if failed_vendors and not environ.get("SENTRY_DSN"):
