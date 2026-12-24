@@ -264,6 +264,27 @@ def test_gcp_vendor_storages_kept_without_inspector_sample():
     assert updated["storages"] == expected
 
 
+@pytest.mark.parametrize(
+    ("vendor_id", "manufacturer", "max_speed", "cpu_speed"),
+    [
+        # default of QEMU
+        ("upcloud", "QEMU", 2_000_000_000, None),
+        ("gcp", "Google", 2_000_000_000, None),
+        ("upcloud", "QEMU", 2_500_000_000, 2.5),
+        ("vultr", "Advanced Micro Devices, Inc.", 2_000_000_000, 2),
+    ],
+)
+def test_dmidecode_cpu_speed_skips_qemu_default(
+    vendor_id, manufacturer, max_speed, cpu_speed
+):
+    cpu = {"Manufacturer": manufacturer, "Max Speed": max_speed}
+    with ExitStack() as stack:
+        _patch_missing_inspector_lookups(stack, _server_dmidecode_section=cpu)
+        updated = inspect_update_server_dict(_z4d_server() | {"vendor_id": vendor_id})
+
+    assert updated.get("cpu_speed") == cpu_speed
+
+
 def test_missing_nvidia_smi_does_not_mark_server_as_gpu():
     with ExitStack() as stack:
         _patch_missing_inspector_lookups(stack)

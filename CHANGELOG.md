@@ -11,6 +11,16 @@ Breaking changes:
   Google docs group them: e.g. `v5e` (was `ct5lp`), `v6e` (was `ct6e`) and
   `v7x` (was `tpu7x`); empty for `tpu7`, which no doc lists. The earlier value
   is the prefix of the server name (#230)
+- `ovh`: the prices in the `database_storage_price` table cover all nodes of
+  the plan, like the ones in the `database_price` table, so don't multiply them
+  by the number of nodes: twice the earlier per-node price for the Business and
+  Production plans (e.g. 0.876 EUR per GB-month for
+  `postgresql-production-additional`, was 0.438), and three times for Advanced
+  and Enterprise (#237)
+- `vultr`: collecting the `storages` and `storage_prices` records needs an API
+  key with the `storage.block.List` and `storage.block.Read` permissions in the
+  `VULTR_API_KEY` environment variable (was needed only for the databases)
+  (#237)
 
 New features:
 
@@ -27,6 +37,10 @@ New features:
   catalogue from GitHub, or from a local copy set in the
   `SC_CRAWLER_INSPECTOR_TASKS_PATH` environment variable, and fails if the
   catalogue is not available
+- `vultr`: the Performance and Premium tiers of Block Storage
+  (`block_storage_performance` and `block_storage_premium` in the `storage`
+  table) with their prices. The servers list them in `compatible_storage_ids`
+  (#237)
 
 Improvements:
 
@@ -128,6 +142,27 @@ Fixes:
   `u7in-16tb`), the older High Memory (U-1) ones in `u-1` (was e.g. `u-6tb1`),
   and `trn2u.48xlarge` is in `trn2` (was `trn2u`). Servers that the API no
   longer returns keep their earlier series (#230)
+- `hcloud`: the block storage, outbound traffic and IPv4 prices are from the
+  pricing API. This fixes the outdated price of the `block` storage (0.0572 EUR
+  per GB-month, was 0.044) and of the outbound traffic in Singapore (7.40 EUR
+  per TB, was 1) (#237)
+- `vultr`: the prices, limits and regions of Block Storage are from the API.
+  `block_storage_storage_opt` costs 0.018 USD per GB-month (was 0.025), with a
+  minimum size of 10 GB (was 40) (#237)
+- `vultr`: the Block Storage names follow the vendor: `Accelerated Block Storage`
+  for `block_storage_high_perf` (was `NVMe Block Storage`) and `Standard Block
+  Storage` for `block_storage_storage_opt` (was `HDD Block Storage`) (#237)
+- `vultr`: `bootable_storage_ids` of the VX1 plans lists all Block Storage tiers
+  (was only `block_storage_high_perf`) (#237)
+- `vultr`: VX1 plans without a local disk (e.g. `vx1-c-2c-4g`) have no bundled
+  storage: 0 in the `Server.storage_size` column and an empty
+  `Server.storage_type` (was a 1 GB `NVME_SSD`), and no disk in the
+  `description` (#237)
+- `vultr`: the disk of the Cloud Compute (`vc2`) plans is `SSD` in the
+  `Server.storage_type` column and the `description` (was `NVME_SSD`) (#237)
+- `hcloud`, `upcloud`, `vultr`, `oci`: the `Server.cpu_speed` column is empty
+  when only the 2 GHz default of QEMU is known, which is not the real speed of
+  the CPU. Servers that the API no longer returns keep the earlier value (#237)
 
 Database migrations:
 

@@ -2175,7 +2175,11 @@ def inventory_database_storages(vendor):
 
 
 def inventory_database_storage_prices(vendor):
-    """Fetch extra PostgreSQL disk prices (GB-month) from the public catalog."""
+    """Fetch extra PostgreSQL disk prices (GB-month) from the public catalog.
+
+    Price is the full cluster amount (per-node catalog rate * included nodes), as
+    the disk of each node is extended.
+    """
     regions = scmodels_to_dict(vendor.regions, keys=["api_reference"])
     storages = {storage.database_storage_id for storage in vendor.database_storages}
     catalog = _get_catalog()
@@ -2222,6 +2226,7 @@ def inventory_database_storage_prices(vendor):
                 break
         if gb_hour is None:
             continue
+        min_nodes = offer.get("specifications", {}).get("nodes", {}).get("minimum", 1)
         key = (region.region_id, storage_id)
         if key in seen:
             continue
@@ -2232,7 +2237,7 @@ def inventory_database_storage_prices(vendor):
                 "region_id": region.region_id,
                 "database_storage_id": storage_id,
                 "unit": PriceUnit.GB_MONTH,
-                "price": gb_hour * _HOURS_PER_MONTH,
+                "price": gb_hour * _HOURS_PER_MONTH * min_nodes,
                 "price_upfront": 0,
                 "price_tiered": [],
                 "currency": currency,

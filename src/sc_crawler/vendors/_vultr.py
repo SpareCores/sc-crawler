@@ -220,31 +220,39 @@ _GPU_TYPES: dict[str, dict[str, int | str]] = {
 # /v2/plans-metal (8x MI325X, 2048 GB).
 _VDM_PLAN_VRAM_GB = {"vcg-mi325x-252c-2872g-1536vram": 2048}
 
-# Vultr Block Storage (VBS) catalog — keys match GET /v2/regions ``options``.
-# Performance: https://docs.vultr.com/support/products/storage/what-are-the-performance-expectations-for-block-storage
-# VKE CSI: https://docs.vultr.com/how-to-provision-persistent-volume-claims-on-vultr-kubernetes-engine
+# Vultr Block Storage details missing from the API, by the tier name in GET /v2/blocks/tiers.
+# Accelerated and Standard were called NVMe and HDD Block Storage (`high_perf` and
+# `storage_opt` in the API) before December 2026, so they keep their earlier ids.
+# Drive types: https://docs.vultr.com/products/storage/block-storage/storage-performance-block-storage
+# Maximum sizes are only documented for the two earlier types:
+# https://docs.vultr.com/introduction-to-object-block-file-system-and-local-storage
 _BLOCK_STORAGE: dict[str, dict] = {
-    "block_storage_high_perf": {
-        "name": "NVMe Block Storage",
-        "description": "VBS high_perf (CSI vultr-block-storage).",
+    "accelerated": {
+        "storage_id": "block_storage_high_perf",
+        "description": "NVMe drives with 3 replicas.",
         "storage_type": StorageType.NVME_SSD,
-        "min_size": 10,
         "max_size": 10_000,
-        "max_iops": 10_000,
-        "max_throughput": 400,
-        "price_gb_month": 0.10,
     },
-    "block_storage_storage_opt": {
-        "name": "HDD Block Storage",
-        "description": "VBS storage_opt (CSI vultr-block-storage-hdd).",
+    "performance": {
+        "storage_id": "block_storage_performance",
+        "description": "NVMe drives with erasure coding.",
+        "storage_type": StorageType.NVME_SSD,
+        "max_size": None,
+    },
+    "premium": {
+        "storage_id": "block_storage_premium",
+        "description": "Hard disk drives with NVMe cache and 3 replicas.",
         "storage_type": StorageType.HDD,
-        "min_size": 40,
+        "max_size": None,
+    },
+    "standard": {
+        "storage_id": "block_storage_storage_opt",
+        "description": "Hard disk drives with NVMe cache and erasure coding.",
+        "storage_type": StorageType.HDD,
         "max_size": 40_000,
-        "max_iops": 500,
-        "max_throughput": 100,
-        "price_gb_month": 0.025,
     },
 }
+_BLOCK_STORAGE_IDS = [storage["storage_id"] for storage in _BLOCK_STORAGE.values()]
 
 
 def _standardize_cpu_model(cpu_model: str | None) -> str | None:
@@ -283,17 +291,15 @@ def _extract_cpu_family(cpu_model: str | None) -> str | None:
     return None
 
 
-def _storage_type_from_plan(plan: dict) -> StorageType:
-    """Resolve storage type from a /v2/plans or /v2/plans-metal plan object."""
-    api_storage = plan.get("storage_type")
-    if api_storage in ["local_and_block_storage", "local_storage"]:
-        return StorageType.NVME_SSD
-    if api_storage == "block_storage":
-        return StorageType.NVME_SSD
-    disk_type = plan.get("disk_type")
-    if disk_type:
-        return _DISK_TYPES.get(disk_type)
-    return _DISK_TYPES.get(plan.get("type"))
+def _storage_type_from_plan(plan: dict) -> StorageType | None:
+    """Storage type of the local disk of a /v2/plans or /v2/plans-metal plan object.
+
+    Returns None for plans without a local disk.
+    """
+    if plan.get("storage_type") == "block_storage":
+        return None
+    # bare metal plans have no disk_type, but their type is SSD or NVMe
+    return _DISK_TYPES.get(plan.get("disk_type", plan["type"]))
 
 
 @cache
@@ -785,6 +791,43 @@ def _get_database_available_services():
     return response.json()
 
 
+@cachier(separate_files=True)
+def _get_block_storage_tiers():
+    """List block storage tiers with their price, limits and regions (GET /v2/blocks/tiers).
+
+    The API key needs the `storage.block.List` and `storage.block.Read` permissions.
+
+    Reference: <https://www.vultr.com/api/#tag/block/operation/list-block-storage-tiers>
+    """
+    # example GET /v2/blocks/tiers response:
+    # {
+    #     'tiers': [
+    #         {
+    #             'name': 'accelerated',
+    #             'ratelimit_iops': '10000',
+    #             'ratelimit_bandwidth': '400',
+    #             'price': '0.1000',
+    #             'locations': [
+    #                 {
+    #                     'region': 'lax',
+    #                     'BLOCKID': 13,
+    #                     'bootable': 'yes',
+    #                 },
+    #                 # ...
+    #             ],
+    #         },
+    #         # ... (performance, premium, standard)
+    #     ],
+    # }
+    response = get(
+        "https://api.vultr.com/v2/blocks/tiers",
+        headers=_vultr_auth_headers(),
+        timeout=_API_TIMEOUT,
+    )
+    response.raise_for_status()
+    return response.json()["tiers"]
+
+
 def inventory_compliance_frameworks(vendor):
     """Manual list of known compliance frameworks at Vultr."""
     return map_compliance_frameworks_to_vendor(
@@ -944,9 +987,13 @@ def inventory_servers(vendor):
             gpu_model = None
 
         # Storage
-        storage_size_per_disk = server.get("disk")
         storage_type = _storage_type_from_plan(server)
-        storage_size = storage_size_per_disk * server.get("disk_count", 1)
+        # VX1 plans without a local disk have a placeholder of 1 GB in the API
+        storage_size = (
+            0
+            if server.get("storage_type") == "block_storage"
+            else server["disk"] * server.get("disk_count", 1)
+        )
         family = _server_family(server)
 
         description = _server_description(
@@ -1017,16 +1064,14 @@ def inventory_servers(vendor):
             # Block storage cannot be attached to bare metal (/v2/plans-metal) plans:
             # https://docs.vultr.com/support/products/storage/can-i-attach-vultr-block-storage-volume-to-vultr-bare-metal-server
             "compatible_storage_ids": (
-                []
-                if server["id"] in metal_ids
-                else ["block_storage_high_perf", "block_storage_storage_opt"]
+                [] if server["id"] in metal_ids else _BLOCK_STORAGE_IDS
             ),
-            # only VX1 plans boot from Block Storage, and "The `block_type` must be
-            # set to `high_perf` for bootable block devices."; other plans boot from
-            # their local disk
-            # https://docs.vultr.com/vultr-vx1-cloud-compute
+            # only VX1 plans boot from Block Storage, other plans boot from their
+            # local disk: https://docs.vultr.com/vultr-vx1-cloud-compute
+            # "Every tier supports bootable volumes.":
+            # https://docs.vultr.com/products/storage/block-storage/provisioning
             "bootable_storage_ids": (
-                ["block_storage_high_perf"] if server["type"] == "vx1" else []
+                _BLOCK_STORAGE_IDS if server["type"] == "vx1" else []
             ),
             "network_speed_baseline": None,
             # link_speed is Gbps when present ("up to" / provisioned; no documented baseline)
@@ -1154,44 +1199,49 @@ def inventory_server_prices_spot(vendor):
 
 
 def inventory_storages(vendor):
-    """Block storage types collected manually."""
+    """List block storage tiers from Vultr API, with drive types and sizes collected manually."""
     items = []
-    for storage_id, spec in _BLOCK_STORAGE.items():
-        items.append(
-            {
-                "storage_id": storage_id,
-                "vendor_id": vendor.vendor_id,
-                "name": spec["name"],
-                "description": spec["description"],
-                "storage_type": spec["storage_type"],
-                "max_iops": spec["max_iops"],
-                "max_throughput": spec["max_throughput"],
-                "min_size": spec["min_size"],
-                "max_size": spec["max_size"],
-            }
-        )
+    for tier in _get_block_storage_tiers():
+        with sentry_capture_or_raise(vendor=vendor):
+            storage = _BLOCK_STORAGE[tier["name"]]
+            items.append(
+                {
+                    "storage_id": storage["storage_id"],
+                    "vendor_id": vendor.vendor_id,
+                    "name": f"{tier['name'].title()} Block Storage",
+                    "description": storage["description"],
+                    "storage_type": storage["storage_type"],
+                    "max_iops": int(tier["ratelimit_iops"]),
+                    "max_throughput": int(tier["ratelimit_bandwidth"]),
+                    # same for every tier:
+                    # https://docs.vultr.com/products/storage/block-storage/provisioning
+                    "min_size": 10,
+                    "max_size": storage["max_size"],
+                }
+            )
     return items
 
 
 def inventory_storage_prices(vendor):
-    """Block storage prices collected manually, in the regions offering them per Vultr API."""
+    """List block storage prices in the active regions offering the tier from Vultr API."""
+    region_ids = _active_region_ids(vendor)
     items = []
-    regions = _get_regions()
-    for region in regions:
-        options = region.get("options", [])
-        for storage_id in _BLOCK_STORAGE.keys():
-            if storage_id not in options:
-                continue
-            items.append(
-                {
-                    "vendor_id": vendor.vendor_id,
-                    "region_id": region["id"],
-                    "storage_id": storage_id,
-                    "unit": PriceUnit.GB_MONTH,
-                    "price": _BLOCK_STORAGE[storage_id]["price_gb_month"],
-                    "currency": "USD",
-                }
-            )
+    for tier in _get_block_storage_tiers():
+        with sentry_capture_or_raise(vendor=vendor):
+            storage_id = _BLOCK_STORAGE[tier["name"]]["storage_id"]
+            for location in tier["locations"]:
+                if location["region"] not in region_ids:
+                    continue
+                items.append(
+                    {
+                        "vendor_id": vendor.vendor_id,
+                        "region_id": location["region"],
+                        "storage_id": storage_id,
+                        "unit": PriceUnit.GB_MONTH,
+                        "price": float(tier["price"]),
+                        "currency": "USD",
+                    }
+                )
     return items
 
 
