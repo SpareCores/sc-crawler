@@ -1453,15 +1453,6 @@ entries:
     evidence: audit-runs/2026-12-22.tar.xz
     date: 2026-12-22
   - vendor: azure
-    type: PRICE_MISMATCH
-    match: "Standard_B\\d+a[lt]?s_v2"
-    page: "^postgresql-pricing$"
-    verdict: expected
-    note: "We follow the API. The page has exactly twice the price of the Retail Prices API for the five of our Basv2 sizes it lists, in all 44 compared regions (B2as_v2 in eastus: 0.29, the API has 0.0725 per vCore). The page is most likely wrong, as the burstable B2as_v2 would cost more than D2s_v5 (0.178). These sizes have no price in our data before the PostgreSQL price fix of this audit, so the entry is stale until then. Checked on 2026-12-24 with a test crawl. The values differ by region, so they are not pinned: check that the page still has twice the price of the API on the next runs."
-    by: claude (opus, year-end audit)
-    evidence: audit-runs/2026-12-22.tar.xz
-    date: 2026-12-24
-  - vendor: azure
     type: PRICE_MISSING_IN_DB
     match: "Standard_B\\d+a[lt]?s_v2"
     page: "^postgresql-pricing$"
