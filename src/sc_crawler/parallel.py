@@ -21,7 +21,6 @@ from sqlmodel import Session, SQLModel
 
 from .logger import ProgressPanel
 from .table_bases import ScModel
-from .tables import tables
 from .utils import create_sc_engine
 
 _LOCK_TIMEOUT = 600
@@ -64,7 +63,9 @@ def _replace_rows(
 
 
 @contextmanager
-def scratch_session(database: str, vendor_id: str) -> Iterator[Session]:
+def scratch_session(
+    database: str, vendor_id: str, models: List[ScModel]
+) -> Iterator[Session]:
     """Session on a temporary copy of a vendor's rows, written back on success.
 
     The database is left unchanged if an exception is raised in the context.
@@ -72,17 +73,18 @@ def scratch_session(database: str, vendor_id: str) -> Iterator[Session]:
     Args:
         database: Path of the shared SQLite file.
         vendor_id: Identifier of the vendor.
+        models: Tables available in the session.
     """
     with TemporaryDirectory(prefix="sc-crawler-") as folder:
         scratch = str(Path(folder) / f"{vendor_id}.db")
         engine = create_sc_engine(f"sqlite:///{scratch}")
-        SQLModel.metadata.create_all(engine, tables=[t.__table__ for t in tables])
-        _replace_rows(database, scratch, tables, vendor_id)
+        SQLModel.metadata.create_all(engine, tables=[m.__table__ for m in models])
+        _replace_rows(database, scratch, models, vendor_id)
         with Session(engine) as session:
             yield session
         engine.dispose()
-        vendor_tables = [t for t in tables if "vendor_id" in t.__table__.columns]
-        _replace_rows(scratch, database, vendor_tables, vendor_id)
+        vendor_models = [m for m in models if "vendor_id" in m.__table__.columns]
+        _replace_rows(scratch, database, vendor_models, vendor_id)
 
 
 class _ProgressManager(BaseManager):

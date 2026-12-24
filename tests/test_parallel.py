@@ -48,8 +48,8 @@ def _regions(database):
 def test_scratch_sessions_write_in_parallel(database):
     """Open transactions of two vendors would lock each other out of a shared file."""
     with (
-        scratch_session(database, "hcloud") as hcloud_session,
-        scratch_session(database, "gcp") as gcp_session,
+        scratch_session(database, "hcloud", tables) as hcloud_session,
+        scratch_session(database, "gcp", tables) as gcp_session,
     ):
         # only the rows of the vendor are loaded
         assert [r.region_id for r in hcloud_session.exec(select(Region))] == ["nbg1"]
@@ -75,7 +75,7 @@ def test_scratch_sessions_write_in_parallel(database):
 def test_scratch_session_is_dropped_on_error(database):
     before = _regions(database)
     with pytest.raises(RuntimeError, match="vendor API error"):
-        with scratch_session(database, "hcloud") as session:
+        with scratch_session(database, "hcloud", tables) as session:
             session.add(_region("hcloud", "fsn1"))
             session.commit()
             raise RuntimeError("vendor API error")

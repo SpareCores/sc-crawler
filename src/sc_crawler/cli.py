@@ -53,6 +53,7 @@ from .table_fields import HashableJSON, Status
 from .tables import (
     ArchiveRule,
     Benchmark,
+    BenchmarkScore,
     ComplianceFramework,
     Country,
     Metadata,
@@ -991,11 +992,16 @@ def _pull_vendor_in_process(
 ) -> bool:
     """Run `_pull_vendor` on a scratch copy of the vendor's rows."""
     vendor = next(v for v in supported_vendors if v.vendor_id == vendor_id)
+    records = [Records(name) for name in record_names]
+    models = tables
+    # skip copying the largest table when none of the steps using it are run
+    if Records.servers not in records and Records.databases not in records:
+        models = [t for t in tables if t is not BenchmarkScore]
     try:
         return _pull_vendor(
             vendor,
-            scratch_session(database, vendor_id),
-            [Records(name) for name in record_names],
+            scratch_session(database, vendor_id, models),
+            records,
             *args,
         )
     except Exception:
