@@ -1,0 +1,112 @@
+"""Helpers to pull vendors in parallel, each in its own process.
+
+SQLite allows only one writer at a time, and a vendor's transaction is open
+during all its API calls, so vendors cannot write to the same file in parallel.
+Instead, each process works on a [scratch copy][sc_crawler.parallel.scratch_session]
+of its vendor's rows, and locks the shared database only for the few seconds of
+reading and replacing those rows.
+"""
+
+import sqlite3
+from contextlib import closing, contextmanager
+from multiprocessing import current_process
+from multiprocessing.managers import BaseManager
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from threading import Thread
+from types import SimpleNamespace
+from typing import Iterator, List
+
+from sqlmodel import Session, SQLModel
+
+from .logger import ProgressPanel
+from .table_bases import ScModel
+from .tables import tables
+from .utils import create_sc_engine
+
+_LOCK_TIMEOUT = 600
+"""Seconds to wait for the other processes to release the shared database."""
+
+
+def _replace_rows(
+    source: str, target: str, models: List[ScModel], vendor_id: str
+) -> None:
+    """Replace the rows of SQLite tables in a single transaction.
+
+    Args:
+        source: Path of the SQLite file to read from.
+        target: Path of the SQLite file to write to.
+        models: Tables to copy. Only the rows of the vendor are replaced in the
+            tables with a `vendor_id` column.
+        vendor_id: Identifier of the vendor.
+    """
+    with closing(
+        sqlite3.connect(target, timeout=_LOCK_TIMEOUT, isolation_level=None)
+    ) as connection:
+        connection.execute("ATTACH ? AS source", (source,))
+        # take the write lock upfront: SQLite does not wait for the lock
+        # when a transaction that started with a read wants to write
+        connection.execute("BEGIN IMMEDIATE")
+        for model in models:
+            table = model.get_table_name()
+            names = [column.name for column in model.__table__.columns]
+            columns = ", ".join(f'"{name}"' for name in names)
+            where, params = "", ()
+            if "vendor_id" in names:
+                where, params = "WHERE vendor_id = ?", (vendor_id,)
+            connection.execute(f"DELETE FROM main.{table} {where}", params)
+            connection.execute(
+                f"INSERT INTO main.{table} ({columns}) "
+                f"SELECT {columns} FROM source.{table} {where}",
+                params,
+            )
+        connection.execute("COMMIT")
+
+
+@contextmanager
+def scratch_session(database: str, vendor_id: str) -> Iterator[Session]:
+    """Session on a temporary copy of a vendor's rows, written back on success.
+
+    The database is left unchanged if an exception is raised in the context.
+
+    Args:
+        database: Path of the shared SQLite file.
+        vendor_id: Identifier of the vendor.
+    """
+    with TemporaryDirectory(prefix="sc-crawler-") as folder:
+        scratch = str(Path(folder) / f"{vendor_id}.db")
+        engine = create_sc_engine(f"sqlite:///{scratch}")
+        SQLModel.metadata.create_all(engine, tables=[t.__table__ for t in tables])
+        _replace_rows(database, scratch, tables, vendor_id)
+        with Session(engine) as session:
+            yield session
+        engine.dispose()
+        vendor_tables = [t for t in tables if "vendor_id" in t.__table__.columns]
+        _replace_rows(scratch, database, vendor_tables, vendor_id)
+
+
+class _ProgressManager(BaseManager):
+    """Lets the vendor processes update the progress bars of the main process."""
+
+
+def share_progress_panel(panel: ProgressPanel) -> SimpleNamespace:
+    """Serve the progress bars of a panel to other processes from a thread.
+
+    Returns:
+        Picklable stand-in of the panel to be used by the
+            [VendorProgressTracker][sc_crawler.logger.VendorProgressTracker]
+            of the vendor processes.
+    """
+    methods = ["add_task", "update", "stop_task"]
+    for name in ["vendors", "tasks"]:
+        _ProgressManager.register(
+            name, callable=lambda name=name: getattr(panel, name), exposed=methods
+        )
+    authkey = current_process().authkey
+    server = _ProgressManager(authkey=authkey).get_server()
+    Thread(target=server.serve_forever, daemon=True).start()
+    manager = _ProgressManager(address=server.address, authkey=authkey)
+    manager.connect()
+    return SimpleNamespace(
+        vendors=manager.vendors(), tasks=manager.tasks(), metadata=None
+    )

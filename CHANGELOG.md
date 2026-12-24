@@ -27,6 +27,9 @@ New features:
   catalogue from GitHub, or from a local copy set in the
   `SC_CRAWLER_INSPECTOR_TASKS_PATH` environment variable, and fails if the
   catalogue is not available
+- `--jobs` option of the `pull` command: the number of vendors to pull in
+  parallel, each in its own process (default: 1, one after the other). Needs an
+  SQLite file as the database when more than 1
 
 Improvements:
 
