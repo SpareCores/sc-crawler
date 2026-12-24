@@ -66,6 +66,23 @@ Fixes:
   `westindia`, `qatarcentral`), which listed about 10% of the active size and
   region pairs as available by mistake. Sizes missing from the Resource SKUs
   API keep their prices in all regions (#210)
+- `azure`: the prices of the Dsv5 databases are the ones of their own series,
+  e.g. 0.178 USD per hour for `Standard_D2s_v5` in `eastus` (was 0.25, the
+  price of the memory optimized Eadsv5 series), and the Basv2, Dasv5, Easv5 and
+  Esv5 databases, e.g. `Standard_E2s_v5`, have prices (had none in any region)
+  (#235)
+- `azure`: the `MULTI_ZONE` rows of the `database_price` table are active only
+  in the regions with zone-redundant high availability. Before, they were also
+  active in regions without it (e.g. `westus`, `ukwest`), or where Azure blocks
+  new zone-redundant deployments for now (e.g. `westeurope`, `northeurope`,
+  `westus2`). Regions that do not offer databases to our Azure subscription
+  (e.g. `eastus`) keep these prices (#235)
+- `azure`: the `price_tiered` column of the `Premium_LRS` and `Premium_ZRS`
+  storage prices lists each disk size once, with its monthly price. Before, it
+  also had the total price of the 1-year and 10-year reservations as monthly
+  prices (up to 30 USD per GB), and the prices of the unmanaged disks (#235)
+- `azure`: the `Standard_NG32adms_V620_v1` server has on-demand and spot prices
+  (was skipped, as its price meters lack the `_v1` suffix) (#235)
 - `azure`, `gcp`, `alicloud`, `aws`: server prices are active only in active
   zones. Before, the prices were also stored in inactive zones, e.g. the dummy
   `0` zone of the Azure regions that got availability zones since
