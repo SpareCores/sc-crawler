@@ -24,6 +24,7 @@ from sc_crawler.vendors._azure import (
     _disk_sku_names,
     _gpu_spec,
     _parse_database_name,
+    _pg_capabilities,
     _pg_database_regions,
     _pg_edition_family,
     _pg_engine_versions,
@@ -1367,6 +1368,7 @@ def test_azure_inventory_database_prices_emit_ha_rows():
             "sc_crawler.vendors._azure._pg_retail_prices",
             return_value=retail,
         ),
+        patch("sc_crawler.vendors._azure._pg_capabilities", return_value=[]),
     ):
         prices = azure_database_prices(vendor)
     by_key = {
@@ -1431,10 +1433,21 @@ def test_azure_inventory_database_prices_emit_ha_rows():
     assert not any(row["database_id"] == "Standard_D16ps_v" for row in prices)
 
 
+def _pg_capability(**features):
+    return SimpleNamespace(
+        supportedFeatures=[
+            SimpleNamespace(name=name, status=status)
+            for name, status in features.items()
+        ]
+    )
+
+
 def test_azure_inventory_database_prices_without_regional_capabilities():
     """Retail meters are enough; OfferRestricted empty capabilities must not block prices."""
     vendor = Mock(vendor_id="azure")
-    vendor.regions = [Mock(region_id="eastus", api_reference="eastus")]
+    vendor.regions = [
+        Mock(region_id="eastus", api_reference="eastus", zones=[Mock()] * 3)
+    ]
     vendor.databases = [
         Mock(
             database_id="Standard_D16ds_v5",
@@ -1496,7 +1509,9 @@ def test_azure_inventory_database_prices_without_regional_capabilities():
         ),
         patch(
             "sc_crawler.vendors._azure._pg_capabilities",
-            side_effect=AssertionError("prices must not use capabilities"),
+            return_value=[
+                _pg_capability(ZoneRedundantHa="Disabled", OfferRestricted="Enabled")
+            ],
         ),
     ):
         prices = azure_database_prices(vendor)
@@ -1522,6 +1537,177 @@ def test_azure_inventory_database_prices_without_regional_capabilities():
         ]
         == 3.584
     )
+
+
+@pytest.mark.parametrize(
+    "capabilities,zones,multi_zone",
+    [
+        (
+            [_pg_capability(ZoneRedundantHa="Enabled", OfferRestricted="Disabled")],
+            3,
+            True,
+        ),
+        (
+            [_pg_capability(ZoneRedundantHa="Disabled", OfferRestricted="Disabled")],
+            3,
+            False,
+        ),
+        # the answer only reflects our subscription
+        (
+            [_pg_capability(ZoneRedundantHa="Disabled", OfferRestricted="Enabled")],
+            3,
+            True,
+        ),
+        # no availability zones in the region
+        (
+            [_pg_capability(ZoneRedundantHa="Disabled", OfferRestricted="Enabled")],
+            1,
+            False,
+        ),
+        ([_pg_capability(GeoBackup="Disabled")], 3, True),
+        ([SimpleNamespace()], 3, True),
+        ([], 3, True),
+    ],
+)
+def test_azure_database_prices_multi_zone_only_where_supported(
+    capabilities, zones, multi_zone
+):
+    vendor = Mock(vendor_id="azure")
+    vendor.databases = [
+        Mock(
+            database_id="Standard_D2ds_v5",
+            vcpus=2,
+            ha=[
+                DatabaseHaLevel.MULTI_ZONE,
+                DatabaseHaLevel.SINGLE_ZONE,
+                DatabaseHaLevel.NONE,
+            ],
+            status=Status.ACTIVE,
+        )
+    ]
+    with (
+        patch(
+            "sc_crawler.vendors._azure._pg_database_regions",
+            return_value=[
+                Mock(
+                    region_id="westus",
+                    api_reference="westus",
+                    zones=[Mock()] * zones,
+                )
+            ],
+        ),
+        patch(
+            "sc_crawler.vendors._azure._pg_retail_prices",
+            return_value=[
+                {
+                    "armSkuName": "1 vCore",
+                    "productName": (
+                        "Azure Database for PostgreSQL Flexible Server "
+                        "General Purpose Ddsv5 Series Compute"
+                    ),
+                    "meterName": "vCore",
+                    "skuName": "1 vCore",
+                    "retailPrice": 0.1,
+                    "currencyCode": "USD",
+                }
+            ],
+        ),
+        patch("sc_crawler.vendors._azure._pg_capabilities", return_value=capabilities),
+    ):
+        prices = azure_database_prices(vendor)
+    levels = {DatabaseHaLevel.NONE, DatabaseHaLevel.SINGLE_ZONE}
+    if multi_zone:
+        levels.add(DatabaseHaLevel.MULTI_ZONE)
+    assert {row["ha"] for row in prices} == levels
+
+
+def test_azure_database_prices_match_the_real_product_names():
+    """The product names of the series meters are not uniform."""
+    # product names of eastus, with a different price for each series
+    retail = [
+        {
+            "armSkuName": "1 vCore",
+            "productName": f"Azure Database for PostgreSQL {product}",
+            "meterName": "1 vCore",
+            "skuName": "1 vCore",
+            "retailPrice": price,
+            "currencyCode": "USD",
+        }
+        for product, price in [
+            ("Flex Serv General Purpose Dasv5 Ser Comp", 0.0891),
+            ("Flex Serv General Purpose Dsv5 Ser Comp", 0.089),
+            ("Flex Serv Memory Opt Easv5 Ser Comp", 0.1251),
+            ("Flex Serv Memory Optimized Esv5 Ser Comp", 0.125),
+            ("Flexible Server Burstable Bafsv2", 0.018),
+            ("Flexible Server Burstable Balsv2", 0.036),
+            ("Flexible Server Burstable Basv2", 0.0725),
+            ("Flexible Server Burstable Batsv2", 0.009),
+        ]
+    ]
+    # sized meter of another series, not to be used for D2s_v5
+    retail.append(
+        {
+            "armSkuName": (
+                "Azure_Database_for_PostgreSQL_Flexible_Server_"
+                "Memory_Purpose_Eadsv5_Series_Compute_2_vCore"
+            ),
+            "productName": (
+                "Azure Database for PostgreSQL Flexible Server "
+                "Memory Optimized Eadsv5 Series Compute"
+            ),
+            "meterName": "vCore",
+            "skuName": "2 vCore",
+            "retailPrice": 0.25,
+            "currencyCode": "USD",
+        }
+    )
+    expected = {
+        "Standard_D2s_v5": 2 * 0.089,
+        "Standard_D2as_v5": 2 * 0.0891,
+        "Standard_E2s_v5": 2 * 0.125,
+        "Standard_E2as_v5": 2 * 0.1251,
+        "Standard_B2as_v2": 2 * 0.0725,
+        "Standard_B2als_v2": 2 * 0.036,
+        "Standard_B2ats_v2": 2 * 0.009,
+    }
+    vendor = Mock(vendor_id="azure")
+    vendor.databases = [
+        Mock(
+            database_id=database_id,
+            vcpus=2,
+            ha=[DatabaseHaLevel.NONE],
+            status=Status.ACTIVE,
+        )
+        # no meter for Ddsv6
+        for database_id in [*expected, "Standard_D2ds_v6"]
+    ]
+    with (
+        patch(
+            "sc_crawler.vendors._azure._pg_database_regions",
+            return_value=[Mock(region_id="eastus", api_reference="eastus")],
+        ),
+        patch("sc_crawler.vendors._azure._pg_retail_prices", return_value=retail),
+        patch("sc_crawler.vendors._azure._pg_capabilities", return_value=[]),
+    ):
+        prices = azure_database_prices(vendor)
+    assert {row["database_id"]: row["price"] for row in prices} == expected
+    # one warning on the active databases without a price
+    vendor.log.assert_called_once_with(
+        "No price in any region for 1 database(s): ['Standard_D2ds_v6']",
+        logging.WARNING,
+    )
+
+
+def test_pg_capabilities_are_fetched_once_per_region():
+    _pg_capabilities.cache_clear()
+    with patch(
+        "sc_crawler.vendors._azure._pg_capabilities_by_location",
+        return_value=[{"name": "FlexibleServerCapabilities"}],
+    ) as by_location:
+        for location in ["eastus", "westeurope", "eastus"]:
+            assert _pg_capabilities(location)[0].name == "FlexibleServerCapabilities"
+    _pg_capabilities.cache_clear()
+    assert by_location.call_count == 2
 
 
 def test_pg_database_regions_filters_unsupported_locations():
@@ -1571,6 +1757,7 @@ def test_pg_lookup_retail_price_uses_capability_database_id():
                     "Burstable BS Series Compute"
                 ),
                 "meterName": "B1MS",
+                "skuName": "B1MS",
                 "retailPrice": "0.018",
             }
         ],
@@ -1582,6 +1769,7 @@ def test_pg_lookup_retail_price_uses_capability_database_id():
                     "General Purpose AMD Dadsv5 Series Compute"
                 ),
                 "meterName": "D16ads v5",
+                "skuName": "16 vCore",
                 "retailPrice": "1.008",
             }
         ],
@@ -1590,7 +1778,6 @@ def test_pg_lookup_retail_price_uses_capability_database_id():
     burstable = _pg_lookup_retail_price(
         vendor=Mock(),
         database_id="Standard_B1ms",
-        edition_name="Burstable",
         prices_by_arm=prices_by_arm,
     )
     assert burstable is not None
@@ -1599,7 +1786,6 @@ def test_pg_lookup_retail_price_uses_capability_database_id():
     general = _pg_lookup_retail_price(
         vendor=Mock(),
         database_id="Standard_D16ads_v5",
-        edition_name="GeneralPurpose",
         prices_by_arm=prices_by_arm,
     )
     assert general is not None
@@ -1644,7 +1830,6 @@ def test_pg_lookup_retail_price_series_match_is_exact():
     ddsv6 = _pg_lookup_retail_price(
         vendor=Mock(),
         database_id="Standard_D16ds_v6",
-        edition_name="GeneralPurpose",
         prices_by_arm=prices_by_arm,
     )
     assert ddsv6 is not None
@@ -1654,7 +1839,6 @@ def test_pg_lookup_retail_price_series_match_is_exact():
     dsv6 = _pg_lookup_retail_price(
         vendor=Mock(),
         database_id="Standard_D16s_v6",
-        edition_name="GeneralPurpose",
         prices_by_arm=prices_by_arm,
     )
     assert dsv6 is not None
@@ -1680,7 +1864,6 @@ def test_pg_lookup_retail_price_falls_back_to_one_vcore():
     item = _pg_lookup_retail_price(
         vendor=Mock(),
         database_id="Standard_DC16ads_v6",
-        edition_name="DCadsv6",
         prices_by_arm=prices_by_arm,
     )
     assert item is one_vcore
@@ -1711,7 +1894,6 @@ def test_pg_lookup_retail_price_falls_back_to_one_vcore():
     item = _pg_lookup_retail_price(
         vendor=Mock(),
         database_id="Standard_D16s_v6",
-        edition_name="Dsv6",
         prices_by_arm={"1 vCore": [ddsv6_per_vcore, dsv6_per_vcore]},
     )
     assert item is dsv6_per_vcore
@@ -1741,7 +1923,6 @@ def test_pg_lookup_retail_price_falls_back_to_one_vcore():
     item = _pg_lookup_retail_price(
         vendor=Mock(),
         database_id="Standard_D16ds_v5",
-        edition_name="Ddsv5",
         prices_by_arm={
             "Standard_D16ds_v5": [full_sku],
             "1 vCore": [ddsv5_per_vcore],
@@ -2047,13 +2228,24 @@ def test_azure_storage_prices_use_the_derived_meter_mapping():
     retail = [
         {
             "meterName": "P10 LRS Disk",
+            "productName": "Premium SSD Managed Disks",
             "armRegionName": "westeurope",
             "unitOfMeasure": "1/Month",
             "retailPrice": 19.7,
             "currencyCode": "USD",
         },
+        # unmanaged disk with the same meter name: ignored
+        {
+            "meterName": "P10 LRS Disk",
+            "productName": "Premium Page Blob",
+            "armRegionName": "westeurope",
+            "unitOfMeasure": "1/Month",
+            "retailPrice": 21.5,
+            "currencyCode": "USD",
+        },
         {
             "meterName": "Ultra LRS Provisioned Capacity",
+            "productName": "Ultra Disks",
             "armRegionName": "westeurope",
             "unitOfMeasure": "1 GiB/Hour",
             "retailPrice": 0.000164,
@@ -2062,6 +2254,7 @@ def test_azure_storage_prices_use_the_derived_meter_mapping():
         # not a disk meter: ignored
         {
             "meterName": "P10 LRS Disk Mount",
+            "productName": "Premium SSD Managed Disks",
             "armRegionName": "westeurope",
             "unitOfMeasure": "1/Month",
             "retailPrice": 1,
@@ -2073,16 +2266,17 @@ def test_azure_storage_prices_use_the_derived_meter_mapping():
             "sc_crawler.vendors._azure._compute_resources",
             return_value=_DISK_RESOURCES,
         ),
-        patch(
-            "sc_crawler.vendors._azure._get_storage_retail_prices", return_value=retail
-        ),
+        patch("sc_crawler.vendors._azure._prices", return_value=retail) as prices,
     ):
         items = inventory_storage_prices(vendor)
     _storage_meter_mapping.cache_clear()
+    # without the reservations, which have the same meter names and unit
+    assert "priceType eq 'Consumption'" in prices.call_args.args[0]
     assert {item["storage_id"] for item in items} == {"Premium_LRS", "UltraSSD_LRS"}
     premium = next(item for item in items if item["storage_id"] == "Premium_LRS")
     # 19.7 USD for a 128 GiB disk, per GB and month
     assert premium["price"] == round(19.7 / 128 / (1024**3 / 1000**3), 4)
+    assert premium["price_tiered"] == []
 
 
 def test_azure_storages_use_the_derived_disk_sizes():
@@ -2552,3 +2746,43 @@ def test_azure_server_prices_skip_inactive_zones():
         prices = session.exec(select(ServerPrice)).all()
     _server_locations.cache_clear()
     assert sorted(price.zone_id for price in prices) == ["1", "2", "3"]
+
+
+def test_azure_server_prices_of_ng32adms_v620_v1():
+    """The retail meters of this size lack the _v1 suffix."""
+    retail = [
+        {
+            "meterName": "NG32admsV620",
+            "productName": "Virtual Machines NGadsV620v1 Series",
+            "skuName": "NG32admsV620",
+            "armSkuName": "Standard_NG32adms_V620",
+            "armRegionName": region,
+            "retailPrice": 3.302,
+            "currencyCode": "USD",
+        }
+        for region in ["eastus2", "westus3"]
+    ]
+    vendor = Mock(vendor_id="azure")
+    vendor.servers = [Mock(api_reference="Standard_NG32adms_V620_v1")]
+    vendor.regions = [
+        Mock(
+            api_reference=region,
+            region_id=region,
+            zones=[Mock(zone_id="1", status=Status.ACTIVE)],
+        )
+        for region in ["eastus2", "westus3"]
+    ]
+    with (
+        patch(
+            "sc_crawler.vendors._azure._server_locations",
+            # has a price in westus3, but is not offered there
+            return_value={"Standard_NG32adms_V620_v1": {"eastus2"}},
+        ),
+        patch(
+            "sc_crawler.vendors._azure._get_server_retail_prices", return_value=retail
+        ),
+    ):
+        items = inventory_server_prices(vendor)
+    assert [
+        (item["server_id"], item["region_id"], item["price"]) for item in items
+    ] == [("Standard_NG32adms_V620_v1", "eastus2", 3.302)]

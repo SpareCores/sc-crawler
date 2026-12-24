@@ -433,10 +433,10 @@ def _get_storage_retail_prices() -> List[dict]:
     #         },
     #         # ...
     #     ],
-    #     'NextPageLink': 'https://prices.azure.com:443/api/retail/prices?$filter=serviceName%20eq%20%27Storage%27&$skip=1000',
+    #     'NextPageLink': 'https://prices.azure.com:443/api/retail/prices?$filter=serviceName%20eq%20%27Storage%27%20and%20priceType%20eq%20%27Consumption%27&$skip=1000',
     #     'Count': 1000
     # }
-    return _prices("$filter=serviceName eq 'Storage'")
+    return _prices("$filter=serviceName eq 'Storage' and priceType eq 'Consumption'")
 
 
 def _get_inbound_traffic_retail_prices() -> List[dict]:
@@ -1345,8 +1345,12 @@ def _inventory_server_prices(vendor: Vendor, allocation: Allocation) -> List[dic
             ("Windows", "Win", "CloudServices", "Cloud Services")
         ):
             continue
+        server_id = retail_price["armSkuName"]
+        # the retail meters of this size lack the _v1 of the resource SKU
+        if server_id == "Standard_NG32adms_V620":
+            server_id = "Standard_NG32adms_V620_v1"
         # drop records related to unknown server types and/or regions
-        if retail_price["armSkuName"] not in server_ids:
+        if server_id not in server_ids:
             continue
         if retail_price["armRegionName"] not in region_ids:
             continue
@@ -1367,11 +1371,11 @@ def _inventory_server_prices(vendor: Vendor, allocation: Allocation) -> List[dic
             continue
         # the Retail Prices API has meters in regions where the size is not offered,
         # but keep the prices of sizes without location data
-        locations = server_locations.get(retail_price["armSkuName"])
+        locations = server_locations.get(server_id)
         if not locations:
-            unknown_locations.add(retail_price["armSkuName"])
+            unknown_locations.add(server_id)
         elif retail_price["armRegionName"] not in locations:
-            not_offered[retail_price["armRegionName"]].add(retail_price["armSkuName"])
+            not_offered[retail_price["armRegionName"]].add(server_id)
             continue
         region = regions.get(retail_price["armRegionName"])
         for zone in region.zones:
@@ -1382,7 +1386,7 @@ def _inventory_server_prices(vendor: Vendor, allocation: Allocation) -> List[dic
                     "vendor_id": vendor.vendor_id,
                     "region_id": region.region_id,
                     "zone_id": zone.zone_id,
-                    "server_id": retail_price["armSkuName"],
+                    "server_id": server_id,
                     "operating_system": "Linux",
                     "allocation": allocation,
                     "unit": PriceUnit.HOUR,
@@ -2165,6 +2169,8 @@ def inventory_storage_prices(vendor):
         mapping = storage_meters.get(p["meterName"])
         if not (
             mapping
+            # unmanaged disks, with the meter names of the Premium SSD managed disks
+            and p["productName"] != "Premium Page Blob"
             and mapping[0] in storages.keys()
             and p["armRegionName"] in regions.keys()
         ):
@@ -2456,6 +2462,7 @@ def _pg_capabilities_by_location(location: str) -> list[dict]:
     return capabilities
 
 
+@cache
 def _pg_capabilities(location: str) -> list[SimpleNamespace]:
     def as_namespace(data):
         if isinstance(data, dict):
@@ -2651,12 +2658,6 @@ def _pg_edition_storage_ids(edition) -> set[str]:
     }
 
 
-_PG_ARM_SERIES_RE = recompile(
-    r"(?:General_Purpose|Memory_Optimized|Memory_Purpose|Confidential_Compute)_"
-    r"([A-Za-z0-9]+?)(?:_Series_Compute|Series_Compute)"
-)
-
-
 def _parse_database_name(name: str) -> tuple[str, str, int, str | None]:
     """Parse a Flexible Server SKU into (series, family, vcpus, version).
 
@@ -2687,25 +2688,34 @@ def _pg_lookup_retail_price(
     *,
     vendor,
     database_id: str,
-    edition_name: str | None,
     prices_by_arm: dict[str, list[dict]],
 ) -> dict | None:
     parsed = None
     with sentry_capture_or_raise(vendor=vendor):
         parsed = _parse_database_name(database_id)
 
+    series_meters = {}
+    if parsed is not None and parsed[3]:
+        series, family, _, version = parsed
+        # Basv2, Balsv2 and Batsv2 have separate meters, but are one VM series
+        if family == "B":
+            features = _PG_DATABASE_NAME_RE.match(database_id)["features"]
+            series = f"B{features}v{version}"
+        # e.g. "Dsv5 Ser Comp", "Dsv6 Series Compute" or "Burstable Basv2"
+        series_re = recompile(rf"(?i)\b{series}\b")
+        series_meters = {
+            item["skuName"]: item
+            for rows in prices_by_arm.values()
+            for item in rows
+            if series_re.search(item["productName"])
+        }
+
     # The public pricing page bills vCore series as the "1 vCore" meter x vCores.
     # Sized Standard_* meters are sometimes stale (e.g. australiacentral 96 vCore
     # kept 2023 prices, ~2x) or copy-pasted from another size (D8ds_v5 == D16ds_v5
     # in westcentralus), and the "vCore" series meter can lag behind as well.
-    if parsed is not None and parsed[3]:
-        series_re = recompile(rf"(?i)(?<![a-z0-9]){parsed[0]} Series Compute")
-        for rows in prices_by_arm.values():
-            for item in rows:
-                if item.get("skuName") == "1 vCore" and series_re.search(
-                    item.get("productName") or ""
-                ):
-                    return item
+    if "1 vCore" in series_meters:
+        return series_meters["1 vCore"]
 
     if database_id in prices_by_arm:
         return prices_by_arm[database_id][0]
@@ -2716,63 +2726,7 @@ def _pg_lookup_retail_price(
     if alias.upper() in prices_by_arm:
         return prices_by_arm[alias.upper()][0]
 
-    if parsed is None:
-        return None
-    series, family, cores, version = parsed
-    if not version:
-        return None
-    target_series = series.lower()
-    edition_tokens = _PG_EDITION_PRODUCT_TOKENS.get(
-        edition_name or "",
-        ((edition_name or "").replace("_", " ").lower(),),
-    )
-
-    def edition_matches(product_name: str) -> bool:
-        if not edition_name:
-            return True
-        product = product_name.lower()
-        return any(token in product for token in edition_tokens)
-
-    fixed_needle = f"_{cores}_vCore"
-    for arm, rows in prices_by_arm.items():
-        if fixed_needle not in arm or family.lower() not in arm.lower():
-            continue
-        if edition_matches(rows[0].get("productName") or ""):
-            return rows[0]
-
-    for arm, rows in prices_by_arm.items():
-        if "Series_Compute" not in arm:
-            continue
-        series_match = _PG_ARM_SERIES_RE.search(arm)
-        if series_match is None:
-            continue
-        arm_series = series_match.group(1).replace("_", "").lower()
-        # Exact match only: substring would let dsv6 match ddsv6 / dasv6.
-        if arm_series != target_series:
-            continue
-        if not edition_matches(rows[0].get("productName") or ""):
-            continue
-        for candidate in rows:
-            if candidate.get("skuName") in ("1 vCore", "vCore"):
-                return candidate
-        return rows[0]
-
-    # No full-instance SKU. Some series (e.g. DCadsv6) only publish a "1 vCore" meter.
-    series_re = recompile(rf"(?i)(?<![a-z0-9]){target_series}(?![a-z0-9])")
-    for rows in prices_by_arm.values():
-        for item in rows:
-            if item.get("meterName") != "1 vCore":
-                continue
-            product = item.get("productName") or ""
-            if series_re.search(product) is None:
-                continue
-            if edition_name in _PG_EDITION_PRODUCT_TOKENS and not edition_matches(
-                product
-            ):
-                continue
-            return item
-
-    return None
+    return series_meters.get("vCore")
 
 
 def _pg_hourly_compute_price(
@@ -3148,13 +3102,15 @@ def inventory_database_prices(vendor):
     """List Azure Database for PostgreSQL Flexible Server on-demand prices from the Retail Pricing API.
 
     SKU catalog comes from ``vendor.databases`` (built by ``inventory_databases`` /
-    capabilities). Per-region capabilities are not used for pricing: emit a row
-    whenever Retail has a meter for a known instance in that region.
+    capabilities): emit a row whenever Retail has a meter for a known instance in
+    that region. Per-region capabilities are only used to leave out the
+    zone-redundant HA prices where the ``ZoneRedundantHa`` feature is Disabled.
 
     OfferRestricted=Enabled means this subscription cannot list or provision
     Flexible Server SKUs there (empty supportedServerEditions), so capabilities
     give no confirmed region availability. Retail list prices may still exist;
-    we keep those rows.
+    we keep those rows, including the zone-redundant HA ones if the region has
+    availability zones.
     https://learn.microsoft.com/en-us/azure/postgresql/troubleshoot/how-to-resolve-capacity-errors
     https://learn.microsoft.com/en-us/rest/api/postgresql/capabilities-by-location/list
 
@@ -3167,17 +3123,17 @@ def inventory_database_prices(vendor):
         name="Scanning region(s) for database_price(s)", total=len(regions)
     )
     for region in regions:
+        features = {}
+        with sentry_capture_or_raise(vendor=vendor):
+            features = {
+                feature.name: feature.status
+                for capability in _pg_capabilities(region.api_reference)
+                for feature in getattr(capability, "supportedFeatures", None) or []
+            }
         with sentry_capture_or_raise(vendor=vendor):
             prices_by_arm: dict[str, list[dict]] = defaultdict(list)
             for item in _pg_retail_prices(region.api_reference):
-                arm = item.get("armSkuName", "")
-                if arm and (
-                    "compute" in item.get("productName", "").lower()
-                    or arm.startswith("Standard_")
-                    or arm.upper() in _PG_FLAT_COMPUTE_SKUS
-                    or item.get("meterName", "").upper() in _PG_FLAT_COMPUTE_SKUS
-                ):
-                    prices_by_arm[arm].append(item)
+                prices_by_arm[item["armSkuName"]].append(item)
 
             for database in vendor.databases:
                 if not database.status.is_orderable:
@@ -3185,8 +3141,6 @@ def inventory_database_prices(vendor):
                 price_item = _pg_lookup_retail_price(
                     vendor=vendor,
                     database_id=database.database_id,
-                    # series of the database, e.g. Dsv3 to match the product names
-                    edition_name=_parse_database_name(database.database_id)[0],
                     prices_by_arm=prices_by_arm,
                 )
                 if price_item is None:
@@ -3198,6 +3152,13 @@ def inventory_database_prices(vendor):
                 # HA bills primary + standby at the same rate (exactly 2x); SameZone
                 # and ZoneRedundant cost the same. No separate retail HA meters.
                 ha_levels = {DatabaseHaLevel(level) for level in database.ha or []}
+                # with OfferRestricted the answer only reflects our subscription, but
+                # a region without availability zones cannot have zone-redundant HA
+                if features.get("ZoneRedundantHa") == "Disabled" and (
+                    features.get("OfferRestricted") != "Enabled"
+                    or len(region.zones) == 1
+                ):
+                    ha_levels.discard(DatabaseHaLevel.MULTI_ZONE)
                 price_rows = [
                     (DatabaseHaLevel.NONE, DatabaseHaStrategy.NONE, base_price)
                 ] + [
@@ -3230,6 +3191,17 @@ def inventory_database_prices(vendor):
                     )
         vendor.progress_tracker.advance_task()
     vendor.progress_tracker.hide_task()
+    priced = {item["database_id"] for item in items}
+    unpriced = sorted(
+        database.database_id
+        for database in vendor.databases
+        if database.status.is_orderable and database.database_id not in priced
+    )
+    if unpriced:
+        vendor.log(
+            f"No price in any region for {len(unpriced)} database(s): {unpriced}",
+            logging.WARNING,
+        )
     return items
 
 
