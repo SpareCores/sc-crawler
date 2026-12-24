@@ -1195,13 +1195,21 @@ def pull(
                 session.commit()
                 # download only once, the vendor processes inherit the paths
                 if {Records.servers, Records.databases} & set(records):
+                    task_id = pbars.tasks.add_task(
+                        "Downloading sc-inspector-data", total=None
+                    )
                     environ["SC_CRAWLER_INSPECTOR_DATA_PATH"] = str(
                         Path(inspector_data_path()).parents[1]
                     )
+                    pbars.tasks.update(task_id, visible=False)
                 if Records.servers in records:
+                    task_id = pbars.tasks.add_task(
+                        "Downloading sc-navigator-descriptions", total=None
+                    )
                     environ["SC_CRAWLER_DESCRIPTIONS_DATA_PATH"] = str(
                         Path(descriptions_data_path()).parents[1]
                     )
+                    pbars.tasks.update(task_id, visible=False)
                 # not forking, as the main process has threads (e.g. progress bars)
                 context = get_context("spawn")
                 log_queue = context.Queue()
