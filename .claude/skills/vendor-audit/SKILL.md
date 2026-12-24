@@ -49,21 +49,25 @@ default user agent, no stealth patches. **Do not try to work around bot
 protection**: no spoofed or tuned user agents, no stealth or anti-detection
 tools, no attempts to pass bot challenges (e.g. Cloudflare's "Performing
 security verification"), and do not switch a blocked page to `browser: true`
-when the browser gets the same challenge. Those pages are saved by the user
-instead (see below).
+when the browser gets the same challenge. Those pages are saved from the
+user's own browser instead (see below).
 
 ### Pages saved manually
 
 These official pages answer every automated client with a Cloudflare bot
-challenge (HTTP 403 in the `fetch` table), so the user saves them from their own
-browser. At the start of the run, ask the user to save all of them in one go:
+challenge (HTTP 403 in the `fetch` table), so they are saved from the user's own
+browser. At the start of the run, ask the user to save all of them in one go, or
+to let you do it with the Claude in Chrome extension (see below):
 
 | vendor | page id | URL | what to check before saving |
 | --- | --- | --- | --- |
 | upcloud | pricing | <https://upcloud.com/pricing/> | prices in EUR (€); not the `/global/` (USD) page |
 | upcloud | managed-postgresql | <https://upcloud.com/global/postgresql-managed-databases/> | plan tables loaded (only specs and features are used) |
 | upcloud | data-centres | <https://upcloud.com/data-centres> | the location list (no prices) |
-| vultr | pricing | <https://www.vultr.com/pricing/> | all sections down to Databases (MySQL, PostgreSQL) rendered |
+| vultr | pricing-compute | <https://www.vultr.com/pricing/compute/> | the plan tables of all compute types |
+| vultr | pricing-gpu | <https://www.vultr.com/pricing/gpu/> | the GPU plans with prices |
+| vultr | pricing-bare-metal | <https://www.vultr.com/pricing/bare-metal/> | the plan table with prices |
+| vultr | pricing-databases | <https://www.vultr.com/pricing/databases/> | the PostgreSQL plans with prices |
 | vultr | bare-metal | <https://www.vultr.com/products/bare-metal/> | the plan cards with prices |
 | vultr | locations | <https://www.vultr.com/features/datacenter-locations/> | the location list (no prices) |
 
@@ -84,6 +88,28 @@ Steps for each page:
 `fetch` keeps imported pages (marked `manual` in their metadata). If the user
 cannot save some of them, go on: `compare` reports the missing priced pages as
 `NO_PRICES_EXTRACTED`.
+
+After the last import, run `sc-audit pending` again and extract from that list: the
+earlier one does not have the imported pages.
+
+#### With the Claude in Chrome extension
+
+In the run of 2026-12-22, all of these pages opened normally in the user's own
+Chrome while Claude controlled it with the
+[Claude in Chrome](https://claude.ai/chrome) extension, although `sc-audit fetch`
+got a 403. Do this only when the user agrees to it:
+
+- Use only the Chrome profile that the user names, best a separate one for this.
+  The extension has to be logged in with the same claude.ai account as Claude Code.
+- Tell the user before you start that Chrome shows a "started debugging this
+  browser" bar, also in the windows of their other profiles.
+- Do steps 1 and 2 above for each page and reject the optional cookies. Then
+  download `document.documentElement.outerHTML` as
+  `audit-<vendor>-<page id>.html` with the JavaScript tool, and import it.
+- Chrome blocks the second download from a site until the user allows
+  "automatic downloads" for it, so ask them to watch for that prompt.
+- If a page shows a security check, stop there: only the user may pass it.
+- Open only the pages of the table, and close the tab at the end.
 
 ## 2. Extract (subagents)
 

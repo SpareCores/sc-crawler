@@ -25,6 +25,48 @@ entries:
 
   # ---------------------------------------------------------------- hcloud
   - vendor: hcloud
+    type: STATUS_MISMATCH
+    field: status
+    match: "(CX[2-5]3|CAX[1-4]1)"
+    page: "^cost-optimized$"
+    ours: "ACTIVE"
+    theirs: "unavailable"
+    verdict: expected
+    note: "Sold out, not retired. By design a sold out type stays ACTIVE and only its per-location prices are INACTIVE (_hcloud.py:299 _hcloud_server_status docstring, CHANGELOG #170), as stock changes within hours. The API changelog has no deprecation of these types. Checked 2026-12-22: prices exist in fsn1/hel1/nbg1 for all 8 types; ACTIVE only for cx23 (fsn1, nbg1) and cx33 (fsn1)."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: hcloud
+    type: PRICE_MISSING_IN_DB
+    field: "ondemand price"
+    match: "CCX63"
+    page: "^general-purpose$"
+    verdict: expected
+    note: "The price is not missing: we have it as INACTIVE, and the audit only exports ACTIVE prices. The crawler sets a per-location price INACTIVE when the API says the type is not orderable there (_hcloud.py:560-561), same as the existing entry for CX/CAX/CPX. No ccx63 deprecation in the API changelog, so most likely sold out in Ashburn. Not checked against the authenticated API (server_types, locations[ash].available). Checked 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: hcloud
+    type: SERIES_SPLIT
+    field: series
+    match: "Cost-Optimized"
+    page: "^cost-optimized$"
+    verdict: expected
+    note: "'Cost-Optimized' is the plan category, which we store as family (from the API category). Our series is the letters of the type name (_hcloud.py:211 _server_series and the comment above it), so cx (x86) and cax (Arm64) are separate by design. Checked 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: hcloud
+    type: SERIES_NAME
+    field: series
+    match: "ccx|cpx"
+    page: "^(general-purpose|regular-performance)$"
+    verdict: expected
+    note: "The page headings are plan categories, stored as our family; the series is the letters of the type name by design (_hcloud.py:211 _server_series). Our family says 'Regular Purpose' (API category regular_purpose), while the website says 'Regular Performance'. Checked 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: hcloud
     type: SPEC_MISMATCH
     field: memory_gib
     match: "(CAX|CCX|CPX|CX)\\d+"
@@ -51,6 +93,162 @@ entries:
     date: 2026-12-04
 
   # ---------------------------------------------------------------- aws
+  - vendor: aws
+    type: MISSING_IN_DB
+    match: "p7n?-verarubin\\.88xlarge"
+    page: "^instancetypes-ac$"
+    verdict: expected
+    note: "New types, not renamed ones: P7-Rubin, P7-VeraRubin and P7n-VeraRubin all entered the docs on 2026-12-01 as separate families (p7-rubin.48xlarge: Intel, 192 vCPU, 8 GPUs of 252 GB; verarubin: Nvidia Vera arm64, 352 vCPU, 4 GPUs of 288 GB). They are sold only inside UltraServers, as Capacity Blocks in us-east-1."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: aws
+    type: MISSING_IN_DB
+    match: "u8inh-48tb\\.516xlarge"
+    page: "^instancetypes-mo$"
+    verdict: expected
+    note: "New type (docs history: 2026-11-29), the successor of u7inh-32tb.480xlarge, not a rename. It is sold through the AWS account team and not listed for any region, like u7inh-32tb, which is already triaged as expected. We list what DescribeInstanceTypes returns to our account (_aws.py:66, no filter), and the 2026-12-22 dump does not have it; inferred from the dump, not checked with a direct call. If it shows up later, check its series and family: _instance_series (_aws.py) maps only the u7i types to a common series, and _SERIES_FAMILY has no entry for it."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: aws
+    type: SPEC_MISMATCH
+    field: gpu_memory_total_gib
+    match: "trn2\\.3xlarge"
+    page: "^instancetypes-ac$"
+    ours: "96"
+    theirs: "512"
+    verdict: expected
+    note: "Our value is right. The docs table shows 512 GiB per Trainium2 chip, the same wrong number as the API; the override _DEVICE_MEMORY_OVERRIDES_MIB (_aws.py:1435-1438) sets 96 GiB per chip on purpose. The product page cited there still says 96 GB for trn2.3xlarge and 1.5 TB for 16 chips. Checked 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: aws
+    type: SPEC_MISMATCH
+    field: gpu_memory_total_gib
+    match: "trn2\\.48xlarge"
+    page: "^instancetypes-ac$"
+    ours: "1536"
+    theirs: "8192"
+    verdict: expected
+    note: "Same as the entry above."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: aws
+    type: SPEC_MISMATCH
+    field: network_gbps
+    match: "trn2\\.3xlarge"
+    page: "^instancetypes-ac$"
+    ours: "50"
+    theirs: "200"
+    verdict: to_verify
+    note: "The docs say 200 Gigabit and the product page 0.2 Tbps, while we store 50/50. Likely cause: NetworkPerformance is used only when the type has several network cards (_aws.py:708), so we keep the bandwidth of the single card. To check: NetworkInfo of the type in DescribeInstanceTypes, as the raw API values were not seen."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: aws
+    type: SPEC_MISMATCH
+    field: network_gbps
+    match: "(dl1|f1|g3s?|p2|p3)\\..*"
+    verdict: confirmed
+    note: "Old rows of types that our account is not offered any more: the f1, g3, p2 and p3 sizes have only a low baseline (e.g. g3.16xlarge 5) and no network_speed_max, and dl1.24xlarge has 100 instead of 4x 100 Gigabit. The docs confirm dl1 and the g3 sizes, f1, g3s, p2 and p3 are only in the price feed. The feed itself is wrong for g3.16xlarge (20, docs 25)."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: aws
+    type: SPEC_MISMATCH
+    field: network_gbps
+    match: "(h1|i3|r4)\\.8xlarge"
+    ours: "12"
+    theirs: "10"
+    verdict: to_verify
+    note: "We store 12 Gbps, but the EC2 docs (storage optimized and previous generation pages) and the price feed all say 10 Gigabit for these three sizes. To check: the bandwidth fields and NetworkPerformance in DescribeInstanceTypes."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: aws
+    type: SPEC_MISMATCH
+    field: storage_gb
+    match: "db\\.(m3|r3)\\..*"
+    page: "^rds-instance-classes$"
+    theirs: "0"
+    verdict: confirmed
+    note: "We store the local disk of the EC2 type, but the RDS docs say EBS only for these classes. The RDS price list has a Storage value for them (e.g. '1 x 160 SSD' for db.r3.2xlarge): _extract_rds_bundled_storage_size (_aws.py:3438) accepts it, and _aws.py:3632-3635 stores the size of the EC2 server. db.m1.medium is affected too (1 x 410)."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: aws
+    type: SPEC_MISMATCH
+    field: memory_gib
+    match: "db\\.r3\\.large"
+    page: "^rds-postgresql-ondemand$"
+    verdict: confirmed
+    note: "A real, tiny defect: the RDS docs and the RDS price list both say 15.25 GiB, we store the 15.0 of the EC2 type. The comment at _aws.py:3619 justifies the EC2 value with Price List errors against the RDS docs, but here the docs and the Price List agree, so that reason does not cover it. An exception for one RETIRED class is probably not worth it."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: aws
+    type: VALUE_MISSING_IN_DB
+    field: storage_gb
+    match: "db\\..*"
+    page: "^rds-instance-classes$"
+    theirs: "0"
+    verdict: expected
+    note: "Same meaning: the docs say EBS only (extracted as 0), we store no bundled storage as empty. No class with an empty value is on an EC2 type that has a local disk, so no bundled storage is hidden."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: aws
+    type: STATUS_MISMATCH
+    match: "dl1\\.24xlarge"
+    ours: "INACTIVE"
+    theirs: "listed"
+    verdict: expected
+    note: "By design of _reconcile_server_status (_aws.py:407-436): not offered to our account and no recent spot price, but it still has Reserved terms, so it is INACTIVE and not RETIRED. The public price list still has these terms, and the docs page of instance types by region lists DL1 in no region. Same decision as in the existing PRICE_MISSING_IN_DB entry for dl1. Checked 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: aws
+    type: STATUS_MISMATCH
+    match: "(g4ad\\..*|i3\\.metal)"
+    ours: "RETIRED"
+    theirs: "listed"
+    verdict: expected
+    note: "By design of _reconcile_server_status (_aws.py:407-436): not offered to our account, no recent spot price and no Reserved terms means RETIRED. The public price list confirms the missing Reserved terms (g4ad.xlarge and i3.metal checked). For g4ad, the code also cites an AWS support answer on its retirement (_aws.py:386-390), and the docs page of instance types by region lists G4ad in no region. For i3.metal the rule is the only signal: the docs still list it as current generation, and it has no retirement date."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: aws
+    type: PRICE_MISSING_IN_DB
+    field: "ondemand price"
+    match: "(f1|g3s?|p2|p3)\\..*"
+    verdict: expected
+    note: "We have these prices as INACTIVE: inventory_server_prices (_aws.py:2644-2651) keeps the list price of types not offered to our account as INACTIVE in all zones of the region, and the audit exports only ACTIVE prices. Same decision as the existing entry for g4ad, dl1 and i3.metal, which could be extended instead. The docs list F1, G3 and P2 only in us-gov-west-1, which we do not cover, and P3 nowhere. Checked 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: aws
+    type: PRICE_MISSING_IN_DB
+    field: "spot price"
+    match: "a1\\..*"
+    page: "^ec2-spot$"
+    verdict: expected
+    note: "The spot feed still lists a1, but a1 is RETIRED for us: its last price in the spot price history was on 2026-12-06, and no region offered it on 2026-12-14 (comment of the a1 rule, _aws.py:391-393). We keep the last known spot prices as INACTIVE, and the audit exports only ACTIVE ones. The docs say that A1 has no spot support, so the feed is outdated. Checked 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: aws
+    type: SPEC_MISMATCH
+    field: memory_gib
+    match: "db\\.m1\\.medium"
+    ours: "3.69921875"
+    theirs: "3.75"
+    verdict: expected
+    note: "The EC2 docs say 3.70 GiB like ours, only the RDS feed says 3.75; the class is retired and not on the RDS docs page any more."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
   - vendor: aws
     type: SOURCE_CONFLICT
     verdict: expected
@@ -130,7 +328,7 @@ entries:
     field: network_gbps
     page: "^ec2-ondemand-.*"
     verdict: expected
-    note: "Pricing page feed has outdated network specs (r4/i3/h1.8xlarge 10 vs 12 Gbps); the docs pages are authoritative."
+    note: "Pricing page feed has outdated network specs; the docs pages are authoritative."
     by: claude (cursor)
     evidence: audit-runs/2026-11-04.tar.xz
     date: 2026-11-04
@@ -151,16 +349,203 @@ entries:
     by: claude (cursor)
     evidence: audit-runs/2026-11-04.tar.xz
     date: 2026-11-04
-  - vendor: aws
-    type: STORAGE_IDS_MISSING
-    match: "a1\\..*"
-    verdict: confirmed
-    note: "The API does not return a1 any more, so its rows had no storage ids. Fixed on main by d9fd3ca3 (PR #194, merged 2026-12-04 11:41 UTC, after the audited dump of 10:42 UTC): rows without a series get all EBS volume types (a1 is EBS-only). Delete this entry once a dump crawled with it passes."
-    by: claude (opus, DEV-1155 audit)
-    evidence: audit-runs/2026-12-04.tar.xz
-    date: 2026-12-04
 
   # ---------------------------------------------------------------- gcp
+  - vendor: gcp
+    type: COMPONENT_PRICE_MISMATCH
+    match: "db-perf-optimized-(C4D|N)-\\d+"
+    page: "^sql-pricing$"
+    verdict: confirmed
+    note: "The N2 and C4D rates are mixed, e.g. the HA price of db-perf-optimized-N-2 in us-central1 uses the C4D vCPU rate (0.122) and the N2 memory rate (0.0182). C4D SKUs share the 'enterprise_plus' key with N2: _pg_compute_sku_class (_gcp.py:2721) has no C4D branch, _pg_sku_family (_gcp.py:2697) maps db-perf-optimized-C4D-* to the same key, and setdefault (_gcp.py:2783) keeps whichever SKU comes first per region and component."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: gcp
+    type: PRICE_MISSING_IN_DB
+    match: "db-(f1-micro|g1-small)"
+    page: "^sql-pricing$"
+    verdict: confirmed
+    note: "Both tiers have had no active price since 970f3789: _pg_compute_sku_class (_gcp.py:2706) returns early, as their SKUs have neither vCPU nor RAM in the name. Moving the shared-core check up is not enough, as its regex only matches the Extended support SKUs, which are a surcharge. The public SKU group https://cloud.google.com/skus/sku-groups/cloud-sql-enterprise shows that the per-instance SKUs are called 'Cloud SQL for PostgreSQL: Zonal - Micro instance in Americas' and 'Zonal - Small instance in ...' (also Regional, 42 each), not '... f1-micro in <region>'. The only SKUs with f1-micro or g1-small in the name are 'Extended support f1-micro v10 in Iowa' and similar."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: gcp
+    type: SPEC_MISMATCH
+    field: vcpus
+    match: "ct6e-standard-8t"
+    page: "^tpu-machines$"
+    ours: "360"
+    theirs: "180"
+    verdict: confirmed
+    note: "Two official pages now give 180 vCPUs, as the VM runs with 1 thread per core. We store the API's guestCpus unchanged (_gcp.py:1314), which was still 360 in today's crawl. The docs changed: the 2026-10-31 snapshot of the same table said 360. Needs an override for this type, or a check of the CPU count inside the VM. Price is not affected, TPU VMs are priced per chip. Checked on 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: gcp
+    type: PRICE_MISSING_IN_DB
+    field: "spot price"
+    match: "m2-(ultramem|megamem|hypermem)-\\d+"
+    page: "^spot-pricing$"
+    verdict: confirmed
+    note: "M2 supports Spot VMs, but we have no spot row for it in any region. The M2 loop (_gcp.py:1235-1245) adds the M1 rate only for allocations that have an M2 'Upgrade Premium' SKU, and there seems to be none for spot, so the lookup in _inventory_server_prices fails and the row is skipped. The page's M2 spot prices are exactly the M1 spot rates without a premium, so spot should fall back to the M1 rates. Checked on 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: gcp
+    type: PRICE_MISSING_IN_DB
+    field: "spot price"
+    match: ".*-metal"
+    page: "^spot-pricing$"
+    verdict: expected
+    note: "By design: we skip spot prices of bare metal servers (_gcp.py:1473), as the Spot VM docs say bare metal is not supported. The spot pricing page still lists a calculated price for this type. Checked on 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: gcp
+    type: PRICE_MISSING_IN_DB
+    field: "ondemand price"
+    match: "c4-highcpu-288-metal"
+    page: "^pricing-general-purpose$"
+    verdict: expected
+    note: "The machine type is INACTIVE in our data, so it was not returned by the machine types API in today's crawl, and we only keep active prices for zones that offer the server (_gcp.py:1640 onwards, commit 1c9605ae). The C4 docs agree: they list four bare metal types, without highcpu. Only the generic price list still shows it. Checked on 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: gcp
+    type: MISSING_IN_DB
+    match: "c4d-(standard|highmem)-384-lssd-metal"
+    verdict: to_verify
+    note: "Preview since 2026-11-18, GA since 2026-12-15 (Compute Engine release notes), but missing from the crawl of 2026-12-22. We store every type the API returns, and the 3,000 GiB disks are handled (_gcp.py:243-246). To check: machineTypes.aggregatedList filtered to these names."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: gcp
+    type: MISSING_IN_DB
+    match: "a5x-highgpu-4g-metal"
+    verdict: to_verify
+    note: "New Vera Rubin bare metal type, only available through the account team with reserved capacity, so the API may not return it for our project. Check: machineTypes.aggregatedList filtered to name=a5x-*. The code does not know the series yet: a5x is missing from _SERIES_FAMILY (_gcp.py:1252), the storage table (_gcp.py:337), the accelerator table (_gcp.py:891) and _local_ssd_partition_gib (_gcp.py:235), which would default to 375 GiB instead of 12,000 GiB per partition. Checked on 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: gcp
+    type: FEATURE_MISMATCH
+    field: engine_versions
+    page: "^sql-editions$"
+    verdict: confirmed
+    note: "PostgreSQL 19 can be created in Preview since 2026-12-17, ours stops at 18. The major versions are hard-coded (_gcp.py:2516 and 2520) to hide unreleased ones, and the TODO at _gcp.py:2514 says to revisit this once PG19 can be created, which is now the case. We have no rule on Preview versions, so a maintainer should decide: add 19 now, or wait for GA and turn this entry into expected. Checked on 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: gcp
+    type: FEATURE_MISMATCH
+    field: sla
+    page: "^sql-sla$"
+    ours: "{'None': 2, '99.95': 15}"
+    theirs: "99.99"
+    verdict: false_positive
+    note: "The SLA depends on the edition: 99.99 for Enterprise Plus with HA, 99.95 for Enterprise with HA, none for the shared-core tiers. The extraction applied each value of the page to all tiers, ours is set per edition (_gcp.py:2982)."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: gcp
+    type: FEATURE_MISMATCH
+    field: sla
+    page: "^sql-sla$"
+    ours: "{'99.99': 33, 'None': 2}"
+    theirs: "99.95"
+    verdict: false_positive
+    note: "The SLA depends on the edition: 99.99 for Enterprise Plus with HA, 99.95 for Enterprise with HA, none for the shared-core tiers. The extraction applied each value of the page to all tiers, ours is set per edition (_gcp.py:2982)."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: gcp
+    type: FEATURE_MISMATCH
+    field: sla
+    page: "^sql-editions$"
+    ours: "{'None': 2}"
+    theirs: "99.95"
+    verdict: false_positive
+    note: "The editions page gives the Enterprise SLA in general; the extraction applied it to the shared-core tiers, which the SLA and pricing pages exclude. Our empty value is right (_gcp.py:2982). Checked on 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: gcp
+    type: SPEC_MISMATCH
+    field: storage_type
+    match: "(a2-(highgpu|megagpu)|g2-standard|g4-standard|m3-(megamem|ultramem))-\\w+"
+    page: "^local-ssd$"
+    ours: "None"
+    theirs: "ssd"
+    verdict: false_positive
+    note: "These sizes have no bundled Local SSD: it is an option chosen at creation. The local-ssd page lists how many disks can be attached, and the extraction took that as the storage of the server. Ours is empty on purpose, as only the disks bundled with the machine type (bundledLocalSsds in the API) are stored (_gcp.py:1427). Checked on 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: gcp
+    type: SPEC_MISMATCH
+    field: storage_type
+    ours: "NVME_SSD"
+    theirs: "ssd"
+    verdict: false_positive
+    note: "Wording only: the pages say 'Local SSD' or 'Titanium SSD' and the extraction recorded the generic 'ssd'. Ours is the more specific value, as bundled disks are attached with NVMe (_gcp.py:1439). The C4N docs state NVMe only; for the other series the machine type pages name no interface, but nothing contradicts ours. Checked on 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: gcp
+    type: SOURCE_CONFLICT
+    field: storage_type
+    page: "^local-ssd$"
+    ours: "NVME_SSD"
+    theirs: "ssd"
+    verdict: false_positive
+    note: "All 106 rows are the same pair of values. The local-ssd page says 'Titanium SSD' or 'Local SSD' and the extraction recorded 'ssd', while the machine series pages confirm NVMe for all eight series. Sampled two sizes per series, ours is right. Checked on 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: gcp
+    type: SERIES_NAME
+    field: series
+    match: "t2[ad]"
+    verdict: expected
+    note: "By design: our series is the lowercase prefix of the machine type name (_gcp.py:1313, commit 378b99f6), the docs use marketing names. The grouping is the same. Checked on 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: gcp
+    type: SERIES_NAME
+    field: series
+    match: "ct5l?p|ct6e|tpu7x"
+    verdict: expected
+    note: "Naming only, the grouping is the same. The audited data still has the name prefix, since #230 the series is the TPU version (v5e, v5p, v6e, v7x)."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: gcp
+    type: VALUE_MISSING_IN_DB
+    field: vcpus
+    match: "db-(f1-micro|g1-small)"
+    page: "^sql-machine-series$"
+    verdict: confirmed
+    note: "The docs give 1 vCPU for both shared-core tiers, ours is empty: the vCPU count is only parsed from a number at the end of the tier name (_gcp.py:2813). Set 1 for the tiers in _PG_SHARED_TIERS (_gcp.py:2523). Checked on 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: gcp
+    type: VALUE_MISSING_IN_DB
+    field: network_gbps
+    verdict: expected
+    note: "Known gap: the network speed columns are left empty until a manual mapping is written (TODO at _gcp.py:1352). The docs list the maximum bandwidth per machine type, so this can be filled from them. Only counted, values not checked. Checked on 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: gcp
+    type: NO_PRICES_EXTRACTED
+    page: "^(pricing-overview|all-pricing)$"
+    verdict: expected
+    note: "Nothing to check at the vendor: both ids end at https://cloud.google.com/products/compute/pricing, and the raw HTML has no price such as $0.x, so the prices are not rendered client-side and browser: true would not help. The page is an overview that links to the per-family pages and says it 'does not cover pricing for ... GPUs'. We already audit all six family pages (general purpose, compute, memory, network, storage, accelerator)."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
   - vendor: gcp
     type: SPEC_MISMATCH
     field: memory_gib
@@ -288,15 +673,6 @@ entries:
     evidence: audit-runs/2026-11-20.tar.xz
     date: 2026-11-20
   - vendor: gcp
-    type: COMPONENT_PRICE_MISMATCH
-    page: "^sql-pricing$"
-    match: "db-perf-optimized-(C4D|N)-\\d+"
-    verdict: confirmed
-    note: "Enterprise Plus memory rates differ from the pricing page (us-central1), vCPU rates match: C4D memory $0.0081 vs $0.0102 per GiB hour, HA memory C4D $0.0182 vs $0.0204 and N2 $0.0200 vs $0.0182 (looks swapped); non-HA N2 matches. Check the memory SKU mapping per series and HA level in inventory_database_prices."
-    by: claude (opus, DEV-1155 audit)
-    evidence: audit-runs/2026-12-04.tar.xz
-    date: 2026-12-04
-  - vendor: gcp
     type: NO_PRICES_EXTRACTED
     page: "^sku-group-g4$"
     verdict: expected
@@ -304,16 +680,207 @@ entries:
     by: claude (opus, DEV-1155 audit)
     evidence: audit-runs/2026-12-04.tar.xz
     date: 2026-12-04
-  - vendor: gcp
-    type: NO_PRICES_EXTRACTED
-    page: "^(pricing-overview|all-pricing)$"
-    verdict: to_verify
-    note: "The price tables of this page are rendered client-side; the per-family pricing pages hold the same prices. Consider dropping its price kinds, or fetching it with browser: true."
-    by: claude (opus, DEV-1155 audit)
-    evidence: audit-runs/2026-12-04.tar.xz
-    date: 2026-12-04
 
   # ---------------------------------------------------------------- alicloud
+  - vendor: alicloud
+    type: PRICE_MISSING_IN_DB
+    field: "ondemand price"
+    match: "ecs\\.((ebmgn8ga|gn9g|gn9t)(-\\dx)?\\..*|r8i\\.16xlarge|(xn4|g6e|r6e|ebmr6)\\..*)"
+    page: "^ecs-instance-price$"
+    verdict: expected
+    note: "Put before the other alicloud PRICE_MISSING_IN_DB entries. These types are INACTIVE in our data: inventory_servers sets that when DescribeAvailableResource returns no orderable category for them in any region (same as the STATUS_MISMATCH entry below), so no ACTIVE price is by design. The price list covers pairs that are not sold (implies_availability: false in sources.yaml). If a type becomes ACTIVE again, remove it from this regex: ebmgn8ga, gn9g, gn9t and r8i.16xlarge have no row in QuerySkuPriceList either. Checked 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: alicloud
+    type: PRICE_MISSING_IN_DB
+    field: "ondemand price"
+    match: "ecs\\.(c8ine|c9a|c9ae|c9h|c9i|d3c|d3s|ebmc8a|ebmc8ae|ebmc8i|ebmc8y|ebmc9ae|ebmc9i|ebmg8a|ebmg8ae|ebmg8i|ebmg8y|ebmg9a|ebmg9ae|ebmg9i|ebmgn8ia|ebmgn8is|ebmgn8t|ebmgn8te|ebmgn8v|ebmgn9g|ebmgn9gc|ebmgn9ge|ebmgn9t|ebmr9ae|ebmr9i|g8ine|g8ise|g9a|g9ae|g9i|gn7i-[248]x|g9it|gn8ia|gn8is|gn8t|gn8te|gn8v|gn9gc|hfc8i|hfc9i|hfg8i|hfg9i|hfr8i|hfr9i|hpc8ae|hpc8i|i4|i4g|i4r|i5|i5e|i5g|i5ge|r9a|r9ae|r9i|re8|s6|sgn8ia|u2a|u2i)[.-].*"
+    page: "^ecs-instance-price$"
+    verdict: confirmed
+    note: "Checked with the API on 2026-12-23: QuerySkuPriceList (_alicloud.py:182, :238) returns no SKU for 11 of 11 sampled types that never had a price, while DescribeAvailableResource has 10 of them in stock and DescribePrice returns a price for them, whose instanceType part equals the official list. A gap of the vendor's price list API that we can close with DescribePrice. ap-southeast-8 answered PriceNotFound on 2026-12-23, but has prices since 2026-12-24."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-23
+  - vendor: alicloud
+    type: PRICE_MISSING_IN_DB
+    field: "ondemand price"
+    match: "ecs\\.(c7|c7a|c7nex|c7se|c8a|c8ae|c8i|c8y|e|ebmc7|ebmg7|ebmg7a|ebmgn7i|ebmgn7ix|ebmr7|g7|g7a|g7ne|g7nex|g7se|g8a|g8ae|g8i|g8y|gn7i|hfg7|hfr7|r7|r7a|r7se|r8a|r8ae|r8i|r8y|sgn7i|u1)[.-].*"
+    page: "^ecs-instance-price$"
+    verdict: to_verify
+    note: "661 pairs are priced but INACTIVE, by design. Of the 1,781 without a row, 605 were in stock and got a price from DescribePrice in the test crawl of 2026-12-24, so these are the same gap of QuerySkuPriceList as in the confirmed entry above. The others were not offered or out of stock, e.g. ecs.g8i.2xlarge in ap-southeast-1, eu-central-1 and us-east-1 (checked with the API on 2026-12-23), so a pair is a gap only when the API offers it."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-24
+  - vendor: alicloud
+    type: PRICE_MISSING_IN_DB
+    field: "ondemand price"
+    match: "ecs\\.(c4|c6|c6a|c6e|c6t|c7t|ce4|cm4|d2c|ebmc5s|ebmc6|ebmc6e|ebmg5|ebmg5s|ebmg6|ebmg6e|ebmgn6e|ebmgn7|ebmhfc6|ebmhfg6|ebmhfr6|ebmr5s|ebmr6e|g5ne|g6|g6a|g6t|g7t|gn6e|gn6i|hfc5|hfc6|hfc7|hfg6|hfr6|i3g|r6|r6a|re6p|sccc7|sccg7|scch5|sn1|sn2|t5|u0|vgn6i)[.-].*"
+    page: "^ecs-instance-price$"
+    verdict: expected
+    note: "Not a coverage gap: we have the price of every one of these pairs, but as INACTIVE, because DescribeAvailableResource gives no orderable category (WithStock or ClosedWithStock) in any zone of the region (_alicloud.py:2324-2337). That is by design: the comment at :106 says out of stock types stay ACTIVE and 'only their per-zone prices are INACTIVE', docs/add_vendor.md allows INACTIVE for the price of a server sold out in a region, and sources.yaml marks the list with implies_availability: false."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: alicloud
+    type: PRICE_MISSING_IN_DB
+    field: "ondemand price"
+    match: "ecs\\.(c1|c2|c5|d1|d1ne|d2s|e3|e4|ebmgn6i|g5|gn5|gn5i|gn6v|hfg5|i1|i2|i2g|i2gne|i2ne|i3|ic5|m1|m2|mn4|n1|n2|n4|r5|s2|s3|se1|se1ne|sn1ne|sn2ne|t6)[.-].*"
+    page: "^ecs-instance-price$"
+    verdict: to_verify
+    note: "Older families. 1,519 pairs are priced but INACTIVE, by design as in the sold-out entry. The other 435 have no row because QuerySkuPriceList (_alicloud.py:182, :238) lacks them. 188 of these were in stock and got a price from DescribePrice in the test crawl of 2026-12-24, so they are the same gap as in the confirmed entry above. The other 247 were not offered or out of stock."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-24
+  - vendor: alicloud
+    type: SPEC_MISMATCH
+    field: network_gbps
+    match: "ecs\\.((c9ae|g9ae|r9ae)\\.(12|16|24|32|48)xlarge|(c9i|g9i|r9i)\\.48xlarge|(g9it|r9it)\\.24xlarge|ebm[cgr]9ae\\.48xlarge)"
+    page: "^instance-families$"
+    verdict: expected
+    note: "Our baseline equals the docs baseline for all 23. The docs give no burst value ('100/None') and describe the default bandwidth weighting only. Our network_speed_max is by design the highest VpcBandwidth/VpcBurstBandwidth over all weightings of DescribeInstanceTypes NetworkInfo.BandwidthWeighting (_alicloud.py:2066-2089). The weighting is a setting of the instance (ModifyInstanceNetworkOptions, BandwidthWeighting = Vpc-L1, Vpc-L2, Ebs-L1, Ebs-L2 or Default), so the value is reachable."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: alicloud
+    type: SPEC_MISMATCH
+    field: network_gbps
+    match: "ecs\\.gn9gc-2x\\.16xlarge"
+    page: "^instance-families$"
+    ours: "64"
+    theirs: "65"
+    verdict: expected
+    note: "Unit rounding. We convert the Kbit/s of the API with /1024/1000 (_alicloud.py:2052), giving 64, 128 and 200, which matches the docs tables of nearly all other families (e.g. re8.60xlarge 64). The gn9gc table is the exception and shows the same values divided by 1,000,000 and truncated: 65.5, 131.07 and 204.8 become 65, 131 and 204. Place before the general network_gbps entry. Checked on 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: alicloud
+    type: SPEC_MISMATCH
+    field: network_gbps
+    match: "ecs\\.gn9gc-4x\\.32xlarge"
+    page: "^instance-families$"
+    ours: "128"
+    theirs: "131"
+    verdict: expected
+    note: "Same as the entry above."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: alicloud
+    type: SPEC_MISMATCH
+    field: network_gbps
+    match: "ecs\\.gn9gc-8x\\.64xlarge"
+    page: "^instance-families$"
+    ours: "200"
+    theirs: "204"
+    verdict: expected
+    note: "Same as the entry above."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: alicloud
+    type: SPEC_MISMATCH
+    field: network_gbps
+    match: "ecs\\.(ebmg9a\\.64xlarge|ebmgn9g[ce]?\\.64xlarge|ebmgn8is\\.32xlarge|scc[cg]7\\.32xlarge)"
+    page: "^instance-families$"
+    verdict: to_verify
+    note: "The baseline itself differs, not the burst. We store InstanceBandwidthRx of DescribeInstanceTypes as is (_alicloud.py:2051); the English and the Chinese (help.aliyun.com) docs agree with each other on another value. To check with the API: InstanceBandwidthRx/Tx and NetworkInfo.NetworkCards of these types. If the API still returns 380/170/128/64, keep it as a conflict between the API and the docs. Place before the general network_gbps entry. Checked on 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: alicloud
+    type: SPEC_MISMATCH
+    field: network_gbps
+    match: "ecs\\.(g6r\\.2?xlarge|g7ne\\.4xlarge|i3\\.[24]?xlarge|i4[gr]\\.4xlarge)"
+    page: "^instance-families$"
+    verdict: confirmed
+    note: "Same missing burst value as the general network_gbps entry (network_speed_max NULL, _alicloud.py:2054-2059). In addition the baseline differs, which the finding does not show, as compare.py:408 compares one value only: the docs (English and Chinese) state another baseline than InstanceBandwidthRx of the API (_alicloud.py:2051). The baseline part still needs a DescribeInstanceTypes check. Place before the general network_gbps entry. Checked on 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: alicloud
+    type: SPEC_MISMATCH
+    field: network_gbps
+    match: "ecs\\..*"
+    page: "^instance-families$"
+    verdict: confirmed
+    note: "Our baseline is right (equal to the docs baseline in all 473), but network_speed_max, described as 'The maximum network performance (Gbps) of the server' (table_bases.py:1064), is NULL although the docs publish a burst bandwidth. Cause: _parse_network_fields (_alicloud.py:2054-2059) fills the maximum only from NetworkInfo.BandwidthWeighting, which only a few types have, and otherwise returns None."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: alicloud
+    type: SPEC_MISMATCH
+    field: storage_type
+    match: "ecs\\.i[2-5](g|r|e|ne|gne|ge)?\\..*"
+    page: "^instance-families$"
+    ours: "SSD"
+    theirs: "nvme ssd"
+    verdict: confirmed
+    note: "STORAGE_CATEGORY_MAP maps local_ssd_pro to StorageType.SSD (_alicloud.py:2040), but the DescribeInstanceTypes API reference defines local_ssd_pro as 'NVMe SSD local disk', and the docs describe the local disks of all these families as NVMe. StorageType.NVME_SSD exists and is used for other vendors. The same mapping also covers i1 and gn5, which are not in the findings and are NVMe too per the retired instance types page. storages[].storage_type and the server description carry the same value."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: alicloud
+    type: STORAGE_IDS_MISSING
+    field: compatible_storage_ids
+    match: "ecs\\.(r8a\\.(16|24|32)xlarge|ebmg8y\\.32xlarge)"
+    page: "^our-data$"
+    verdict: confirmed
+    note: "Regression: these were filled (ESSD PL0-PL3 and AutoPL) in the 2026-12-04 dump and are NULL now, while the smaller r8a sizes are still filled. The docs state the disks of both families. Likely cause: the per instance type DescribeAvailableResource call (_alicloud.py:1057) gave no answer in this run, and a known value is then overwritten with NULL, as ecs.r8a and ecs.ebmg8y have no fallback in _DOCS_DISK_CATEGORIES (_alicloud.py:1011, used at 2190)."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: alicloud
+    type: STORAGE_IDS_MISSING
+    field: compatible_storage_ids
+    match: "ecs\\.(d1ne\\.14xlarge|ebmg6\\.26xlarge)"
+    page: "^our-data$"
+    verdict: confirmed
+    note: "Settles the to_verify entry of 2026-12-04 (c2.xlarge, d1ne.*, ebmg6.*, m2.xlarge). Fixed in this dump: c2.xlarge, m2.xlarge and the 6 other d1ne types. Still NULL: these two, and the docs do state their disks. The API also answered for both at times: d1ne.14xlarge was filled on 2026-12-07 and NULL again the same day, ebmg6.26xlarge was filled on 2026-12-10."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: alicloud
+    type: STORAGE_IDS_MISSING
+    field: compatible_storage_ids
+    match: "ecs\\.(gn8te\\.16xlarge|gn8v-tee-8x\\.(16|48)xlarge)"
+    page: "^our-data$"
+    verdict: confirmed
+    note: "The confirmed entry of 2026-12-04 (fixed by PR #194) is resolved for 23 of its 26 types in this dump; narrow it to these three. gn8v-tee-8x: the fallback has ecs.gn8v only, but the series of these types is ecs.gn8v-tee, so it does not apply (_alicloud.py:1011, 2191); the docs section covers both families, so add ecs.gn8v-tee. gn8te is not on the docs pages, but its 4xlarge and 8xlarge sizes are filled by the API, and 16xlarge was filled on 2026-12-04 and NULL again on 2026-12-05, so the API answer comes and goes."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: alicloud
+    type: STORAGE_IDS_MISSING
+    field: compatible_storage_ids
+    match: "ecs\\.(hfc5|hfg5)\\..*"
+    page: "^our-data$"
+    verdict: confirmed
+    note: "The confirmed entry of 2026-12-04 for hfc5, hfg5 and gn9gc is only partly fixed: the 5 gn9gc types, hfc5.large and hfg5.large are filled now, the 13 other hfc5 and hfg5 types are still NULL. Drop gn9gc from the entry. Fix: add ecs.hfc5 and ecs.hfg5 with cloud_efficiency and cloud_ssd to _DOCS_DISK_CATEGORIES (_alicloud.py:1011), the same as what the API returned for the two large sizes. Checked on 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: alicloud
+    type: FEATURE_MISMATCH
+    field: storage_extra_max_gb
+    page: "^rds-pg-instance-types$"
+    ours: "{'68719': 149}"
+    theirs: "64000"
+    verdict: to_verify
+    note: "The design comment it relies on ('API and documentation sizes are GiB', _alicloud.py:3937) is not what the official sources say: the RDS instance types page, the RDS PostgreSQL quotas page ('ESSDs: up to 64,000 GB') and the API references of DescribeAvailableClasses and CreateDBInstance all write GB. I found no RDS page with GiB, so 68719 is an assumption."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: alicloud
+    type: SERIES_NAME
+    field: series
+    match: "ecs\\.[a-z0-9-]+"
+    page: "^(ebm-)?instance-families$"
+    verdict: expected
+    note: "We store InstanceTypeFamily of the API as the series (comment at _alicloud.py:2099, 'e.g. ecs.g7, the instance family called series in our schema'), the docs headings leave out the ecs. prefix. All 184 names are the same after dropping the prefix and the case (11 docs headings are capitalized, e.g. Ebmc7). The noise could be avoided in the tool: compare.py:1057 compares norm(series) without the optional prefixes of SKU_PREFIXES (export.py:12) that the SKU matching drops. Checked on 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
   - vendor: alicloud
     type: NOT_AT_VENDOR
     match: "ecs\\.(n1|n2|e3|s2|s3|c1|c2|m1|sn1|sn2|d1|i1(-c\\d+d1)?|g8ise|c9h|gn8ia(-2x)?)\\..*"
@@ -462,32 +1029,32 @@ entries:
     by: claude (claude-code)
     evidence: audit-runs/2026-11-26.tar.xz
     date: 2026-11-26
-  - vendor: alicloud
-    type: STORAGE_IDS_MISSING
-    match: "ecs\\.(c1\\.large|c1\\.small|c2\\.large|c2\\.medium|d1\\.14xlarge|gn5-c28g1\\.14xlarge|gn5-c4g1\\.2xlarge|gn8te\\.16xlarge|gn8te\\.8xlarge|gn8v-4x\\.24xlarge|gn8v-4x\\.8xlarge|gn8v-8x\\.16xlarge|gn8v-8x\\.48xlarge|gn8v-tee-8x\\.16xlarge|gn8v-tee-8x\\.48xlarge|hpc8ae\\.32xlarge|hpc8i\\.32xlarge|m1\\.medium|m1\\.xlarge|m2\\.medium|s2\\.2xlarge|s2\\.large|s2\\.small|s2\\.xlarge|s3\\.large|s3\\.medium)"
-    verdict: confirmed
-    note: "Fixed on main by PR #194 (DEV-1179, merged 2026-12-04 11:41 UTC, after the audited dump of 10:42 UTC): the per instance type disk lookup and _DOCS_DISK_CATEGORIES fill them, as the dev-1179 crawl of 2026-12-02 shows. Delete this entry once a dump crawled with it passes."
-    by: claude (opus, DEV-1155 audit)
-    evidence: audit-runs/2026-12-04.tar.xz
-    date: 2026-12-04
-  - vendor: alicloud
-    type: STORAGE_IDS_MISSING
-    match: "ecs\\.(hfc5|hfg5|gn9gc(-\\dx)?)\\..*"
-    verdict: confirmed
-    note: "Still NULL in the dev-1179 crawl with the PR #194 fix, but the docs state the disks: hfc5 and hfg5 'Supports standard SSDs and ultra disks' (instance-families page), gn9gc ESSDs and ESSD AutoPL disks (gpu-instance-families page). Add them to _DOCS_DISK_CATEGORIES in _alicloud.py."
-    by: claude (opus, DEV-1155 audit)
-    evidence: audit-runs/2026-12-04.tar.xz
-    date: 2026-12-04
-  - vendor: alicloud
-    type: STORAGE_IDS_MISSING
-    match: "ecs\\.(c2\\.xlarge|d1ne\\..*|ebmg6\\..*|m2\\.xlarge)"
-    verdict: to_verify
-    note: "Still NULL in the dev-1179 crawl with the PR #194 fix (other c2 and m2 sizes are filled), and the audited docs pages do not state their disks: check DescribeAvailableResource and the retired instance types docs."
-    by: claude (opus, DEV-1155 audit)
-    evidence: audit-runs/2026-12-04.tar.xz
-    date: 2026-12-04
 
   # ---------------------------------------------------------------- upcloud
+  - vendor: upcloud
+    type: PRICE_MISSING_IN_DB
+    match: "GPU-.*"
+    verdict: expected
+    note: "The page shows one GPU price without a zone (the page default is de-fra1). We have prices only in the zones offering the plan (fi-hel2, se-pit1). L4 rows are matched to our L40S plans of the same size by mistake. The B200 plan has no ACTIVE spot price in any zone, as spot prices are only written for GPU plans in stock (inventory_server_prices_spot)."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: upcloud
+    type: VALUE_MISSING_IN_DB
+    field: network_gbps
+    verdict: expected
+    note: "Network speed of the plans is stated once per plan group on the page, and is not returned by the API."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: upcloud
+    type: SERIES_NAME
+    match: "(B200|L40S|RTXPRO6000)"
+    verdict: expected
+    note: "Our series is the GPU name of the plan id, the page uses a heading (GPU Servers with NVIDIA ...)."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
   - vendor: upcloud
     type: FEATURE_MISMATCH
     field: storage_extra_max_gb
@@ -568,6 +1135,220 @@ entries:
     date: 2026-12-04
 
   # ---------------------------------------------------------------- ovh
+  - vendor: ovh
+    type: PRICE_MISSING_IN_DB
+    field: "ondemand price"
+    match: "bm-(s|m|l)1"
+    region: "GRA"
+    page: "^prices$"
+    verdict: confirmed
+    note: "bm-s1, bm-m1 and bm-l1 are ACTIVE, but have no server_price row at all, while the vendor sells them in 6 regions. Likely cause: _ovh.py:1505 keeps only the flavors with osType \"linux\", but metal flavors use \"baremetal-linux\" (DEFAULT_OS = ['linux', 'baremetal-linux'] in flavors-list.constants.js of the official ovh/manager repo; the public API schema also has this value in cloud.image.OSTypeEnum). Confirm with the osType of the bm-* rows of GET /cloud/project/{id}/flavor."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: ovh
+    type: PRICE_MISSING_IN_DB
+    field: "ondemand price"
+    match: "(a10-(45|90|180)|a100-(180|360|720)|h100-(380|760|1520)|l4-(90|180|360)|l40s-(90|180|360)|rtx5000-84)"
+    region: "GRA"
+    page: "^prices$"
+    verdict: expected
+    note: "Decision of daroczig on 2026-12-23: when the API has no stock for a plan that is still on the vendor page, we follow the API. The flavor API returned available: false for these GPU flavors in every region, and the prices we have are right."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-23
+  - vendor: ovh
+    type: PRICE_MISSING_IN_DB
+    field: "ondemand price"
+    match: "h200-1920"
+    region: "GRA"
+    page: "^prices$"
+    verdict: to_verify
+    note: "h200-1920 is ACTIVE (active catalog tag), but has no server_price row in any region, so no usable offer came from the flavor API, while the price page and the docs sell it in EU-WEST-PAR. Check if GET /cloud/project/{id}/flavor?region=EU-WEST-PAR lists h200-1920 for our project, and with what osType and planCodes. If it is not listed, the region or quota of the project limits what we see. Has to go before the general false_positive entry on GRA. Checked 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: ovh
+    type: STATUS_MISMATCH
+    field: status
+    match: "h200-1920-eph"
+    page: "^prices$"
+    ours: "INACTIVE"
+    theirs: "listed"
+    verdict: expected
+    note: "Our status follows the stock: the flavor has no active tag in the catalog, so it is ACTIVE only when the flavor API has it available in a region (docstring of inventory_servers). It was out of stock at the crawl, and changed 9 times between ACTIVE and INACTIVE from 2026-11-13 to 2026-12-04. Decision of daroczig on 2026-12-23: when the API has no stock for a plan that is still on the vendor page, we follow the API."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: ovh
+    type: SPEC_MISMATCH
+    field: network_gbps
+    match: "((b2|c2)-120|r2-240|i1-180|t[12](-le)?-180)"
+    page: "^prices$"
+    ours: "4"
+    verdict: confirmed
+    note: "Our network_speed_max (4 Gbps) is lower than our own network_speed_baseline (8 or 10 Gbps). Cause: _ovh.py:1360-1363 stores the public bandwidth as the baseline and the private (vrack) bandwidth as the maximum, but on these flavors the public network is the faster one. The maximum should be the larger of the two. Except for i1-180, the 10 Gbit/s is not guaranteed either (guaranteed: false in the catalog), so it is not a real baseline. The speeds of all other flavors match the page. Checked 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: ovh
+    type: FEATURE_MISMATCH
+    field: engine_versions
+    page: "^db-postgresql-capabilities$"
+    ours: "['15', '16', '17', '18', '19']"
+    theirs: "['15', '16', '17', '18']"
+    verdict: false_positive
+    note: "The docs page is behind: PostgreSQL 19 is available. The official roadmap issue ovh/public-cloud-roadmap#1315 (PostgreSQL 19 availability) was closed as completed on 2026-12-04, and the availability API lists version 19 since our crawl of 2026-11-30. We count both STABLE and BETA versions (_ovh.py:1867). Checked 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: ovh
+    type: SPEC_MISMATCH
+    field: storage_gb
+    match: "i1-45"
+    page: "^prices$"
+    ours: "1950"
+    theirs: "2139"
+    verdict: false_positive
+    note: "The page labels the 1.9 TB NVMe disks as \"1.9 TiB\", so the extraction converts them to 2089 GB each (theirs: 2139, 4228 and 8406 GB with the 50 GB system disk). The catalog has a capacity of 1900 per disk, and lsblk on our i1 benchmark runs shows Samsung MZQLB1T9HAJR disks of 1920383410176 bytes. So ours (1950, 3850 and 7650 GB) is right. Checked 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: ovh
+    type: SPEC_MISMATCH
+    field: storage_gb
+    match: "i1-90"
+    page: "^prices$"
+    ours: "3850"
+    theirs: "4228"
+    verdict: false_positive
+    note: "Same as the entry above."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: ovh
+    type: SPEC_MISMATCH
+    field: storage_gb
+    match: "i1-180"
+    page: "^prices$"
+    ours: "7650"
+    theirs: "8406"
+    verdict: false_positive
+    note: "Same as the entry above."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: ovh
+    type: SPEC_MISMATCH
+    field: storage_type
+    match: "bm-(s|m|l)1"
+    page: "^prices$"
+    ours: "NVME_SSD"
+    theirs: "ssd"
+    verdict: false_positive
+    note: "The page only says \"SSD\", but the catalog lists the disks of the metal flavors with an NVMe interface, which _ovh.py:1317 uses, so NVME_SSD is right. Checked 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: ovh
+    type: MISSING_IN_DB
+    match: "rubin-nvl8"
+    page: "^prices$"
+    verdict: expected
+    note: "Announced only: the page labels it \"Coming soon\", without vCPUs and memory. We list the servers of the order catalog (_ovh.py:1245), and it has no plan code there yet, so it will show up once OVHcloud adds it. Checked 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: ovh
+    type: SERIES_NAME
+    field: series
+    match: "(d2|bm|i1)"
+    page: "^prices$"
+    verdict: expected
+    note: "By design: our series is the prefix of the flavor name (_get_server_series, _ovh.py:800), and the category of the price page (Discovery, Metal Instances, Storage Optimized) is stored in the family column. The same decision as in the SERIES_SPLIT entry. Checked 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: ovh
+    type: MISSING_IN_DB
+    region: "HIL"
+    page: "^regions$"
+    theirs: "Seattle"
+    verdict: confirmed
+    note: "Coverage gap: the US regions belong to OVHcloud US, with its own API endpoint, account and USD catalog, and we only crawl one endpoint and project (OVH_ENDPOINT in docs/index.md, e.g. ovh-eu). No comment or doc says that they are left out on purpose, and the location table of inventory_regions already has HIL and VIN (_ovh.py:1117 and 1125). Either crawl the US endpoint as well, or document the exclusion and change this to expected. Checked 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: ovh
+    type: MISSING_IN_DB
+    region: "VIN"
+    page: "^regions$"
+    theirs: "Washington DC"
+    verdict: confirmed
+    note: "The same gap as HIL (Seattle): OVHcloud US has a separate API endpoint and USD catalog, which we do not crawl, and the exclusion is not documented. The location is already in inventory_regions (_ovh.py:1125). Checked 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: ovh
+    type: MISSING_IN_DB
+    region: "TOR"
+    page: "^regions$"
+    theirs: "Toronto"
+    verdict: expected
+    note: "Toronto has no instances, block storage or databases, only Object Storage and a few network and security services. Such regions are skipped by design (_get_regions and _is_compute_region, _ovh.py:102 and 189; CHANGELOG #144), so our CA-EAST-TOR is INACTIVE. Checked 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: ovh
+    type: MISSING_IN_DB
+    region: "PAR"
+    page: "^regions$"
+    theirs: "Paris"
+    verdict: false_positive
+    note: "Site code of the page for our EU-WEST-PAR region (Paris, 3-AZ). Our aliases column is empty (_ovh.py:1171), so the site codes are not matched; adding them as aliases would fix all five of these findings. Checked 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: ovh
+    type: MISSING_IN_DB
+    region: "MIL"
+    page: "^regions$"
+    theirs: "Milan"
+    verdict: false_positive
+    note: "Site code of the page for our EU-SOUTH-MIL region (Milan, 3-AZ); we store no aliases (_ovh.py:1171). Checked 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: ovh
+    type: MISSING_IN_DB
+    region: "ERI"
+    page: "^regions$"
+    theirs: "London"
+    verdict: false_positive
+    note: "Site code (Erith) of the page for our UK and UK1 regions (London); we store no aliases (_ovh.py:1171). Checked 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: ovh
+    type: MISSING_IN_DB
+    region: "LIM"
+    page: "^regions$"
+    theirs: "Frankfurt"
+    verdict: false_positive
+    note: "Site code (Limburg) of the page for our DE and DE1 regions (Frankfurt); we store no aliases (_ovh.py:1171). Checked 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: ovh
+    type: MISSING_IN_DB
+    region: "MUM"
+    page: "^regions$"
+    theirs: "Mumbai"
+    verdict: false_positive
+    note: "Site code of the page for our AP-SOUTH-MUM and AP-SOUTH-MUM-1 regions (Mumbai); we store no aliases (_ovh.py:1171). Checked 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
   - vendor: ovh
     type: PRICE_MISMATCH
     match: "postgresql-discovery-b3-4"
@@ -653,6 +1434,489 @@ entries:
     by: claude (claude-code)
     date: 2026-11-24
   # ---------------------------------------------------------------- azure
+  - vendor: azure
+    type: PRICE_MISMATCH
+    match: "Standard_D\\d+s_v5"
+    page: "^postgresql-pricing$"
+    verdict: confirmed
+    note: "Every Dsv5 price is the Eadsv5 price. Three steps in _azure.py: (1) inventory_database_prices:3175 keeps only meters with 'compute' in productName, so 'Flex Serv General Purpose Dsv5 Ser Comp' (armSkuName '1 vCore') is dropped; (2) the exact match at :2702 expects '<series> Series Compute', so it would miss that name too; (3) the fallback at :2736-2741 looks for '_<n>_vCore' in the arm name, where the family 'd' matches any arm name, and checks 'dsv5' only as a part of the product name, which 'Eadsv5' contains too."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: azure
+    type: PRICE_MISSING_IN_DB
+    match: "Standard_[DE]\\d+a?s_v5"
+    page: "^postgresql-pricing$"
+    verdict: confirmed
+    note: "Must come before the general PRICE_MISSING_IN_DB entry of this page. Same cause as the Dsv5 price mismatch: these series are only sold under abbreviated product names ('Flex Serv General Purpose Dasv5 Ser Comp', 'Flex Serv Memory Opt Easv5 Ser Comp', 'Flex Serv Memory Optimized Esv5 Ser Comp', armSkuName '1 vCore'), which the 'compute' filter in _azure.py:3175 drops and the '<series> Series Compute' regex at :2702 would miss. Dsv5 is missing in belgiumcentral and mexicocentral, where the wrong Eadsv5 fallback has no sized meter. In australiacentral2, brazilsoutheast, germanynorth, norwaywest, southafricawest and uaecentral we have no database price at all, see the last PRICE_MISSING_IN_DB entry of this page."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: azure
+    type: PRICE_MISSING_IN_DB
+    match: "Standard_B\\d+a[lt]?s_v2"
+    page: "^postgresql-pricing$"
+    verdict: confirmed
+    note: "Must come before the general PRICE_MISSING_IN_DB entry of this page. The product names have no 'compute' at all ('Azure Database for PostgreSQL Flexible Server Burstable Basv2', armSkuName '1 vCore'), so the filter in _azure.py:3175 drops them and the regex at :2702 cannot match. Matching the parsed series is not enough: _parse_database_name (:2530, :2534) turns B2als_v2 and B2ats_v2 into 'Basv2' as well, but Azure has separate Balsv2 and Batsv2 meters (eastus 0.036 and 0.009 vs 0.0725 per vCore). In australiacentral2, brazilsoutheast, germanynorth, norwaywest, southafricawest and uaecentral we have no database price at all, see the last PRICE_MISSING_IN_DB entry of this page."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: azure
+    type: PRICE_MISSING_IN_DB
+    match: "Standard_(DC|EC)\\d+ads_v6"
+    page: "^postgresql-pricing$"
+    verdict: to_verify
+    note: "Must come before the general PRICE_MISSING_IN_DB entry of this page. We keep confidential SKUs only from West Europe and UAE North (_PG_CONFIDENTIAL_CAPABILITY_REGIONS, _azure.py:2603), because Korea Central lists DCadsv6 but it was not startable. Official pages now disagree: the confidential computing page allows only Dcadsv5/Ecadsv5 in UAE North and West Europe, while the region table of the PostgreSQL overview page shows confidential compute v6 in Korea Central (and v5 in North Europe)."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: azure
+    type: PRICE_MISSING_IN_DB
+    match: "Standard_((DC|EC)\\d+es_v6|(DC|EC)\\d+as_v5|B2afs_v2)"
+    page: "^postgresql-pricing$"
+    verdict: expected
+    note: "Must come before the general PRICE_MISSING_IN_DB entry of this page. The page and the Retail API price these SKUs, but by design only SKUs of the flexible server capabilities API are listed as ACTIVE, and price meters must not create sizes (docstring of inventory_databases, _azure.py:2822); prices are only written for orderable databases (status.is_orderable in inventory_database_prices). This agrees with the confidential computing page, which lists only Dcadsv5/Ecadsv5 and rules out Intel TDX (DCesv6, ECesv6)."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: azure
+    type: PRICE_MISSING_IN_DB
+    page: "^postgresql-pricing$"
+    verdict: to_verify
+    note: "Must stay the last PRICE_MISSING_IN_DB entry of this page (the region field of an entry is an exact match, so one entry per region is the alternative). We have no database price at all in these ACTIVE regions, although the lookup finds retail meters there, so they must be dropped by _pg_database_regions (_azure.py:2356-2362), which keeps only the regions the resource provider lists for locations/capabilities."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: azure
+    type: MISSING_IN_DB
+    match: "(Standard_)?E192ds_v6"
+    page: "^postgresql-compute$"
+    verdict: false_positive
+    note: "The page names Standard_E192ids_v6, which we have, as 'E192ds_v6'. Checked on 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: azure
+    type: MISSING_IN_DB
+    match: "Epsv7|(Standard_)?(E\\d+ps_v7|D128ps_v7)"
+    page: "^postgresql-compute$"
+    verdict: to_verify
+    note: "The docs list the Epsv7 series and 128 vCores for v7 as available; we have only 8 Dpsv7 sizes (2 to 96 vCores). Our databases come from the capabilities API (inventory_databases, _azure.py:2822), and the Retail Prices API has no Epsv7 meter for PostgreSQL yet, so the series may not be open to our subscription. To check: capabilities_by_location for eastus, centralus, westus2 and westus3, look for Standard_E2ps_v7 and Standard_D128ps_v7. If they are not returned, it is expected. Checked on 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: azure
+    type: FEATURE_MISMATCH
+    field: engine_versions
+    page: "^postgresql-versions$"
+    ours: "['11', '12', '13', '14', '15', '16', '17', '18']"
+    theirs: "['11', '12', '13', '14', '15', '16', '17', '18', '19']"
+    verdict: to_verify
+    note: "PostgreSQL 19 is a preview in 13 regions, and we have no rule for preview versions. If the capabilities API already returns 19 there, we lose it: inventory_databases overwrites the facts of a SKU with each region (caps_by_id[sku.name] = facts, _azure.py:2961), so the versions of the last scanned region win. The last region by name, westus3, is not a preview region. To check: supportedServerVersions of the capabilities API in eastus."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: azure
+    type: FEATURE_MISMATCH
+    field: max_read_replicas
+    page: "^postgresql-(read-replicas|reliability)$"
+    ours: "{'0': 15}"
+    theirs: "5"
+    verdict: false_positive
+    note: "The 15 databases with 0 replicas are the Burstable ones, where the page says that replicas are not supported, so our values are right (_azure.py:3130). The extracted limit has no tier, so the comparison applied it to all SKUs. Checked on 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: azure
+    type: FEATURE_MISMATCH
+    field: sla
+    page: "^postgresql-(ha|reliability)$"
+    ours: "{'99.9': 15}"
+    theirs: "99.99"
+    verdict: false_positive
+    note: "The 99.99% SLA is for zone-redundant HA, which the Burstable tier does not support, so 99.9% is right for these 15 databases (_azure.py:2917 and :2956). The other 200 databases have 99.99. Checked on 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: azure
+    type: PRICE_MISSING_IN_DB
+    match: "Standard_NG32adms_V620_v1"
+    page: "^vm-pricing/"
+    verdict: confirmed
+    note: "Real defect, checked on 2026-12-22. The Retail Prices API does price this ACTIVE size, but under the armSkuName 'Standard_NG32adms_V620' (without the _v1 suffix), so _inventory_server_prices drops it at src/sc_crawler/vendors/_azure.py:1349 (armSkuName not in server_ids). The size has no price at all in our data. Fix: map this armSkuName to Standard_NG32adms_V620_v1."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: azure
+    type: PRICE_MISSING_IN_DB
+    match: "Standard_NV28ads_V710_v5"
+    page: "^vm-pricing/"
+    verdict: false_positive
+    note: "Naming only, checked on 2026-12-22. The feed calls the size nv28ads, while the docs and the Retail Prices API call it Standard_NV28adms_V710_v5. The feed name matches our INACTIVE row Standard_NV28ads_V710_v5, but we have the same prices as active rows under Standard_NV28adms_V710_v5. The INACTIVE status of the NV28adms size is covered by its STATUS_MISMATCH entry (expected, not offered by the Resource SKUs API)."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: azure
+    type: PRICE_MISSING_IN_DB
+    match: "Standard_(NC\\d+r?(s_v[23])?|ND\\d+r?s|NV\\d+(s_v3)?)"
+    page: "^vm-pricing/"
+    verdict: expected
+    note: "Retired sizes that the pricing feed still lists, checked on 2026-12-22. NCv3 retired on 2025-09-30, NVv3 on 2026-09-30, NC/NCv2/ND v1 on 2023-08-31. We keep their price rows as INACTIVE. NC, NCv2, ND and NV v1 no longer have meters in the Retail Prices API. NCv3 and NVv3 still have meters, but the Resource SKUs API does not offer them in these regions, so src/sc_crawler/vendors/_azure.py:1373 skips them (by design since #210)."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: azure
+    type: PRICE_MISSING_IN_DB
+    match: "Standard_([DE]\\d+pl?d?s_v7|L\\d+ps_v5|M\\d+pd?s_v4)"
+    region: "canadacentral"
+    page: "^vm-pricing/canada-central$"
+    verdict: expected
+    note: "Checked on 2026-12-23 against the Resource SKUs API (az vm list-skus --all): it does not offer these sizes in these regions, so there is nothing to order and we follow the API; the vendor page is ahead of it or not up to date."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-23
+  - vendor: azure
+    type: PRICE_MISSING_IN_DB
+    match: "Standard_(L\\d+ps_v5|M\\d+pd?s_v4)"
+    page: "^vm-pricing/(australia-east|us-central|us-south-central|indonesia-central|korea-central|united-kingdom-south)$"
+    verdict: expected
+    note: "Checked on 2026-12-23 against the Resource SKUs API (az vm list-skus --all): it does not offer these sizes in these regions, so there is nothing to order and we follow the API; the vendor page is ahead of it or not up to date."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-23
+  - vendor: azure
+    type: PRICE_MISSING_IN_DB
+    match: "Standard_[DEF]\\d+(-\\d+)?i?a[a-z]*_v[56]"
+    region: "qatarcentral"
+    page: "^vm-pricing/(qatar-central|west-india)$"
+    verdict: to_verify
+    note: "The API response of 2026-12-23 offers these AMD sizes in Qatar Central (680 sizes in total, 324 of them restricted for the subscription, but none of these), while the crawl one hour earlier priced only 385 sizes. The test crawl of 2026-12-24 has prices for them. To check: the next published data."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-24
+  - vendor: azure
+    type: PRICE_MISSING_IN_DB
+    match: "Standard_([DEF]\\d+(-\\d+)?i?a[a-z]*_v[456]|L\\d+as_v3)"
+    page: "^vm-pricing/(qatar-central|west-india)$"
+    verdict: expected
+    note: "Checked on 2026-12-23 against the Resource SKUs API (az vm list-skus --all): it does not offer these sizes in these regions, so there is nothing to order and we follow the API; the vendor page is ahead of it or not up to date."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-23
+  - vendor: azure
+    type: PRICE_MISSING_IN_DB
+    match: "Standard_D\\d+ds_v6"
+    region: "westindia"
+    page: "^vm-pricing/west-india$"
+    verdict: expected
+    note: "Checked on 2026-12-23 against the Resource SKUs API (az vm list-skus --all): it does not offer these sizes in these regions, so there is nothing to order and we follow the API; the vendor page is ahead of it or not up to date."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-23
+  - vendor: azure
+    type: PRICE_MISSING_IN_DB
+    match: "Standard_L\\d+a?s_v3"
+    page: "^vm-pricing/(uae-central|uae-north|switzerland-west|spain-central|norway-east|norway-west|korea-central|korea-south|indonesia-central|west-india|germany-north|france-south|brazil-southeast|australia-central|australia-central-2|south-africa-west|chile-central)$"
+    verdict: expected
+    note: "Checked on 2026-12-23 against the Resource SKUs API (az vm list-skus --all): it does not offer these sizes in these regions, so there is nothing to order and we follow the API; the vendor page is ahead of it or not up to date."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-23
+  - vendor: azure
+    type: PRICE_MISSING_IN_DB
+    match: "Standard_(DC|EC)\\d+eds_v6"
+    region: "eastus"
+    page: "^vm-pricing/us-east$"
+    verdict: expected
+    note: "Checked on 2026-12-23 against the Resource SKUs API (az vm list-skus --all): it does not offer these sizes in these regions, so there is nothing to order and we follow the API; the vendor page is ahead of it or not up to date."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-23
+  - vendor: azure
+    type: PRICE_MISSING_IN_DB
+    match: "Standard_ND96isr_H[12]00_v5"
+    page: "^vm-pricing/(japan-west|norway-east|south-africa-north)$"
+    verdict: expected
+    note: "Checked on 2026-12-23 against the Resource SKUs API (az vm list-skus --all): it does not offer these sizes in these regions, so there is nothing to order and we follow the API; the vendor page is ahead of it or not up to date."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-23
+  - vendor: azure
+    type: PRICE_MISSING_IN_DB
+    match: "Standard_([DE]\\d+pl?d?s_v7|L\\d+ps_v5|M\\d+pd?s_v4)"
+    page: "^vm-pricing/"
+    verdict: expected
+    note: "Prices published before the rollout, checked on 2026-12-22. By design since #210, a price is active only where the Resource SKUs API offers the size (src/sc_crawler/vendors/_azure.py:1373). The Retail Prices API started nearly all regions of a series on the same day, whether offered or not. Microsoft documents 14 regions, growing to 23 or 24 by the end of 2026, and none of the regions here is among the 14. We have Dpsv7 active in 17 regions and Lpsv5/Mpsv4 in 9."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: azure
+    type: PRICE_MISSING_IN_DB
+    match: "Standard_[DE]\\d+(-\\d+)?i?l?d?s_v7"
+    page: "^vm-pricing/"
+    verdict: expected
+    note: "Prices published before the rollout, checked on 2026-12-22. By design since #210 (src/sc_crawler/vendors/_azure.py:1373). For all 948 pairs, the products-by-region page does not list the series in the region either. 374 pairs (Dsv7, Dlsv7 and Dldsv7 in 11 regions) have no row at all: the sampled meters are new (2026-12-01), so they were skipped from the start. The other 574 have INACTIVE rows. We have these series active in 27 regions, the page lists only 5 to 8, so our data is ahead of the page."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: azure
+    type: PRICE_MISSING_IN_DB
+    match: "Standard_(FX\\d+(-\\d+)?md?s(_v2)?|[DE]\\d+(-\\d+)?i?[bn]?l?d?s_v6|[DEF]\\d+(-\\d+)?a[a-z]*_v7|D\\d+ads_v6|[DE]\\d+pl?d?s_v[56]|B\\d+[a-z]+_v2|(DC|EC)\\d+[a-z]+_v[356]|E80id?s_v4|H[BCX]\\d+(-\\d+)?rs(_v\\d)?|L\\d+(s|as|aos|iaos)_v[345]|M\\d+[a-z]+(_\\d+)?_v[234]|N(C|CC|D|V)\\d+\\w+_v[2345])"
+    page: "^vm-pricing/"
+    verdict: expected
+    note: "Size not offered in the region, checked on 2026-12-22. By design since #210 (src/sc_crawler/vendors/_azure.py:1373). None of the 2,285 size and region pairs is in the Resource SKUs API (checked on 2026-12-23), so there is nothing to order."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: azure
+    type: PRICE_MISMATCH
+    match: "Standard_E96-48s_v6"
+    page: "^vm-pricing/"
+    verdict: false_positive
+    note: "The pricing feed is wrong for this one size, checked on 2026-12-22. It shows a third of the price of E96s_v6, although it has E96-24s_v6 and E96s_v6 at the full price. Our price equals the Retail Prices API, and the docs say constrained sizes cost the same as the original size. The other constrained E sizes now match the feed in every region compared. The values differ by region, so they are not pinned: check that the feed still has a third of our price on the next runs."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: azure
+    type: PRICE_MISMATCH
+    match: "Standard_F\\d+ams_v6"
+    region: "newzealandnorth"
+    page: "^vm-pricing/new-zealand-north$"
+    verdict: to_verify
+    note: "Not resolved: the two sources have swapped values since 2026-12-04. The Retail Prices API is back to $0.18 for F16ams_v6 (effective 2025-08-01), and the feed now shows $2.105. Ours equals the API (stored unchanged at src/sc_crawler/vendors/_azure.py:1389), but is most likely ten times too low: Famsv6 costs 1.31 times Fasv6 in all other 55 regions, which gives $1.80 here. So these sizes look far too cheap in our data. The feed's $2.105 does not fit that ratio either."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: azure
+    type: STATUS_MISMATCH
+    field: status
+    match: "Standard_[DE]\\d+p(l|d|ld)?s_v[567]"
+    page: "^sizes-toc/"
+    ours: "PLANNED_FOR_RETIREMENT"
+    theirs: "listed"
+    verdict: confirmed
+    note: "The Resource SKUs API has a LifecycleState next to RetirementDateUtc: Current for the v6 and v7 Arm sizes, Extended for v5. Microsoft defines only End of Life as 'Retirement is announced' (lifecycle overview page). _azure.py:688 reads the date alone. Checked on 2026-12-23: planned only when a documented rule matches or every region says End of Life changes exactly these 158 sizes."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-23
+  - vendor: azure
+    type: STATUS_MISMATCH
+    field: status
+    match: "Standard_(NC\\d+as_T4_v3|NV\\d+adm?s_A10_v5)"
+    page: "^sizes-toc/(ncast4v3|nvadsa10v5)-series$"
+    ours: "PLANNED_FOR_RETIREMENT"
+    theirs: "listed"
+    verdict: confirmed
+    note: "The Resource SKUs API has a LifecycleState next to RetirementDateUtc: Extended for NVadsA10_v5; Extended in 3 regions and End of Life in 1 for NCasT4_v3. Microsoft defines only End of Life as 'Retirement is announced' (lifecycle overview page). _azure.py:688 reads the date alone. Checked on 2026-12-23: planned only when a documented rule matches or every region says End of Life changes exactly these 158 sizes."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-23
+  - vendor: azure
+    type: STATUS_MISMATCH
+    field: status
+    match: "Standard_(NC\\d+r?|NC\\d+r?s_v2|ND\\d+r?s|NV\\d+|DC\\d+s?_v2)"
+    ours: "INACTIVE"
+    verdict: confirmed
+    note: "Retired by Microsoft, so RETIRED with a retirement_date, not INACTIVE. The sizes are no longer in the Resource SKUs API, so _standardize_server (_azure.py:1303) never applies _AZURE_RETIREMENT_RULES to them and pull keeps them INACTIVE. NC, NCv2, ND and DCsv2 already have rules, NV (v1) has none. Same for Av1 (A0-A11), H, HB60 and the DCesv5/DCedsv5/ECesv5/ECedsv5 sizes, which are not among the findings. Needs a one-off backfill of the status and the date. Rules in the vendor code, as in #228, are not enough, because the API no longer returns these sizes."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: azure
+    type: STATUS_MISMATCH
+    field: status
+    match: "Standard_E64is?_v3"
+    ours: "INACTIVE"
+    theirs: "retiring"
+    verdict: confirmed
+    note: "Two pages announce a retirement, with different dates: the isolation page with 02/28/2022 ('VM sizes with an \"i\" in the name are deprecated entirely'), the Ev3/Esv3 page with November 15, 2029. Our Status docstring says INACTIVE is 'without a known retirement', so INACTIVE is wrong under either page. Same cause as the entry of the retired NC, ND, NV and DCsv2 sizes above."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: azure
+    type: STATUS_MISMATCH
+    field: status
+    match: "Standard_M896ixds_32_v3"
+    page: "^sizes-toc/mdsv3-vhm-series$"
+    ours: "INACTIVE"
+    theirs: "listed"
+    verdict: expected
+    note: "Same as the MISSING_IN_DB entry of the other Mdsv3 VHM sizes: not in the Resource SKUs API of our subscription (checked there on 2026-12-07, not repeated today without credentials), and records no longer returned are INACTIVE by design (table_fields.py:75-78). The size is still sold: the docs list it and the Retail Prices API has Linux prices in 9 regions, which we store as ACTIVE prices of this INACTIVE server. Checked on 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: azure
+    type: STATUS_MISMATCH
+    field: status
+    match: "Standard_NV28adms_V710_v5"
+    ours: "INACTIVE"
+    theirs: "listed"
+    verdict: expected
+    note: "Checked on 2026-12-23 against the Resource SKUs API (az vm list-skus --all): it does not offer NV28adms_V710_v5 in any region, so there is nothing to order and we follow the API; the vendor page is ahead of it or not up to date."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-23
+  - vendor: azure
+    type: SPEC_MISMATCH
+    field: storage_type
+    match: "Standard_(E64is?_v3|M896ixds_32_v3|NV28adms_V710_v5)"
+    ours: "None"
+    verdict: confirmed
+    note: "Stale INACTIVE rows: pull only sets the status of sizes the API no longer returns, so later changes of _standardize_server (storage_type at _azure.py:1226-1231, the MiB to GB conversion, series) never reach them. storage_type is empty although the disks in the storages column have a type, series is empty on all 104 rows, and storage_size still uses the old conversion (E64i_v3 1638 GB, 1600 GiB is 1718 GB). Only Azure has INACTIVE rows with disks in the storages column but an empty storage_type (all 104 rows). A backfill from the storages column would fix it."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: azure
+    type: SPEC_MISMATCH
+    field: gpu_memory_total_gib
+    match: "Standard_NV28adms_V710_v5"
+    ours: "22.3515625"
+    theirs: "24"
+    verdict: confirmed
+    note: "Same stale INACTIVE row: 22888 MiB is the old GB to MiB conversion of 24 GB. The current code (_gpu_spec, _azure.py:776) gives 24576 MiB, as on the ACTIVE NV24ads_V710_v5, but it does not run for sizes missing from the API. Goes away with a backfill or when the size is ACTIVE again. Checked on 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: azure
+    type: MISSING_IN_DB
+    match: "Standard_E(128|192i)bs_v6"
+    page: "^sizes-toc/ebsv6-series$"
+    verdict: expected
+    note: "Documented and priced, but not released yet: Ebsv6 and Ebdsv6 went GA on 2026-11-17 with up to 96 vCPUs, the larger sizes are coming soon. We have all 8 sizes up to 96 vCPUs of both series as ACTIVE, and read the sizes only from the Resource SKUs API. Re-check on the next run. Checked on 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: azure
+    type: NOT_AT_VENDOR
+    match: "Standard_NC336l?ds_xl_RTXPRO6000BSE_v6"
+    page: "^sizes$"
+    verdict: expected
+    note: "Real sizes, not on the docs page yet (it ends at 288 vCPUs). Same class as the entry of the ACTIVE sizes on no docs page: today's crawl got both from the Resource SKUs API, and the Retail Prices API sells them since 2026-10-01, so they stay ACTIVE. The specs (336 vCPUs, 1284 / 648 GiB, 2 GPUs) cannot be checked against a page. Checked on 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: azure
+    type: SERIES_NAME
+    field: series
+    match: "NC-RTXPRO6000-BSE-v6"
+    verdict: expected
+    note: "Naming only, same sizes: GPU series names with spaces in the docs are written with hyphens by design (comment at _azure.py:1045-1046, mapping at _azure.py:1065), and Microsoft itself uses several spellings. Checked on 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: azure
+    type: NOT_AT_VENDOR
+    region: "centraluseuap"
+    page: "^regions$"
+    verdict: confirmed
+    note: "EUAP is an invite-only canary region (Early Updates Access Program), not a public one, so it should not be an ACTIVE region. inventory_regions already skips the stg, stage and brazilus regions as not production (_azure.py:1911-1919), but not the euap ones, which have manual data instead (_azure.py:1481). No prices are linked to it. Checked on 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: azure
+    type: NOT_AT_VENDOR
+    region: "eastus2euap"
+    page: "^regions$"
+    verdict: confirmed
+    note: "Same as centraluseuap: an invite-only canary region (Early Updates Access Program) listed as ACTIVE, missing from the skipped non-production regions (_azure.py:1911-1919, manual data at _azure.py:1509). No prices are linked to it. Checked on 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: azure
+    type: NOT_AT_VENDOR
+    region: "jioindiacentral"
+    page: "^regions$"
+    verdict: expected
+    note: "Not on the public region list, but the APIs still offer it: regions visible to our subscription are listed by design, also the restricted ones (inventory_regions docstring, _azure.py:1447-1454), and the Retail Prices API sells VMs there. No page says who can deploy there. Checked on 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: azure
+    type: NOT_AT_VENDOR
+    region: "jioindiawest"
+    page: "^regions$"
+    verdict: expected
+    note: "Same as jioindiacentral: not on the public region list, but visible to our subscription, listed by design (_azure.py:1447-1454) and priced in the Retail Prices API. Other Microsoft pages still name it. Checked on 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: azure
+    type: MISSING_IN_DB
+    region: "saudiarabiaeast"
+    page: "^regions$"
+    verdict: expected
+    note: "Not launched yet: the page marks the region as coming soon. The Resource SKUs API returns it together with 13 other regions that are not public yet (checked on 2026-12-23)."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-23
+  - vendor: azure
+    type: SPEC_MISMATCH
+    field: cpu_manufacturer
+    match: "Standard_[DE]\\d+pl?ds_v6"
+    ours: "Microsoft"
+    theirs: "Azure"
+    verdict: false_positive
+    note: "Naming only: the extraction took Azure from \"Azure Cobalt 100\" as the manufacturer; the CPU is made by Microsoft. Checked on 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: azure
+    type: SPEC_MISMATCH
+    field: cpu_model
+    match: "Standard_E\\d+i?bs_v5"
+    page: "^sizes-toc/ebdsv5-ebsv5-series$"
+    ours: "8370C"
+    theirs: "Xeon Platinum 8272CL (Cascade Lake)"
+    verdict: false_positive
+    note: "The page contradicts itself: the Ebsv5 section says 8272CL, the introduction says both series run on the 8370C. Ours is the CPU seen by sc-inspector on the servers (lscpu, inspector.py:1975). Checked on 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: azure
+    type: SPEC_MISMATCH
+    field: cpu_model
+    match: "Standard_M(208m?s|416m?s|416s_8|32dms)_v2"
+    page: "^sizes-toc/(mv2|mdsv2-mm)-series$"
+    verdict: expected
+    note: "Ours is the CPU seen by sc-inspector on the started server (lscpu, inspector.py:1975), the page names the CPUs of the series. Azure runs these series on several generations: M416ms_v2 on 8487C (Sapphire Rapids) fits the page, 8280L (Mv2) and 8473C (M32dms_v2) are not named on it. We keep the measured value. Checked on 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: azure
+    type: SPEC_MISMATCH
+    field: storage_type
+    match: "Standard_[DE]C\\d+ads_v6"
+    page: "^sizes-toc/(dcadsv6|ecadsv6)-series$"
+    ours: "SSD"
+    theirs: "nvme ssd"
+    verdict: expected
+    note: "The extraction took NVMe from the feature row \"Temporary local NVMe disks | Supported\", while the size tables show one plain temp disk per size. Ours is a temp disk from MaxResourceVolumeMB of the Resource SKUs API (_azure.py:1197), which Microsoft documents as the SCSI temp disk (NVMe disks are in NvmeDiskSizeInMiB, _azure.py:1164). We store the API value, as for the other API vs docs differences. Checked on 2026-12-22, not verified on a running server."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: azure
+    type: SPEC_MISMATCH
+    field: storage_type
+    match: "Standard_EC\\d+eds_v6"
+    page: "^sizes-toc/ecedsv6-series$"
+    ours: "NVME_SSD"
+    theirs: "ssd"
+    verdict: false_positive
+    note: "The page only says \"Temp SSD\", it does not name the interface. Its disk count, size and IOPS equal our NVMe disks from NvmeDiskSizeInMiB of the Resource SKUs API (_azure.py:1164). Checked on 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: azure
+    type: SPEC_MISMATCH
+    field: storage_type
+    match: "Standard_HB120(-\\d+)?rs_v2"
+    page: "^sizes/hbv2-series$"
+    ours: "NVME_SSD"
+    theirs: "ssd"
+    verdict: expected
+    note: "Mixed disks: a 480 GiB temp disk and a 960 GiB NVMe disk. Our storage_type is NVME_SSD when any bundled disk is NVMe, by design (_azure.py:1226-1227), the extraction chose the generic ssd. Both disks are right in the storages column. Checked on 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
   - vendor: azure
     type: SPEC_MISMATCH
     field: memory_gib
@@ -776,10 +2040,10 @@ entries:
     type: MISSING_IN_DB
     match: "Standard_(E\\d+i?bds_v6|M\\d+(bds|bs|lds|ls)(_\\d+)?_v4)"
     verdict: expected
-    note: "Preview series (Ebdsv6, Mbsv4, Mbdsv4, Msv4, Mdsv4 per the page titles), not in the Resource SKUs API for our subscription."
-    by: claude (cursor)
-    evidence: audit-runs/2026-11-04.tar.xz
-    date: 2026-11-04
+    note: "Not in the Resource SKUs API for our subscription. Mbsv4, Mbdsv4, Msv4 and Mdsv4 are preview series per the page titles. Ebdsv6 is generally available since 2026-11-17 up to 96 vCPUs, the larger sizes are not released yet."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-24
   - vendor: azure
     type: MISSING_IN_DB
     match: "Standard_(M(896|1792)ixds_\\d+_v3|ND128isrG5_GB300_v6)"
@@ -908,89 +2172,168 @@ entries:
     by: NeonWest
     evidence: audit-runs/2026-11-20.tar.xz
     date: 2026-12-04
-  - vendor: azure
-    type: PRICE_MISMATCH
-    page: "^postgresql-pricing$"
-    match: "Standard_D\\d+s_v5"
-    verdict: confirmed
-    note: "The pricing page and the Retail Prices API agree on Dsv5 at $0.089 per vCore hour (eastus D2s_v5 $0.178, meter 'General Purpose Dsv5 Ser Comp', effective 2026-11-01); we store $0.125 per vCore (D2s_v5 $0.25), while Ddsv5 matches. Likely _pg_lookup_retail_price in _azure.py: the '<series> Series Compute' match misses the abbreviated 'Dsv5 Ser Comp' product name and a fallback picks another meter."
-    by: claude (opus, DEV-1155 audit)
-    evidence: audit-runs/2026-12-04.tar.xz
-    date: 2026-12-04
-  - vendor: azure
-    type: PRICE_MISSING_IN_DB
-    page: "^postgresql-pricing$"
-    verdict: to_verify
-    note: "The page prices all 215 active PostgreSQL SKUs in regions where we have no price (e.g. Standard_B16as_v2 has no price at all). Check the regions of _pg_database_regions and the per-region Retail lookup in inventory_database_prices."
-    by: claude (opus, DEV-1155 audit)
-    evidence: audit-runs/2026-12-04.tar.xz
-    date: 2026-12-04
-  - vendor: azure
-    type: PRICE_MISMATCH
-    page: "^vm-pricing/"
-    match: "Standard_[DEM]\\d+pl?s_v\\d"
-    verdict: to_verify
-    note: "Two official sources disagree: our price equals the Retail Prices API (D4ps_v7 eastus $0.196, effective 2026-11-01), the pricing page feed shows about 16% more ($0.228) for the Arm ps/pls sizes. Re-check on the next run."
-    by: claude (opus, DEV-1155 audit)
-    evidence: audit-runs/2026-12-04.tar.xz
-    date: 2026-12-04
-  - vendor: azure
-    type: PRICE_MISMATCH
-    page: "^vm-pricing/"
-    match: "Standard_E\\d+-\\d+s_v\\d"
-    verdict: to_verify
-    note: "Constrained vCPU sizes: the Retail Prices API (and our data) bill them like the base size (E96-48s_v6 = E96s_v6 = $6.35 in eastus), the pricing page feed shows a third of it ($2.117)."
-    by: claude (opus, DEV-1155 audit)
-    evidence: audit-runs/2026-12-04.tar.xz
-    date: 2026-12-04
-  - vendor: azure
-    type: PRICE_MISMATCH
-    field: "spot hourly price"
-    page: "^vm-pricing/"
-    match: "Standard_FX\\d+(-\\d+)?m(d)?s_v2"
-    verdict: to_verify
-    note: "Our spot price equals the Retail Prices API (FX24mds_v2 australiacentral2 $0.4825, 10% of on-demand); the pricing page feed shows 20% ($0.965), above its own spot-plus price."
-    by: claude (opus, DEV-1155 audit)
-    evidence: audit-runs/2026-12-04.tar.xz
-    date: 2026-12-04
-  - vendor: azure
-    type: PRICE_MISMATCH
-    page: "^vm-pricing/"
-    match: "Standard_F\\d+ams_v6"
-    verdict: to_verify
-    note: "Our price equals the Retail Prices API (F16ams_v6 newzealandnorth $2.105, effective 2026-12-01); the pricing page feed shows $0.18, below eastus ($1.432)."
-    by: claude (opus, DEV-1155 audit)
-    evidence: audit-runs/2026-12-04.tar.xz
-    date: 2026-12-04
-  - vendor: azure
-    type: PRICE_MISMATCH
-    page: "^vm-pricing/"
-    match: "Standard_M(32|64)ls_v4"
-    verdict: to_verify
-    note: "Our price equals the Retail Prices API, changed on 2026-12-01 (M32ls_v4 eastus2 $4.1705); the pricing page feed still shows the old price ($3.9098)."
-    by: claude (opus, DEV-1155 audit)
-    evidence: audit-runs/2026-12-04.tar.xz
-    date: 2026-12-04
-  - vendor: azure
-    type: PRICE_MISSING_IN_DB
-    page: "^vm-pricing/"
-    match: "Standard_NG32adms_V620_v1"
-    verdict: to_verify
-    note: "The Retail Prices API has no Consumption price for this active size (so neither do we); the pricing page feed lists it (eastus2 $3.302)."
-    by: claude (opus, DEV-1155 audit)
-    evidence: audit-runs/2026-12-04.tar.xz
-    date: 2026-12-04
 
   # ---------------------------------------------------------------- oci
+  - vendor: oci
+    type: MISSING_IN_DB
+    match: "(VM|BM)\\.GPU.*"
+    page: "^compute-shapes$"
+    verdict: expected
+    note: "Decision of daroczig on 2026-12-23: when the API has no location or stock for a plan that is still on the vendor page, or our quota hides it, we follow the API. ListShapes returns only the shapes with a service limit in our tenancy (_oci.py:762)."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-23
+  - vendor: oci
+    type: MISSING_IN_DB
+    match: "(BM\\.DenseIO\\.E[45]\\.128|VM\\.DenseIO\\.E[45]\\.Flex\\..*|BM\\.HPC\\.E5\\.144)"
+    page: "^compute-shapes$"
+    verdict: expected
+    note: "Decision of daroczig on 2026-12-23: when the API has no location or stock for a plan that is still on the vendor page, or our quota hides it, we follow the API. ListShapes returns only the shapes with a service limit in our tenancy (_oci.py:762)."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-23
+  - vendor: oci
+    type: MISSING_IN_DB
+    match: "(VM|BM)\\.(DenseIO1|Standard\\.B1)\\..*"
+    page: "^compute-shapes$"
+    verdict: expected
+    note: "End of orderability 2020-12-31 on the shapes page, and no default limit on the service limits page."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: oci
+    type: MISSING_IN_DB
+    match: "DVH\\..*"
+    page: "^compute-shapes$"
+    verdict: expected
+    note: "Dedicated virtual machine hosts are capacity to place VMs on, not instances that can be launched as a server. We store instance shapes only: _SHAPE_RE (_oci.py:379) accepts the VM and BM prefixes, and inventory_servers lists the instance shapes of ListShapes. Checked 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: oci
+    type: MISSING_IN_DB
+    match: "VM\\.(Optimized3|Standard3|Standard4\\.Ax|Standard\\.(A1|A2|A4|A4\\.Ax|E3|E4|E5|E6|E6\\.Ax))\\.Flex"
+    page: "^compute-shapes$"
+    verdict: false_positive
+    note: "We have all 12. Flexible shapes are stored as a grid of OCPU and memory sizes with the size in the id (_shape_configs, _oci.py:991-1003), so the bare shape name of the docs matches no server_id; the api_reference_object holds the shape name. The tool could match the row on that. Checked 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: oci
+    type: SPEC_MISMATCH
+    match: "VM\\.Standard\\.B1\\.(8|16)"
+    page: "^compute-shapes$"
+    verdict: false_positive
+    note: "Two different shapes compared: VM.Standard.B1.8 and .16 are not in our data, so the tool fell back to matching by vCPUs and memory and took VM.DenseIO.E6.Ax.Flex.8-96 and .16-192. The storage of VM.DenseIO.E6.Ax is right. Cause: resolve_server (audit compare.py:215-247) uses the spec fallback also for rows with an API name, and ignores a stated storage of 0. The same fallback hides missing shapes: VM.DenseIO.E5.Flex x6, VM.Standard.B1.8/.16 and 6 DVH shapes. Limit the fallback to pages without API names."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: oci
+    type: SERIES_MERGED
+    match: "DenseIO\\.E6\\.Ax"
+    page: "^compute-shapes$"
+    theirs: "['BM.DenseIO.E6.Ax', 'VM.DenseIO.E5']"
+    verdict: false_positive
+    note: "Our DenseIO.E6.Ax series holds no E5 shape. The VM.DenseIO.E5.Flex sizes of the page have the same vCPUs, memory and disks as VM.DenseIO.E6.Ax, and were matched to it by specs, as we lack E5 (audit compare.py:215-247). Put this entry before the general one on BM and VM series. Checked 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: oci
+    type: SERIES_MERGED
+    match: "Standard(1|2|\\.E2)"
+    page: "^compute-shapes$"
+    verdict: expected
+    note: "By design the series is the hardware generation without the VM or BM prefix: _shape_series (_oci.py:842-851) splits the name into kind and series. Bare metal is told apart by hypervisor = BARE_METAL (docs/add_vendor.md:48). The page names the same processor for the BM and the VM shapes of these three series. Checked 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: oci
+    type: SERIES_NAME
+    match: "BM\\..*"
+    page: "^compute-shapes$"
+    verdict: expected
+    note: "Same design as above: our series leaves out the VM or BM prefix (_shape_series, _oci.py:842-851). Only the BM names are reported, as the flexible VM shapes are not matched by name. Checked 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: oci
+    type: STATUS_MISMATCH
+    match: "VM\\.Standard\\.E2\\.1\\.Micro"
+    page: "^compute-shapes$"
+    ours: "INACTIVE"
+    theirs: "listed"
+    verdict: expected
+    note: "By design: the Always Free micro shape is limited to two instances per tenancy, so it is stored as INACTIVE without prices (inventory_servers docstring, status set at _oci.py:1103, prices skipped at _oci.py:1344). Checked 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: oci
+    type: STATUS_MISMATCH
+    match: "(VM\\.Standard2\\..*|BM\\.Standard2\\.52|BM\\.Standard\\.E3\\.128)"
+    page: "^cost-estimator-shapes$"
+    ours: "PLANNED_FOR_RETIREMENT"
+    theirs: "active"
+    verdict: expected
+    note: "The status in the feed only says that the calculator offers the shape. The docs list these as previous generation with a past end of orderability date, and by design we store such shapes, while they can still be ordered, as PLANNED_FOR_RETIREMENT with that date (_OCI_RETIREMENT_RULES, _oci.py:1049-1063). Checked 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: oci
+    type: SPEC_MISMATCH
+    field: network_gbps
+    match: "BM\\.Standard\\.A4(\\.Ax)?\\.48"
+    page: "^compute-shapes$"
+    ours: "200"
+    theirs: "100"
+    verdict: to_verify
+    note: "Two official Oracle sources seem to differ: the docs say 1 x 100 Gbps, while ours is networking_bandwidth_in_gbps of ListShapes (_oci.py:955). Check: networkingBandwidthInGbps of both shapes in the API or console, and the link speed (ethtool) on a launched host; neither shape has a successful inspection yet. Checked 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: oci
+    type: MISSING_IN_DB
+    region: "eu-jovanovac-1"
+    page: "^regions$"
+    verdict: expected
+    note: "The region belongs to the separate OC20 realm. By design only the OC1 (commercial) realm is collected (_REGION_LOCATIONS comment at _oci.py:49-53, sources.yaml note of the regions page). Checked 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: oci
+    type: FEATURE_MISMATCH
+    field: storage_extra_max_gb
+    page: "^postgresql-limits$"
+    theirs: "32000"
+    verdict: expected
+    note: "Unit only: we store Oracle's 32 TB as 32 x 1024 GB (_DATABASE_MAX_STORAGE, _oci.py:1708), while the extraction schema uses 1 TB = 1000 GB. Oracle counts 1 TB as 1024 GB in its price list. The other limit of the page, 7 read replicas, matches ours. Checked 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: oci
+    type: NO_PRICES_EXTRACTED
+    page: "^postgresql-pricing$"
+    verdict: expected
+    note: "The page has two unit prices only (PostgreSQL fee per OCPU hour, storage per GB month), which are billed on top of compute, so there is no price per SKU to extract (sources.yaml note of the page). Checked by hand instead: all 153 active database prices equal OCPUs x (compute rate + 0.098) + memory x memory rate, times 2 for the two-node setups. Checked 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: oci
+    type: MISSING_IN_DB
+    match: "((VM|BM)\\.DenseIO2\\..*|BM\\.HPC2\\.36)"
+    verdict: expected
+    note: "Decision of daroczig on 2026-12-23: when the API has no location or stock for a plan that is still on the vendor page, or our quota hides it, we follow the API. ListShapes returns only the shapes with a service limit in our tenancy (_oci.py:762)."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-23
   - vendor: oci
     type: COMPONENT_PRICE_MISMATCH
     match: "(VM|BM)\\.Standard\\.(A4|E6)\\.Ax\\..*"
     page: "^price-list$"
     verdict: false_positive
-    note: "The extraction skipped the separate 'E6 Ax' and 'A4 Ax' rates, so the plain E6/A4 rates were applied by prefix. Ours match the Ax rates (e.g. VM.Standard.E6.Ax.Flex.1-4: 0.0138 + 4 x 0.0108 = 0.057 USD/h; A4.Ax.Flex.1-4: 0.019 + 4 x 0.0084 = 0.0526)."
-    by: claude (claude-code)
-    evidence: audit-runs/2026-11-20.tar.xz
-    date: 2026-11-20
+    note: "The extraction now has the E6 Ax and A4 Ax rates, but the tool still applies the plain E6 and A4 rates too: _compare_server_components (audit compare.py:555-562) takes every rate whose prefix starts the server id, and 'BM.Standard.A4.' also starts BM.Standard.A4.Ax.48. Use the longest matching prefix. Our prices match the Ax rates. Checked 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
   - vendor: oci
     type: NO_PRICES_EXTRACTED
     page: "^preemptible$"
@@ -1001,6 +2344,181 @@ entries:
     date: 2026-12-04
 
   # ---------------------------------------------------------------- vultr
+  - vendor: vultr
+    type: NO_PRICES_EXTRACTED
+    page: "^pricing$"
+    verdict: expected
+    note: "The overview page blocks automated clients (HTTP 403) and has no plans any more. They are on the pricing-compute, pricing-gpu, pricing-bare-metal and pricing-databases pages, which are saved from a browser."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: vultr
+    type: FEATURE_MISMATCH
+    field: continuous_backups_days
+    page: "^db-backups$"
+    verdict: confirmed
+    note: "Hobbyist plans have no point-in-time recovery, and our field is documented as '0 if unsupported' (table_bases.py:1281), so 0 should be stored instead of NULL. Cause: _vultr.py:174 ('hobbyist': None). The other tiers match (2, 14, 30 days). Checked 2026-12-22."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: vultr
+    type: SPEC_MISMATCH
+    field: storage_gb
+    match: "vbm-.*"
+    verdict: confirmed
+    note: "The API returns only one group of disks per bare metal plan (disk x disk_count). For most plans these are the boot disks, so the NVMe data drives are missing. For the mi300x, mi325x, b200 and mi355x plans these are the 8 data drives, so the boot disks are missing. E.g. vbm-64c-1536gb-amd has 480 GB with us, 1 x 480 GB + 16 x 6.4 TB on the page. Cause: _vultr.py:949. Needs a documented table or a note."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: vultr
+    type: SPEC_MISMATCH
+    field: storage_gb
+    match: "vx1-.*"
+    verdict: confirmed
+    note: "VX1 plans without the -###s suffix have no local disk (Block Storage only). The API returns disk: 1 as a placeholder, which we store as 1 GB NVMe (_vultr.py:949 and 291-292)."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: vultr
+    type: SPEC_MISMATCH
+    field: storage_type
+    match: "vc2-.*"
+    verdict: confirmed
+    note: "Regular Cloud Compute (vc2) plans have SSD, not NVMe: _vultr.py:289-290 returns NVME_SSD for every local_storage plan before looking at disk_type."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: vultr
+    type: SPEC_MISMATCH
+    match: "vcg-a16-6c-64g-16vram"
+    verdict: confirmed
+    note: "Old INACTIVE record of an A16 plan, stored with 0 GPUs and no GPU model; the API now has vcg-a16-6c-60g-16vram instead."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: vultr
+    type: VALUE_MISSING_IN_DB
+    match: "vcg-a16-6c-64g-16vram"
+    verdict: confirmed
+    note: "Same old INACTIVE record without GPU data as the SPEC_MISMATCH entry of vcg-a16-6c-64g-16vram."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: vultr
+    type: SPEC_MISMATCH
+    field: memory_gib
+    match: "vcg-h100-216c-1914gb-640vram"
+    ours: "1883.90625"
+    theirs: "1914"
+    verdict: false_positive
+    note: "Rounding on the page: we store the exact MiB and GB values of the API (1883.9 GiB, 13312 GB), the page shows 1914 GB and 13 TB."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: vultr
+    type: SPEC_MISMATCH
+    field: storage_gb
+    match: "vcg-h100-216c-1914gb-640vram"
+    ours: "13312"
+    theirs: "13000"
+    verdict: false_positive
+    note: "Same as the entry above."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: vultr
+    type: SPEC_MISMATCH
+    field: cpu_model
+    match: "vbm-4c-32gb"
+    ours: "1270"
+    theirs: "E3-1270"
+    verdict: false_positive
+    note: "Same CPU: the vendor writes E3-1270, we store the model number 1270."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: vultr
+    type: STATUS_MISMATCH
+    match: "(vcg|vbm|vx1)-.*"
+    theirs: "listed"
+    verdict: expected
+    note: "Decision of daroczig on 2026-12-23: when the API has no location or stock for a plan that is still on the vendor page, or our quota hides it, we follow the API. The API lists no location for 31 of these plans (_vultr.py:1044), and no longer returns vcg-a16-6c-64g-16vram, vcg-a16-12c-128g-32vram and vcg-l40s-128c-1500g-384vram."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-23
+  - vendor: vultr
+    type: SERIES_SPLIT
+    verdict: expected
+    note: "The page groups the plans by product (Cloud Compute, Optimized Cloud Compute, VX1), our series follow the plan id prefixes (_server_series in _vultr.py)."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: vultr
+    type: SERIES_NAME
+    verdict: expected
+    note: "Our series is the GPU name of the plan id (e.g. a40), the page adds the vendor name (NVIDIA A40)."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: vultr
+    type: MISSING_IN_DB
+    match: "vcg-mi300x-240c-2048g-1536vram"
+    verdict: expected
+    note: "Decision of daroczig on 2026-12-23: when the API has no location or stock for a plan that is still on the vendor page, or our quota hides it, we follow the API. Not in the public plans API."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-23
+  - vendor: vultr
+    type: MISSING_IN_DB
+    match: "(AMD MI455X|NVIDIA GB300 NVL72|NVIDIA HGX B300)"
+    verdict: expected
+    note: "Shown as Contact Sales without a plan id or a price, and not in the plans API."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: vultr
+    type: MISSING_IN_DB
+    page: "^bare-metal$"
+    verdict: false_positive
+    note: "Product names of the bare metal page without plan ids; the same plans are matched by id on the bare metal pricing page."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: vultr
+    type: MISSING_IN_DB
+    theirs: "Chennai - India"
+    verdict: expected
+    note: "Decision of daroczig on 2026-12-23: when the API has no location or stock for a plan that is still on the vendor page, or our quota hides it, we follow the API. Not in the public regions API (33 regions)."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-23
+  - vendor: vultr
+    type: MISSING_IN_DB
+    page: "^locations$"
+    theirs: "New York Area"
+    verdict: false_positive
+    note: "Naming only: our New Jersey region is shown with its area name."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: vultr
+    type: MISSING_IN_DB
+    page: "^locations$"
+    theirs: "San Francisco Bay Area - CA"
+    verdict: false_positive
+    note: "Naming only: our Silicon Valley region is shown with its area name."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
+  - vendor: vultr
+    type: MISSING_IN_DB
+    page: "^locations$"
+    theirs: "Tel Aviv-Yafo - Israel"
+    verdict: false_positive
+    note: "Naming only: our Tel Aviv region."
+    by: claude (opus, year-end audit)
+    evidence: audit-runs/2026-12-22.tar.xz
+    date: 2026-12-22
   - vendor: vultr
     type: MISSING_IN_DB
     page: "^pricing$"
@@ -1047,15 +2565,6 @@ entries:
     region: tlv
     verdict: false_positive
     note: "Naming only: the location table calls our Tel Aviv 'Tel Aviv-Yafo' (the page's ping test list uses our name)."
-    by: claude (opus, DEV-1155 audit)
-    evidence: audit-runs/2026-12-04.tar.xz
-    date: 2026-12-04
-  - vendor: vultr
-    type: FEATURE_MISMATCH
-    page: "^db-backups$"
-    field: continuous_backups_days
-    verdict: to_verify
-    note: "The page says Hobbyist plans have no backups ('None'); we store NULL instead of 0 for the hobbyist plans. Decide whether 0 should be stored."
     by: claude (opus, DEV-1155 audit)
     evidence: audit-runs/2026-12-04.tar.xz
     date: 2026-12-04

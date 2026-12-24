@@ -243,7 +243,9 @@ entries:
   anti-detection tools, no solving of bot challenges (e.g. Cloudflare's "Performing security
   verification" on UpCloud and Vultr marketing pages). Such pages are reported as errors; a
   person can open them in a browser, save them once fully loaded ("Save page as", HTML), and
-  import them with `sc-audit import-page` (see the skill for the list and the steps).
+  import them with `sc-audit import-page` (see the skill for the list and the steps). Claude can
+  do the same in the person's own Chrome with the Claude in Chrome extension, if they agree to
+  it. A security check is still only passed by the person.
 - **Independence.** JSON feeds behind vendor pricing pages (AWS `b0.p.awsstatic.com`, the Alibaba
   price list, the Azure VM pricing page feeds) are official and *not* what our ingest reads, so
   they are independent checks. Sources

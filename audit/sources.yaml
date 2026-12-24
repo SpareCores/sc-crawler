@@ -712,10 +712,37 @@ vendors:
         currency: USD
         notes: >-
           Blocks automated clients (bot challenge): save it from a browser and
-          import it with `sc-audit import-page vultr pricing FILE`. Holds all
-          plans: Cloud Compute, Optimized Cloud Compute, Cloud GPU, Bare Metal
-          and Databases (the product pages of Cloud GPU and Managed Databases
-          only link here).
+          import it with `sc-audit import-page vultr pricing FILE`. Only an
+          overview since December 2026: the plans are on the pricing-compute,
+          pricing-gpu, pricing-bare-metal and pricing-databases pages.
+      - id: pricing-compute
+        url: "https://www.vultr.com/pricing/compute/"
+        kinds: [server_specs, server_prices]
+        currency: USD
+        notes: >-
+          Blocks automated clients (bot challenge): save it from a browser and
+          import it with `sc-audit import-page vultr pricing-compute FILE`.
+      - id: pricing-gpu
+        url: "https://www.vultr.com/pricing/gpu/"
+        kinds: [server_specs, server_prices, gpu]
+        currency: USD
+        notes: >-
+          Blocks automated clients (bot challenge): save it from a browser and
+          import it with `sc-audit import-page vultr pricing-gpu FILE`.
+      - id: pricing-bare-metal
+        url: "https://www.vultr.com/pricing/bare-metal/"
+        kinds: [server_specs, server_prices]
+        currency: USD
+        notes: >-
+          Blocks automated clients (bot challenge): save it from a browser and
+          import it with `sc-audit import-page vultr pricing-bare-metal FILE`.
+      - id: pricing-databases
+        url: "https://www.vultr.com/pricing/databases/"
+        kinds: [db_specs, db_prices]
+        currency: USD
+        notes: >-
+          Blocks automated clients (bot challenge): save it from a browser and
+          import it with `sc-audit import-page vultr pricing-databases FILE`.
       - id: bare-metal
         url: "https://www.vultr.com/products/bare-metal/"
         kinds: [server_specs, server_prices]
