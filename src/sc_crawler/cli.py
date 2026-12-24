@@ -1005,7 +1005,9 @@ def _pull_vendor_in_process(
     vendor = next(v for v in supported_vendors if v.vendor_id == vendor_id)
     records = [Records(name) for name in record_names]
     models = tables
-    # skip copying the largest table when none of the steps using it are run
+    # skip copying the benchmark scores (90% of the database) when not used, but
+    # not the other tables: they are small, and the steps also use and update
+    # tables other than their own, e.g. the aws spot prices the status of servers
     if Records.servers not in records and Records.databases not in records:
         models = [t for t in tables if t is not BenchmarkScore]
     try:
