@@ -291,8 +291,8 @@ def test_pull_jobs_servers_and_databases(tmp_path, monkeypatch):
         if jobs == "1":
             assert pids == {str(process.pid)}
         else:
-            assert len(pids) == 2
-            assert str(process.pid) not in pids
+            # a process can pull both vendors if the other one starts slowly
+            assert pids and str(process.pid) not in pids
     for table, count in [("server", 2), ("database", 2), ("benchmark_score", 4)]:
         rows = _rows(folders["2"], table)
         assert len(rows) == count
