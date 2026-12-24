@@ -1,4 +1,9 @@
+import json
+import signal
 import sqlite3
+import subprocess
+import sys
+import time
 from unittest.mock import MagicMock
 
 import pytest
@@ -7,8 +12,14 @@ from typer.testing import CliRunner
 
 from sc_crawler.cli import cli, supported_vendors
 from sc_crawler.parallel import BatchedProgress, scratch_session
-from sc_crawler.table_fields import Status
-from sc_crawler.tables import Region, Vendor, VendorComplianceLink, tables
+from sc_crawler.table_fields import HashableDict, ResourceType, Status
+from sc_crawler.tables import (
+    BenchmarkScore,
+    Region,
+    Vendor,
+    VendorComplianceLink,
+    tables,
+)
 from sc_crawler.vendors import gcp, hcloud
 
 runner = CliRunner()
@@ -144,9 +155,167 @@ def test_pull_jobs_keeps_the_other_vendors_when_one_fails(tmp_path, monkeypatch)
 
 
 @pytest.mark.parametrize(
-    "connection_string", ["sqlite://", "postgresql://localhost/sc"]
+    "connection_string",
+    ["sqlite://", "sqlite:///:memory:", "postgresql://localhost/sc"],
 )
 def test_pull_jobs_needs_an_sqlite_file(monkeypatch, connection_string):
     result = _pull(monkeypatch, connection_string, "--jobs", "2")
     assert result.exit_code == 2
     assert "--jobs needs an SQLite file" in result.output
+
+
+def test_pull_jobs_keeps_the_scores_when_not_pulling_servers(tmp_path, monkeypatch):
+    connection_string = f"sqlite:///{tmp_path / 'scores.sqlite'}"
+    args = ["--include-vendor", "hcloud", "--include-records", "compliance_frameworks"]
+    result = _pull(monkeypatch, connection_string, *args)
+    assert result.exit_code == 0, result.output
+    with Session(create_engine(connection_string)) as session:
+        session.add(
+            BenchmarkScore(
+                vendor_id="hcloud",
+                benchmark_id="bogomips",
+                resource_type=ResourceType.SERVER,
+                resource_id="1",
+                config=HashableDict(),
+                score=42,
+            )
+        )
+        session.commit()
+    result = _pull(monkeypatch, connection_string, *args, "--jobs", "2")
+    assert result.exit_code == 0, result.output
+    with Session(create_engine(connection_string)) as session:
+        score = session.exec(select(BenchmarkScore)).one()
+        assert (score.score, score.status) == (42, Status.ACTIVE)
+
+
+# The vendor processes import the main module, so the vendors can be replaced only
+# in a script. Args: the action of the gcp vendor, folder, and the `pull` options.
+_SCRIPT = """
+import os
+import sys
+import time
+from pathlib import Path
+from types import SimpleNamespace
+
+from sc_crawler import cli, tables
+
+action, folder = sys.argv[1:3]
+
+
+def resources(kind):
+    def inventory(vendor):
+        Path(folder, f"{vendor.vendor_id}.pid").write_text(str(os.getpid()))
+        if vendor.vendor_id == "gcp" and action == "die":
+            os._exit(1)
+        if action == "sleep":
+            time.sleep(60)
+        fields = ["name", "api_reference", "display_name", "description", f"{kind}_id"]
+        item = dict.fromkeys(fields, "small") | {
+            "vendor_id": vendor.vendor_id,
+            "vcpus": 1,
+            "cpu_allocation": "Dedicated",
+            "cpu_architecture": "x86_64",
+            "memory_amount": 1024,
+        }
+        return [item]
+
+    return inventory
+
+
+def scores(kind, resource):
+    # the data is downloaded only once, by the main process
+    assert os.environ["SC_CRAWLER_INSPECTOR_DATA_PATH"] == folder
+    return [
+        {
+            "vendor_id": resource.vendor_id,
+            "benchmark_id": "bogomips",
+            "resource_type": kind,
+            "resource_id": "small",
+            "score": len(resource.vendor_id),
+        }
+    ]
+
+
+tables.Vendor._get_methods = lambda self: SimpleNamespace(
+    inventory_servers=resources("server"), inventory_databases=resources("database")
+)
+tables.inspect_update_server_dict = lambda server: server
+tables.inspect_server_benchmarks = lambda server: scores("server", server)
+tables.inspect_database_benchmarks = lambda database: scores("database", database)
+cli.inspector_task_images = lambda: {}
+
+if __name__ == "__main__":
+    cli.cli(sys.argv[3:])
+"""
+
+
+def _start_script(tmp_path, monkeypatch, action, jobs):
+    folder = tmp_path / f"{action}{jobs}"
+    folder.mkdir()
+    (folder / "downloaded.zip").touch()
+    script = tmp_path / "script.py"
+    script.write_text(_SCRIPT)
+    for name in ["INSPECTOR", "DESCRIPTIONS"]:
+        monkeypatch.setenv(f"SC_CRAWLER_{name}_DATA_PATH", str(folder))
+    monkeypatch.setenv("TMPDIR", str(folder))
+    monkeypatch.setenv("COLUMNS", "300")
+    monkeypatch.delenv("SENTRY_DSN", raising=False)
+    options = ["--connection-string", f"sqlite:///{folder / 'db.sqlite'}"]
+    options += ["--include-vendor", "hcloud", "--include-vendor", "gcp"]
+    options += ["--include-records", "servers", "--include-records", "databases"]
+    process = subprocess.Popen(
+        [sys.executable, script, action, folder, "pull", *options, "--jobs", jobs],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
+    return process, folder
+
+
+def _rows(folder, table):
+    with sqlite3.connect(folder / "db.sqlite") as connection:
+        connection.row_factory = sqlite3.Row
+        rows = [dict(row) for row in connection.execute(f"SELECT * FROM {table}")]
+    for row in rows:
+        row.pop("observed_at")
+    return sorted(rows, key=json.dumps)
+
+
+def test_pull_jobs_servers_and_databases(tmp_path, monkeypatch):
+    folders = {}
+    for jobs in ["1", "2"]:
+        process, folders[jobs] = _start_script(tmp_path, monkeypatch, "run", jobs)
+        output, _ = process.communicate(timeout=60)
+        assert process.returncode == 0, output
+        pids = {path.read_text() for path in folders[jobs].glob("*.pid")}
+        if jobs == "1":
+            assert pids == {str(process.pid)}
+        else:
+            assert len(pids) == 2
+            assert str(process.pid) not in pids
+    for table, count in [("server", 2), ("database", 2), ("benchmark_score", 4)]:
+        rows = _rows(folders["2"], table)
+        assert len(rows) == count
+        assert rows == _rows(folders["1"], table)
+
+
+def test_pull_jobs_names_the_vendors_of_killed_processes(tmp_path, monkeypatch):
+    process, _ = _start_script(tmp_path, monkeypatch, "die", "2")
+    output, _ = process.communicate(timeout=60)
+    assert process.returncode == 1
+    assert "RuntimeError: A vendor process was killed" in output
+    assert "gcp" in output.split("unfinished vendors: ")[-1]
+
+
+@pytest.mark.parametrize("signum", [signal.SIGINT, signal.SIGTERM])
+def test_pull_jobs_stops_the_vendor_processes(tmp_path, monkeypatch, signum):
+    process, folder = _start_script(tmp_path, monkeypatch, "sleep", "2")
+    deadline = time.monotonic() + 40
+    while len(list(folder.glob("*.pid"))) < 2 and time.monotonic() < deadline:
+        time.sleep(0.1)
+    assert list(folder.glob("sc-crawler-*/hcloud.db"))
+    process.send_signal(signum)
+    # the output is open until all processes using it exit
+    output, _ = process.communicate(timeout=20)
+    assert process.returncode == 130, output
+    assert not list(folder.glob("sc-crawler-*"))

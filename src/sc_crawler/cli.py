@@ -15,7 +15,7 @@ from multiprocessing.managers import BaseProxy
 from os import environ
 from pathlib import Path
 from re import sub
-from signal import SIG_IGN, SIGINT, signal
+from signal import SIG_IGN, SIGINT, SIGTERM, default_int_handler, signal
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from typing import List, Optional
@@ -985,7 +985,7 @@ def _init_vendor_process(
     log_queue: Queue, log_level: str, cache: bool, cache_ttl: int
 ) -> None:
     """Set up caching, and logging through the main process."""
-    # the main process stops the vendor processes on Ctrl-C
+    # the main process stops the vendor processes when interrupted
     signal(SIGINT, SIG_IGN)
     set_global_params(caching_enabled=cache, stale_after=timedelta(minutes=cache_ttl))
     logger.setLevel(log_level)
@@ -1077,10 +1077,14 @@ def pull(
     Vendor API calls are optionally cached as Pickle objects in `~/.cachier`.
     """
 
-    if jobs > 1 and not (
-        connection_string.startswith("sqlite") and make_url(connection_string).database
-    ):
-        raise typer.BadParameter("--jobs needs an SQLite file as the database.")
+    if jobs > 1:
+        url = make_url(connection_string)
+        if (
+            url.get_backend_name() != "sqlite"
+            or not url.database
+            or ":memory:" in url.database
+        ):
+            raise typer.BadParameter("--jobs needs an SQLite file as the database.")
 
     # cachier caches by default, so need to disable explicitly
     set_global_params(
@@ -1204,6 +1208,8 @@ def pull(
                 log_listener = QueueListener(log_queue, channel)
                 log_listener.start()
                 progress_proxies = share_progress_panel(pbars)
+                # stop the vendor processes on SIGTERM as well, not only on Ctrl-C
+                signal(SIGTERM, default_int_handler)
                 with (
                     TemporaryDirectory(prefix="sc-crawler-") as folder,
                     ProcessPoolExecutor(
@@ -1232,6 +1238,12 @@ def pull(
                             process.terminate()
                         raise
                 log_listener.stop()
+                unfinished_vendors = [k for k, v in futures.items() if v.exception()]
+                if unfinished_vendors:
+                    raise RuntimeError(
+                        "A vendor process was killed (e.g. out of memory), unfinished vendors: "
+                        + ", ".join(unfinished_vendors)
+                    )
                 failed_vendors = [k for k, v in futures.items() if not v.result()]
                 if failed_vendors and not environ.get("SENTRY_DSN"):
                     raise RuntimeError(
