@@ -29,7 +29,7 @@ New features:
   catalogue is not available
 - `--jobs` option of the `pull` command: the number of vendors to pull in
   parallel, each in its own process (default: 1, one after the other). Needs an
-  SQLite file as the database when more than 1
+  SQLite file as the database when more than 1 (#239)
 
 Improvements:
 
