@@ -14,6 +14,7 @@ from Tea.exceptions import TeaException, UnretryableException
 from sc_crawler.inspector import _standardize_gpu_count
 from sc_crawler.table_fields import (
     AcceleratorType,
+    Allocation,
     DatabaseHaLevel,
     DatabaseHaStrategy,
     DatabaseSecurityFeature,
@@ -28,6 +29,7 @@ from sc_crawler.vendor_helpers import server_status_from_availability_categories
 from sc_crawler.vendors._alicloud import (
     _ALICLOUD_STATUS_CATEGORY_TO_SERVER_LIFECYCLE,
     _ALICLOUD_STATUS_CATEGORY_TO_SERVER_STATUS,
+    _DESCRIBE_PRICE_INTERVAL,
     _DISK_CATEGORY_TO_STORAGE_IDS,
     _accelerator_type,
     _call_with_retries,
@@ -36,6 +38,7 @@ from sc_crawler.vendors._alicloud import (
     _fetch_rds_price,
     _get_instance_price,
     _get_instance_type_disk_categories,
+    _get_region_availability_info,
     _get_zones,
     _gpu_manufacturer_of_family,
     _gpu_memory_by_spec,
@@ -65,6 +68,7 @@ from sc_crawler.vendors._alicloud import (
     inventory_database_storages,
     inventory_databases,
     inventory_regions,
+    inventory_server_prices,
     inventory_server_prices_spot,
     inventory_servers,
     inventory_storage_prices,
@@ -2436,9 +2440,12 @@ def test_alicloud_inventory_server_prices_spot_keeps_the_ones_not_sampled():
             # not sold on-demand anymore
             server_price("ecs.gone", Allocation.SPOT, 0.5),
         ],
+        # cannot boot from the default system disk of DescribePrice
+        servers=[Mock(server_id="ecs.spot", bootable_storage_ids=["cloud_essd-pl0"])],
     )
 
-    def instance_price(instance_type, **kwargs):
+    def instance_price(instance_type, system_disk, **kwargs):
+        assert system_disk == ("cloud_essd" if instance_type == "ecs.spot" else None)
         if instance_type == "ecs.unknown":
             raise _tea_error("Throttling.User", 400)
         if instance_type == "ecs.unsupported":
@@ -2512,6 +2519,7 @@ def _spot_vendor(*rows, inactive_regions=(), inactive_zones=()):
         vendor_id="alicloud",
         regions=regions,
         zones=zones,
+        servers=[],
         server_prices=[server_price(*row) for row in rows],
     )
 
@@ -2671,6 +2679,11 @@ def test_alicloud_get_instance_price_not_sold_or_failed():
         "InvalidInstanceType.ValueNotSupported", 400
     )
     assert _get_instance_price(client, "r", "z", "ecs.x", "SpotAsPriceGo") is None
+    # no price in the region: no warning
+    client.describe_price_with_options.side_effect = _tea_error("PriceNotFound", 400)
+    with patch("sc_crawler.vendors._alicloud.logger") as logger:
+        assert _get_instance_price(client, "r", "z", "ecs.x", "NoSpot") is None
+    logger.warning.assert_not_called()
     # other errors are raised, so the price is unknown, not missing
     client.describe_price_with_options.side_effect = _tea_error("Throttling.User", 400)
     with (
@@ -2678,6 +2691,301 @@ def test_alicloud_get_instance_price_not_sold_or_failed():
         pytest.raises(ThrottlingException),
     ):
         _get_instance_price(client, "r", "z", "ecs.x", "SpotAsPriceGo")
+
+
+def _instance_price_client(answers):
+    """DescribePrice client of `(region, type)` answers, and the requests it got.
+
+    An answer is the list price of the instance type, an error code, or a list of
+    these for the subsequent calls.
+    """
+    requests = []
+
+    def describe(request, runtime):
+        # copied, as the same request is changed for the next try
+        requests.append(request.to_map())
+        answer = answers[(request.region_id, request.instance_type)]
+        if isinstance(answer, list):
+            answer = answer.pop(0)
+        if isinstance(answer, str):
+            raise _tea_error(answer, 400)
+        details = [
+            SimpleNamespace(
+                resource="systemDisk", original_price=0.005, trade_price=0.005
+            ),
+            # the trade price has the discounts of the account
+            SimpleNamespace(
+                resource="instanceType", original_price=answer, trade_price=answer / 2
+            ),
+        ]
+        price = SimpleNamespace(
+            currency="USD",
+            original_price=answer + 0.005,
+            trade_price=answer / 2 + 0.005,
+            detail_infos=SimpleNamespace(detail_info=details),
+        )
+        return SimpleNamespace(
+            body=SimpleNamespace(price_info=SimpleNamespace(price=price))
+        )
+
+    return SimpleNamespace(describe_price_with_options=describe), requests
+
+
+def test_alicloud_get_instance_price_is_io_optimized():
+    """The API defaults to the other price for the oldest types (e.g. ecs.s3.medium)."""
+    client, requests = _instance_price_client({("r", "ecs.s3.medium"): [0.152]})
+    assert _get_instance_price(client, "r", "z", "ecs.s3.medium", "NoSpot")
+    assert [request["IoOptimized"] for request in requests] == ["optimized"]
+
+
+def test_alicloud_get_instance_price_retries_with_other_disks():
+    system_disk_error = "InvalidSystemDiskCategory.ValueNotSupported"
+    data_disk_error = "InvalidDataDiskCategory.ValueNotSupported"
+
+    def disks(system_disk, *answers):
+        """System and data disks sent, and whether it was priced."""
+        client, requests = _instance_price_client({("r", "ecs.x"): [*answers]})
+        body = _get_instance_price(
+            client, "r", "z", "ecs.x", "NoSpot", system_disk=system_disk
+        )
+        return [
+            (
+                request.get("SystemDisk", {}).get("Category"),
+                [disk["Category"] for disk in request["DataDisk"]],
+            )
+            for request in requests
+        ], body is not None
+
+    # the default system disk of the API first, unless known to be refused
+    assert disks(None, 0.1) == ([(None, [])], True)
+    assert disks(None, system_disk_error, 0.1) == (
+        [(None, []), ("cloud_essd", [])],
+        True,
+    )
+    assert disks("cloud_essd", 0.1) == ([("cloud_essd", [])], True)
+    assert disks("cloud_essd", system_disk_error) == ([("cloud_essd", [])], False)
+    # the data disk is sent in the second call
+    assert disks("cloud_essd", data_disk_error, 0.1) == (
+        [("cloud_essd", []), ("cloud_essd", ["cloud_essd"])],
+        True,
+    )
+    assert disks("cloud_essd", data_disk_error, data_disk_error) == (
+        [("cloud_essd", []), ("cloud_essd", ["cloud_essd"])],
+        False,
+    )
+
+
+def _server_prices(skus, stock, answers, inactive=()):
+    """inventory_server_prices with SKU prices, stock by zone, and DescribePrice answers.
+
+    Args:
+        skus: `{(region, type): price}` of the price list.
+        stock: `{region: {zone: {type: StatusCategory}}}`.
+        answers: See `_instance_price_client`.
+        inactive: Ids of the inactive regions and zones.
+    """
+
+    def status(resource_id):
+        return Status.INACTIVE if resource_id in inactive else Status.ACTIVE
+
+    vendor = Mock(
+        vendor_id="alicloud",
+        regions=[
+            Mock(
+                region_id=region_id,
+                api_reference=region_id,
+                aliases=[],
+                status=status(region_id),
+                zones=[Mock(zone_id=z, status=status(z)) for z in zones],
+            )
+            for region_id, zones in stock.items()
+        ],
+        servers=[
+            Mock(server_id="ecs.old", bootable_storage_ids=["cloud_efficiency"]),
+            Mock(server_id="ecs.new", bootable_storage_ids=["cloud_essd-pl0"]),
+            Mock(server_id="ecs.new2", bootable_storage_ids=None),
+        ],
+    )
+    client, requests = _instance_price_client(answers)
+    with (
+        patch(
+            "sc_crawler.vendors._alicloud._get_server_sku_prices",
+            return_value=[
+                {
+                    "SkuFactorMap": {
+                        "vm_region_no": region_id,
+                        "instance_type": server_id,
+                        "vm_os_kind": "linux",
+                    },
+                    "CskuPriceList": [{"Price": str(price), "Currency": "USD"}],
+                }
+                for (region_id, server_id), price in skus.items()
+            ],
+        ),
+        patch(
+            "sc_crawler.vendors._alicloud._get_region_availability_info",
+            return_value={
+                region_id: [
+                    _availability_zone(zone_id, "InstanceType", types.items())
+                    for zone_id, types in zones.items()
+                ]
+                for region_id, zones in stock.items()
+            },
+        ),
+        patch(
+            "sc_crawler.vendors._alicloud._ecs_clients",
+            return_value={region_id: client for region_id in stock},
+        ),
+        patch("sc_crawler.vendors._alicloud._logged_error_codes", set()),
+        patch("sc_crawler.vendors._alicloud.logger") as logger,
+        patch("sc_crawler.vendors._alicloud.sleep") as sleep,
+    ):
+        items = inventory_server_prices(vendor)
+    prices = {
+        (item["zone_id"], item["server_id"]): (item["price"], item["status"])
+        for item in items
+    }
+    assert len(prices) == len(items)
+    log = next(
+        call.args[0]
+        for call in vendor.log.call_args_list
+        if call.args[0].startswith("DescribePrice")
+    )
+    return SimpleNamespace(
+        items=items,
+        prices=prices,
+        requests=requests,
+        log=log,
+        warnings=logger.warning.call_count,
+        sleeps=[call.args[0] for call in sleep.call_args_list],
+    )
+
+
+def test_alicloud_inventory_server_prices_missing_from_the_price_list():
+    result = _server_prices(
+        skus={("r1", "ecs.old"): 0.2},
+        stock={
+            "r1": {
+                "r1a": {"ecs.old": "WithStock", "ecs.new": "WithoutStock"},
+                "r1b": {"ecs.new": "WithStock"},
+                "r1c": {"ecs.new": "ClosedWithStock"},
+                # inactive zone: no rows, and not enough to ask for a price
+                "r1d": {"ecs.new": "WithStock", "ecs.new2": "WithStock"},
+            },
+            # not in the price list of this region
+            "r2": {"r2a": {"ecs.old": "WithStock", "ecs.new": "WithoutStock"}},
+            # inactive region
+            "r3": {"r3a": {"ecs.new": "WithStock"}},
+        },
+        answers={("r1", "ecs.new"): 0.1026, ("r2", "ecs.old"): 0.3},
+        inactive=("r1d", "r3"),
+    )
+    assert result.prices == {
+        # the price of the list is kept
+        ("r1a", "ecs.old"): (0.2, Status.ACTIVE),
+        ("r1b", "ecs.old"): (0.2, Status.INACTIVE),
+        ("r1c", "ecs.old"): (0.2, Status.INACTIVE),
+        # list price of the instance type only, active in the zones with stock
+        ("r1a", "ecs.new"): (0.1026, Status.INACTIVE),
+        ("r1b", "ecs.new"): (0.1026, Status.ACTIVE),
+        ("r1c", "ecs.new"): (0.1026, Status.ACTIVE),
+        ("r2a", "ecs.old"): (0.3, Status.ACTIVE),
+    }
+    # one call per region and type, none for the listed or out of stock types, with
+    # the system disk for the type that cannot boot from the default one
+    assert sorted(
+        (
+            request["RegionId"],
+            request["InstanceType"],
+            request["SpotStrategy"],
+            request.get("SystemDisk", {}).get("Category"),
+        )
+        for request in result.requests
+    ) == [("r1", "ecs.new", "NoSpot", "cloud_essd"), ("r2", "ecs.old", "NoSpot", None)]
+    # paced to stay below the limit of the API
+    assert len(result.sleeps) == 2
+    assert max(result.sleeps) <= _DESCRIBE_PRICE_INTERVAL
+    assert "2 priced, 0 without a price, and 0 failed" in result.log
+    # the same product for both sources
+    assert {
+        (item["operating_system"], item["allocation"], item["unit"], item["currency"])
+        for item in result.items
+    } == {("linux", Allocation.ONDEMAND, PriceUnit.HOUR, "USD")}
+
+
+def test_alicloud_inventory_server_prices_unknown_server():
+    """No price is asked for the types without a server."""
+    result = _server_prices(
+        skus={}, stock={"r1": {"r1a": {"ecs.unknown": "WithStock"}}}, answers={}
+    )
+    assert result.items == result.requests == []
+
+
+def test_alicloud_inventory_server_prices_without_a_price():
+    """PriceNotFound is not a failure, and is not logged for each type."""
+    result = _server_prices(
+        skus={},
+        stock={"r1": {"r1a": {"ecs.new": "WithStock", "ecs.new2": "WithStock"}}},
+        answers={("r1", "ecs.new"): "PriceNotFound", ("r1", "ecs.new2"): 0.1},
+    )
+    assert result.prices == {("r1a", "ecs.new2"): (0.1, Status.ACTIVE)}
+    assert "1 priced, 1 without a price, and 0 failed" in result.log
+    assert result.warnings == 0
+
+
+def test_alicloud_inventory_server_prices_throttled():
+    # retried until the next minute
+    result = _server_prices(
+        skus={},
+        stock={"r1": {"r1a": {"ecs.new": "WithStock"}}},
+        answers={("r1", "ecs.new"): ["Throttling.User"] * 14 + [0.1]},
+    )
+    assert result.prices == {("r1a", "ecs.new"): (0.1, Status.ACTIVE)}
+    assert sum(result.sleeps) > 60
+    assert result.warnings == 0
+
+    # still failing: the rest of the region is skipped, other regions are priced
+    result = _server_prices(
+        skus={},
+        stock={
+            "r1": {"r1a": {"ecs.new": "WithStock", "ecs.new2": "WithStock"}},
+            "r2": {"r2a": {"ecs.new": "WithStock"}},
+        },
+        answers={("r1", "ecs.new"): "Throttling.User", ("r2", "ecs.new"): 0.1},
+    )
+    assert result.prices == {("r2a", "ecs.new"): (0.1, Status.ACTIVE)}
+    assert "1 priced, 0 without a price, and 2 failed" in result.log
+    assert result.warnings == 1
+
+
+def test_alicloud_inventory_server_prices_other_errors():
+    """Not transient errors are not retried, and the other types are priced."""
+    result = _server_prices(
+        skus={},
+        stock={"r1": {"r1a": {"ecs.new": "WithStock", "ecs.new2": "WithStock"}}},
+        answers={("r1", "ecs.new"): "InvalidParameter", ("r1", "ecs.new2"): 0.1},
+    )
+    assert result.prices == {("r1a", "ecs.new2"): (0.1, Status.ACTIVE)}
+    assert len(result.requests) == 2
+    assert "1 priced, 0 without a price, and 1 failed" in result.log
+
+
+def test_alicloud_region_availability_info_retries_transient_errors():
+    zone = _availability_zone("r1a", "InstanceType", [("ecs.g7.large", "WithStock")])
+    available_zones = SimpleNamespace(
+        available_zone=[SimpleNamespace(to_map=lambda: zone)]
+    )
+    client = Mock()
+    client.describe_available_resource_with_options.side_effect = [
+        _network_error("Read timed out."),
+        SimpleNamespace(body=SimpleNamespace(available_zones=available_zones)),
+    ]
+    vendor = Mock(vendor_id="alicloud", regions=[Mock(region_id="r1")])
+    with (
+        patch("sc_crawler.vendors._alicloud._ecs_clients", return_value={"r1": client}),
+        patch("sc_crawler.vendors._alicloud.sleep"),
+    ):
+        assert _get_region_availability_info(vendor) == {"r1": [zone]}
 
 
 def test_alicloud_inventory_database_storage_prices_none_in_failed_regions():

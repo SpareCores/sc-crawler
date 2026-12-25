@@ -128,6 +128,14 @@ Fixes:
   `u7in-16tb`), the older High Memory (U-1) ones in `u-1` (was e.g. `u-6tb1`),
   and `trn2u.48xlarge` is in `trn2` (was `trn2u`). Servers that the API no
   longer returns keep their earlier series (#230)
+- `alicloud`: server types missing from the price list API have on-demand prices
+  in the regions where they are in stock, and spot prices when sold as spot.
+  Before, 354 active types had no price at all (e.g. `ecs.g9i.large`,
+  `ecs.c9i.2xlarge`), and others had none in some regions (e.g. `eu-west-3`).
+  The API gives no prices in `cn-wuhan-lr` (#238)
+- `alicloud`: the availability lookup of a region is retried on network errors
+  and throttling. Before, a single failed lookup turned all on-demand prices of
+  the region `INACTIVE` until the next full pull (#238)
 
 Database migrations:
 

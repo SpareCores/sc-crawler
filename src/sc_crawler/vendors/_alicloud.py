@@ -76,6 +76,7 @@ from ..table_fields import (
     TrafficDirection,
 )
 from ..tables import (
+    Region,
     ServerPrice,
     Vendor,
 )
@@ -427,7 +428,11 @@ def _get_region_availability_info(
                 **extra_request_params,
             )
             runtime = RuntimeOptions()
-            response = client.describe_available_resource_with_options(request, runtime)
+            response = _call_with_retries(
+                lambda: client.describe_available_resource_with_options(
+                    request, runtime
+                )
+            )
             available_zones = response.body.available_zones
             if available_zones and available_zones.available_zone:
                 # example DescribeAvailableResource response:
@@ -664,6 +669,25 @@ def _get_spot_advices(
     return spot_advices
 
 
+def _system_disk_by_server(vendor: Vendor) -> dict[str, Optional[str]]:
+    """System disk category to price each server type with, see `_get_instance_price`.
+
+    `DescribePrice` adds a `cloud_efficiency` system disk by default, and refuses
+    it for the types that cannot boot from that. These can all boot from
+    `cloud_essd` (checked 2026-12-24). `None` (the default of the API) for the
+    other types, and where the boot disks are not known.
+    """
+    return {
+        server.server_id: (
+            "cloud_essd"
+            if server.bootable_storage_ids
+            and "cloud_efficiency" not in server.bootable_storage_ids
+            else None
+        )
+        for server in vendor.servers
+    }
+
+
 def _get_instance_price(
     client: EcsClient,
     region_id: str,
@@ -671,6 +695,8 @@ def _get_instance_price(
     instance_type: str,
     spot_strategy: str,
     resource_type: str = "instance",
+    system_disk: Optional[str] = None,
+    attempts: int = 1,
 ) -> Optional[DescribePriceResponseBody]:
     """Fetch the price of a specific instance type in a specific region and zone.
 
@@ -681,10 +707,13 @@ def _get_instance_price(
         instance_type: The instance type.
         spot_strategy: The spot strategy.
         resource_type: The resource type, defaults to "instance".
+        system_disk: The system disk category, see `_system_disk_by_server`.
+            Defaults to the one of the API, then `cloud_essd` if that is refused.
+        attempts: Number of attempts on transient errors, see `_call_with_retries`.
     Returns:
         The price response body, or `None` when the instance type cannot be
-        priced in the zone (e.g. not sold there, or with none of the tried
-        system and data disk categories).
+        priced in the zone (e.g. not sold there, without a price, or with none
+        of the tried system and data disk categories).
 
     Raises:
         TeaException: other API errors (e.g. throttling or network errors),
@@ -746,13 +775,20 @@ def _get_instance_price(
         instance_type=instance_type,
         resource_type=resource_type,
         spot_strategy=spot_strategy,
+        # as in the price list, but not the default for the oldest types (e.g. ecs.s3)
+        io_optimized="optimized",
     )
+    if system_disk:
+        request.system_disk = DescribePriceRequestSystemDisk(category=system_disk)
     runtime = RuntimeOptions()
-    tried_system_disk = False
+    tried_system_disk = system_disk is not None
     tried_data_disk = False
     while True:
         try:
-            response = client.describe_price_with_options(request, runtime)
+            response = _call_with_retries(
+                lambda: client.describe_price_with_options(request, runtime),
+                attempts=attempts,
+            )
             return response.body
         except Exception as e:
             if "InvalidSystemDiskCategory.ValueNotSupported" in str(e):
@@ -766,14 +802,17 @@ def _get_instance_price(
             elif "InvalidDataDiskCategory.ValueNotSupported" in str(e):
                 if tried_data_disk:
                     return None
-                request.data_disks = [
+                request.data_disk = [
                     DescribePriceRequestDataDisk(
-                        category="cloud_essd",
+                        category="cloud_essd", size=_DESCRIBE_PRICE_DISK_SIZE
                     )
                 ]
                 tried_data_disk = True
                 continue
-            elif "InvalidInstanceType.ValueNotSupported" in str(e):
+            elif any(
+                code in str(e)
+                for code in ("InvalidInstanceType.ValueNotSupported", "PriceNotFound")
+            ):
                 logger.debug(
                     f"No price for {instance_type} in {region_id}/{zone_id}: {e}"
                 )
@@ -2302,11 +2341,29 @@ def inventory_servers(vendor):
     return items
 
 
+# DescribePrice is limited to 500 calls per minute in a region: start a price lookup
+# (mostly a single call) at most every 0.25 seconds in a region, so 240 per minute
+# https://www.alibabacloud.com/help/en/ecs/developer-reference/api-ecs-2014-05-26-quota
+_DESCRIBE_PRICE_INTERVAL = 0.25
+
+
 def inventory_server_prices(vendor):
-    """Fetch server pricing and regional availability using the `QuerySkuPriceListRequest` API endpoint.
+    """Fetch the on-demand (list) prices and the availability of the servers per zone.
+
+    Data sources:
+
+    - `QuerySkuPriceList`: the price list of all regions, but without the newer
+      instance types (e.g. `ecs.g9i.large`) and regions.
+    - `DescribeAvailableResource`: the stock of the instance types by zone. Prices
+      are ACTIVE in the zones where the type is in stock, INACTIVE in the others.
+    - `DescribePrice`: the price of the instance types in stock in a region, but
+      missing from its price list, with one call per region and type, as the
+      on-demand price is the same in all zones. The regions it has no prices for
+      (e.g. `cn-wuhan-lr`) are left without prices.
 
     Alternative approach could be looking at <https://g.alicdn.com/aliyun/ecs-price-info-intl/2.0.375/price/download/instancePrice.json>.
     """
+    _logged_error_codes.clear()
     skus = _get_server_sku_prices(vendor)
 
     items = []
@@ -2315,16 +2372,17 @@ def inventory_server_prices(vendor):
         vendor
     )
 
-    for sku in skus:
-        sku_region_id = sku["SkuFactorMap"]["vm_region_no"]
-        region = get_region_by_id(sku_region_id, vendor)
-        if not region:
-            unsupported_regions.add(sku_region_id)
-            continue
+    def add_zone_prices(
+        region: Region,
+        server_id: str,
+        operating_system: str,
+        price: float,
+        currency: str,
+    ) -> None:
+        """Add the price of a server type in a region to all active zones."""
         for zone in region.zones:
             if zone.status != Status.ACTIVE:
                 continue
-            server_id = sku.get("SkuFactorMap", {}).get("instance_type")
             category = _get_resource_status_category(
                 region_availability_info,
                 region.region_id,
@@ -2342,18 +2400,140 @@ def inventory_server_prices(vendor):
                     "region_id": region.region_id,
                     "zone_id": zone.zone_id,
                     "server_id": server_id,
-                    "operating_system": sku.get("SkuFactorMap").get("vm_os_kind"),
+                    "operating_system": operating_system,
                     "allocation": Allocation.ONDEMAND,
                     "unit": PriceUnit.HOUR,
-                    "price": float(sku.get("CskuPriceList")[0].get("Price")),
+                    "price": price,
                     "price_upfront": 0,
                     "price_tiered": [],
-                    "currency": sku.get("CskuPriceList")[0].get("Currency"),
+                    "currency": currency,
                     "status": status,
                 }
             )
+
+    # server types with a SKU, by region
+    listed: dict[str, set[str]] = defaultdict(set)
+    for sku in skus:
+        factors = sku["SkuFactorMap"]
+        region = get_region_by_id(factors["vm_region_no"], vendor)
+        if not region:
+            unsupported_regions.add(factors["vm_region_no"])
+            continue
+        price = sku["CskuPriceList"][0]
+        listed[region.region_id].add(factors["instance_type"])
+        add_zone_prices(
+            region,
+            factors["instance_type"],
+            factors["vm_os_kind"],
+            float(price["Price"]),
+            price["Currency"],
+        )
     for unsupported_region in unsupported_regions:
         vendor.log(f"Found non-supported region: {unsupported_region}", level=WARN)
+
+    # DescribePrice for the known server types in stock without a SKU in the region
+    ecs_clients: dict[str, EcsClient] = _ecs_clients(vendor)
+    system_disks = _system_disk_by_server(vendor)
+    # a zone with stock for each server type, by region
+    missing: dict[str, dict[str, str]] = defaultdict(dict)
+    for region in vendor.regions:
+        if region.status != Status.ACTIVE:
+            continue
+        active_zones = {z.zone_id for z in region.zones if z.status == Status.ACTIVE}
+        for zone in region_availability_info[region.region_id]:
+            if zone["ZoneId"] not in active_zones:
+                continue
+            for resource in _supported_resources([zone], "InstanceType"):
+                server_id = resource["Value"]
+                if (
+                    _ALICLOUD_STATUS_CATEGORY_TO_SERVER_STATUS.get(
+                        resource.get("StatusCategory"), Status.INACTIVE
+                    ).is_orderable
+                    and server_id in system_disks
+                    and server_id not in listed[region.region_id]
+                ):
+                    missing[region.region_id][server_id] = zone["ZoneId"]
+
+    # None (no price) is not cached by cachier, so it is retried on the next run
+    @cachier(hash_func=jsoned_hash, separate_files=True)
+    def fetch_server_price(
+        region_id: str, zone_id: str, server_id: str, system_disk: Optional[str]
+    ) -> Optional[dict]:
+        """Hourly list price of a server type in a region."""
+        started = monotonic()
+        body = _get_instance_price(
+            client=ecs_clients[region_id],
+            region_id=region_id,
+            zone_id=zone_id,
+            instance_type=server_id,
+            spot_strategy="NoSpot",
+            system_disk=system_disk,
+            # retried for more than a minute, as the limit is counted by minute
+            attempts=15,
+        )
+        sleep(max(0, _DESCRIBE_PRICE_INTERVAL - (monotonic() - started)))
+        if body is None:
+            return None
+        price = body.price_info.price
+        # the total includes a system disk, and the trade price the discounts
+        original_price = next(
+            (
+                detail.original_price
+                for detail in price.detail_infos.detail_info
+                if detail.resource == "instanceType"
+            ),
+            None,
+        )
+        if not original_price:
+            return None
+        return {"price": original_price, "currency": price.currency}
+
+    def fetch_region_prices(region_id: str) -> dict[str, Optional[dict]]:
+        """Prices by server type, `None` without a price, left out when failed."""
+        prices = {}
+        for server_id, zone_id in missing[region_id].items():
+            try:
+                prices[server_id] = fetch_server_price(
+                    region_id, zone_id, server_id, system_disks[server_id]
+                )
+            except TeaException as e:
+                # logged by `_get_instance_price`
+                if _is_transient_error(e):
+                    # skip the rest of the region, as each could take minutes
+                    break
+            vendor.progress_tracker.advance_task()
+        return prices
+
+    total = sum(len(server_zones) for server_zones in missing.values())
+    outcomes = Counter()
+    started = monotonic()
+    vendor.progress_tracker.start_task(
+        name="Fetching server prices missing from the price list", total=total
+    )
+    # one thread per region, as the limit is counted for each region
+    with ThreadPoolExecutor(max_workers=max(len(missing), 1)) as executor:
+        for region_id, prices in zip(
+            missing, executor.map(fetch_region_prices, missing)
+        ):
+            region = get_region_by_id(region_id, vendor)
+            for server_id, price in prices.items():
+                if price is None:
+                    outcomes["without a price"] += 1
+                    continue
+                outcomes["priced"] += 1
+                add_zone_prices(
+                    region, server_id, "linux", price["price"], price["currency"]
+                )
+    vendor.progress_tracker.hide_task()
+    failed = total - outcomes.total()
+    vendor.log(
+        f"DescribePrice of {total} region and server type pairs in stock, but "
+        f"missing from the price list: {outcomes['priced']} priced, "
+        f"{outcomes['without a price']} without a price, and {failed} failed in "
+        f"{monotonic() - started:.0f} seconds.",
+        level=WARN if failed else INFO,
+    )
+
     overall = Counter()
     status_by_region: dict[str, Counter] = defaultdict(Counter)
     for item in items:
@@ -2399,6 +2579,7 @@ def inventory_server_prices_spot(vendor):
     _logged_error_codes.clear()
 
     ecs_clients: dict[str, EcsClient] = _ecs_clients(vendor)
+    system_disks = _system_disk_by_server(vendor)
 
     active_regions = {
         region.region_id for region in vendor.regions if region.status == Status.ACTIVE
@@ -2469,6 +2650,7 @@ def inventory_server_prices_spot(vendor):
                     instance_type=instance_type,
                     client=client,
                     spot_strategy="SpotAsPriceGo",
+                    system_disk=system_disks.get(instance_type),
                 )
 
                 if not price_response_body:
