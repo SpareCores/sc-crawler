@@ -30,12 +30,11 @@ New features:
 
 Improvements:
 
-- The `workload_profile:*` scores are updated only when the fleet median of a
-  component benchmark changes noticeably: the `reference` values in the
-  `score_breakdown` column of the `benchmark_score` table are rounded to 2
-  significant digits, e.g. 16000 (was 15744), as already done when computing the
-  scores, which do not change. Before, benchmarking a few new servers could
-  update the rows of all servers (#240)
+- Small changes in the fleet medians, e.g. after benchmarking a few new servers,
+  usually no longer update the `workload_profile:*` scores of all servers: the
+  `reference` values in the `score_breakdown` column of the `benchmark_score`
+  table are rounded to 2 significant digits, e.g. 16000 (was 15744). The scores
+  do not change, as they were already computed from the rounded medians (#240)
 - `llm_speed:text_generation` and `llm_speed:prompt_processing` scores of
   the Llama 3.3 70B model measured on CPU between May 26 and December 10, 2026
   have a value in the `note` column of the `benchmark_score` table:
@@ -61,9 +60,9 @@ Improvements:
 Fixes:
 
 - `pull`: archived servers no longer count in the fleet medians of the
-  `workload_profile:*` scores, and get no new workload profile scores. Before,
-  the six archived `gcp` servers (e.g. `n1-megamem-96`) counted only when the
-  `gcp` pull succeeded, so a failed pull updated the rows of all servers (#240)
+  `workload_profile:*` scores. Before, the six archived `gcp` servers (e.g.
+  `n1-megamem-96`) counted only when the `gcp` pull succeeded, so a failed pull
+  updated the rows of all servers (#240)
 - The `cicd` workload profile (now version 2.1) uses multi-core Brotli
   compression, as its component label and rationale say. Before, it used the
   single-core results (#219)

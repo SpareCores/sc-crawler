@@ -531,7 +531,7 @@ class ScoreComponent(Json):
     raw: int | float | None = None
     """The raw benchmark value."""
     reference: int | float | None = None
-    """The reference benchmark value, e.g. the fleet median."""
+    """The reference benchmark value, e.g. the fleet median rounded to 2 significant digits."""
     normalized: float | None = None
     """The normalized benchmark value, e.g. the ratio of the raw value to the reference value."""
     higher_is_better: bool = True
