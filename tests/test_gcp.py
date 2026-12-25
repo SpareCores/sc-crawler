@@ -1,6 +1,6 @@
 from contextlib import ExitStack, contextmanager
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 import pytest
 
@@ -32,6 +32,7 @@ from sc_crawler.vendors._gcp import (
     _local_ssd_speed,
     _machine_family,
     _pg_compute_sku_class,
+    _pg_sqladmin_metadata,
     _pg_storage_id,
     _pg_tier_family_series,
     _pg_tier_storage_ids,
@@ -2198,7 +2199,6 @@ def test_standardize_gpu_family_rtx_6000_by_memory(raw, memory, family):
         ("perf-optimized-C4", "General Purpose", "c4"),
         ("perf-optimized-C4D", "General Purpose", "c4d"),
         ("c4a-highmem", "General Purpose", "c4a"),
-        ("memory-optimized-N", "Memory Optimized", "Memory-optimized-N2"),
     ],
 )
 def test_gcp_pg_tier_family_series(family_slug, family, series):
@@ -2211,7 +2211,6 @@ def test_gcp_pg_tier_family_series(family_slug, family, series):
         ("f1-micro", ["cloudsql-ssd-standard", "cloudsql-hdd"]),
         ("n1-highmem", ["cloudsql-ssd-standard", "cloudsql-hdd"]),
         ("perf-optimized-N", ["cloudsql-ssd"]),
-        ("memory-optimized-N", ["cloudsql-ssd"]),
         ("perf-optimized-C4", ["cloudsql-hyperdisk"]),
         ("perf-optimized-C4D", ["cloudsql-hyperdisk"]),
         ("c4a-highmem", ["cloudsql-hyperdisk"]),
@@ -2605,6 +2604,23 @@ def test_gcp_compute_sku_class():
         "Cloud SQL for PostgreSQL: Regional - Enterprise Plus C4 RAM in Johannesburg"
     ) == ("enterprise_plus_c4", "ram")
     assert _pg_compute_sku_class(
+        "Cloud SQL for PostgreSQL: Zonal - Enterprise Plus C4D vCPU in Iowa"
+    ) == ("enterprise_plus_c4d", "vcpu")
+    assert _pg_compute_sku_class(
+        "Cloud SQL for PostgreSQL: Regional - Enterprise Plus C4D RAM in Iowa"
+    ) == ("enterprise_plus_c4d", "ram")
+    assert _pg_compute_sku_class(
+        "Cloud SQL for PostgreSQL: Zonal - Micro instance in Americas"
+    ) == ("shared", "Micro")
+    assert _pg_compute_sku_class(
+        "Cloud SQL for PostgreSQL: Regional - Small instance in Americas"
+    ) == ("shared", "Small")
+    for description in (
+        "Cloud SQL for PostgreSQL: Zonal - Extended support f1-micro v13 in Iowa",
+        "Cloud SQL for PostgreSQL: Zonal - Extended support vCPU v13 in Iowa",
+    ):
+        assert _pg_compute_sku_class(description) is None
+    assert _pg_compute_sku_class(
         "Cloud SQL for Postgres: Zonal - Enterprise N4 vCPU in Iowa"
     ) == ("enterprise_n4", "vcpu")
     assert _pg_compute_sku_class(
@@ -2801,7 +2817,21 @@ def test_gcp_database_prices_use_region_name_not_numeric_id():
 def test_gcp_enterprise_plus_prices_use_plus_meters_not_enterprise_n4():
     # Plus N: 0.0537 * 4 + 0.0091 * 32 = 0.506
     # Plus C4 / C4A: 0.054 * 4 + 0.009 * 32 = 0.504
+    # Plus C4D: 0.061 * 4 + 0.0102 * 32 = 0.5704
     skus = [
+        # listed before the N meters, as the first SKU of a key wins
+        _gcp_pg_sku(
+            "Cloud SQL for PostgreSQL: Zonal - Enterprise Plus C4D vCPU in Iowa",
+            regions=["us-central1"],
+            units=0,
+            nanos=61_000_000,
+        ),
+        _gcp_pg_sku(
+            "Cloud SQL for PostgreSQL: Zonal - Enterprise Plus C4D RAM in Iowa",
+            regions=["us-central1"],
+            units=0,
+            nanos=10_200_000,
+        ),
         _gcp_pg_sku(
             "Cloud SQL for PostgreSQL: Zonal - Enterprise Plus N vCPU in Iowa",
             regions=["us-central1"],
@@ -2899,12 +2929,12 @@ def test_gcp_enterprise_plus_prices_use_plus_meters_not_enterprise_n4():
             "region": ["us-central1"],
         },
         {
-            "tier": "db-memory-optimized-N-4",
+            "tier": "db-perf-optimized-C4-4",
             "RAM": str(32 * 1024**3),
             "region": ["us-central1"],
         },
         {
-            "tier": "db-perf-optimized-C4-4",
+            "tier": "db-perf-optimized-C4D-4",
             "RAM": str(32 * 1024**3),
             "region": ["us-central1"],
         },
@@ -2918,12 +2948,11 @@ def test_gcp_enterprise_plus_prices_use_plus_meters_not_enterprise_n4():
     ):
         prices = inventory_database_prices(vendor)
     by_id_ha = {(row["database_id"], row["ha"]): row for row in prices}
-    for database_id in ("db-perf-optimized-N-4", "db-memory-optimized-N-4"):
-        zonal = by_id_ha[(database_id, DatabaseHaLevel.NONE)]
-        regional = by_id_ha[(database_id, DatabaseHaLevel.MULTI_ZONE)]
-        assert abs(zonal["price"] - 0.506) < 0.001
-        assert abs(regional["price"] - 1.012) < 0.001
-        assert regional["ha_strategy"] == DatabaseHaStrategy.PASSIVE_STANDBY
+    n2_zonal = by_id_ha[("db-perf-optimized-N-4", DatabaseHaLevel.NONE)]
+    n2_regional = by_id_ha[("db-perf-optimized-N-4", DatabaseHaLevel.MULTI_ZONE)]
+    assert abs(n2_zonal["price"] - 0.506) < 0.001
+    assert abs(n2_regional["price"] - 1.012) < 0.001
+    assert n2_regional["ha_strategy"] == DatabaseHaStrategy.PASSIVE_STANDBY
     c4a_zonal = by_id_ha[("db-c4a-highmem-4", DatabaseHaLevel.NONE)]
     c4a_regional = by_id_ha[("db-c4a-highmem-4", DatabaseHaLevel.MULTI_ZONE)]
     assert abs(c4a_zonal["price"] - 0.504) < 0.001
@@ -2932,6 +2961,76 @@ def test_gcp_enterprise_plus_prices_use_plus_meters_not_enterprise_n4():
     c4_regional = by_id_ha[("db-perf-optimized-C4-4", DatabaseHaLevel.MULTI_ZONE)]
     assert abs(c4_zonal["price"] - 0.504) < 0.001
     assert abs(c4_regional["price"] - 1.008) < 0.001
+    c4d_zonal = by_id_ha[("db-perf-optimized-C4D-4", DatabaseHaLevel.NONE)]
+    assert abs(c4d_zonal["price"] - 0.5704) < 0.001
+
+
+def test_gcp_shared_core_database_prices_skip_extended_support():
+    skus = [
+        _gcp_pg_sku(description, regions=["us-central1"], units=0, nanos=nanos)
+        for description, nanos in (
+            (
+                "Cloud SQL for PostgreSQL: Zonal - Extended support f1-micro v13 in Iowa",
+                18_000_000,
+            ),
+            (
+                "Cloud SQL for PostgreSQL: Zonal - Micro instance in Americas",
+                10_500_000,
+            ),
+            (
+                "Cloud SQL for PostgreSQL: Regional - Micro instance in Americas",
+                21_000_000,
+            ),
+            (
+                "Cloud SQL for PostgreSQL: Zonal - Small instance in Americas",
+                35_000_000,
+            ),
+        )
+    ]
+    vendor = Mock(vendor_id="gcp")
+    vendor.regions = [Mock(region_id="1", api_reference="us-central1")]
+    vendor.servers = []
+    vendor.progress_tracker = Mock(
+        start_task=Mock(), advance_task=Mock(), hide_task=Mock()
+    )
+    metadata = {
+        "tiers": [
+            {"tier": "db-f1-micro", "RAM": "644245094", "region": ["us-central1"]},
+            {"tier": "db-g1-small", "RAM": "1825361100", "region": ["us-central1"]},
+        ],
+        "engine_versions": ["16"],
+        "custom_config": True,
+        "custom_extensions": True,
+    }
+    with (
+        patch("sc_crawler.vendors._gcp._cloud_sql_skus", return_value=skus),
+        patch("sc_crawler.vendors._gcp._pg_sqladmin_metadata", return_value=metadata),
+    ):
+        databases = inventory_databases(vendor)
+        prices = inventory_database_prices(vendor)
+    assert {(p["database_id"], p["ha"]): p["price"] for p in prices} == {
+        ("db-f1-micro", DatabaseHaLevel.NONE): pytest.approx(0.0105),
+        ("db-f1-micro", DatabaseHaLevel.MULTI_ZONE): pytest.approx(0.021),
+        ("db-g1-small", DatabaseHaLevel.NONE): pytest.approx(0.035),
+    }
+    assert databases[0]["ha"] == [DatabaseHaLevel.MULTI_ZONE, DatabaseHaLevel.NONE]
+
+
+def test_gcp_sqladmin_metadata_skips_sql_server_tiers():
+    service = MagicMock()
+    service.tiers().list().execute.return_value = {
+        "items": [
+            {"tier": "db-perf-optimized-N-4"},
+            {"tier": "db-memory-optimized-N-4"},
+        ]
+    }
+    service.flags().list().execute.return_value = {"items": []}
+    with (
+        patch("sc_crawler.vendors._gcp._sqladmin_service", return_value=service),
+        patch("sc_crawler.vendors._gcp._project_id", return_value="project"),
+    ):
+        metadata = _pg_sqladmin_metadata.__wrapped__()
+    assert metadata["tiers"] == [{"tier": "db-perf-optimized-N-4"}]
 
 
 def test_gcp_inventory_skips_custom_tiers():
