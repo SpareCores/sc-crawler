@@ -4,6 +4,8 @@ import sqlite3
 import subprocess
 import sys
 import time
+from pathlib import Path
+from tempfile import mkdtemp
 from unittest.mock import MagicMock
 
 import pytest
@@ -192,6 +194,7 @@ def test_pull_jobs_keeps_the_scores_when_not_pulling_servers(tmp_path, monkeypat
 # in a script. Args: the action of the gcp vendor, folder, and the `pull` options.
 _SCRIPT = """
 import os
+import signal
 import sys
 import time
 from pathlib import Path
@@ -207,7 +210,7 @@ def resources(kind):
         Path(folder, f"{vendor.vendor_id}.pid").write_text(str(os.getpid()))
         if vendor.vendor_id == "gcp" and action == "die":
             os._exit(1)
-        if action == "sleep":
+        if action in ["sleep", "interrupt"]:
             time.sleep(60)
         if vendor.vendor_id == "gcp" and action == "profiles":
             time.sleep(1)
@@ -250,13 +253,23 @@ tables.inspect_database_benchmarks = lambda database: scores("database", databas
 cli.inspector_task_images = lambda: {}
 
 if __name__ == "__main__":
+    if action == "interrupt":
+        submit = cli.ProcessPoolExecutor.submit
+
+        def interrupted_submit(*args):
+            submit(*args)
+            while not list(Path(folder).glob("*.pid")):
+                time.sleep(0.1)
+            os.kill(os.getpid(), signal.SIGINT)
+
+        cli.ProcessPoolExecutor.submit = interrupted_submit
     cli.cli(sys.argv[3:])
 """
 
 
 def _start_script(tmp_path, monkeypatch, action, jobs):
-    folder = tmp_path / f"{action}{jobs}"
-    folder.mkdir()
+    # short path, as the length of socket paths in TMPDIR is limited
+    folder = Path(mkdtemp(dir=tmp_path.parent))
     (folder / "downloaded.zip").touch()
     script = tmp_path / "script.py"
     script.write_text(_SCRIPT)
@@ -351,5 +364,14 @@ def test_pull_jobs_stops_the_vendor_processes(tmp_path, monkeypatch, signum):
     process.send_signal(signum)
     # the output is open until all processes using it exit
     output, _ = process.communicate(timeout=20)
+    assert process.returncode == 130, output
+    assert not list(folder.glob("sc-crawler-*"))
+
+
+def test_pull_jobs_stops_when_interrupted_while_starting_the_vendors(
+    tmp_path, monkeypatch
+):
+    process, folder = _start_script(tmp_path, monkeypatch, "interrupt", "2")
+    output, _ = process.communicate(timeout=40)
     assert process.returncode == 130, output
     assert not list(folder.glob("sc-crawler-*"))

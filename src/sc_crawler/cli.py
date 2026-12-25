@@ -1229,19 +1229,19 @@ def pull(
                         initargs=(log_queue, log_level.value, cache, cache_ttl),
                     ) as executor,
                 ):
-                    futures = {
-                        vendor.vendor_id: executor.submit(
-                            _pull_vendor_in_process,
-                            vendor.vendor_id,
-                            engine.url.database,
-                            folder,
-                            [r.value for r in records],
-                            full_run,
-                            *progress_proxies,
-                        )
-                        for vendor in vendors
-                    }
                     try:
+                        futures = {
+                            vendor.vendor_id: executor.submit(
+                                _pull_vendor_in_process,
+                                vendor.vendor_id,
+                                engine.url.database,
+                                folder,
+                                [r.value for r in records],
+                                full_run,
+                                *progress_proxies,
+                            )
+                            for vendor in vendors
+                        }
                         wait(futures.values())
                     except KeyboardInterrupt:
                         for process in active_children():
