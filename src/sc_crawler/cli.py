@@ -3,14 +3,20 @@
 Check `sc-crawler --help` for more details."""
 
 import logging
-from contextlib import suppress
+from concurrent.futures import ProcessPoolExecutor, wait
+from contextlib import AbstractContextManager, nullcontext, suppress
 from datetime import UTC, datetime, timedelta
 from enum import Enum, StrEnum
 from json import dump as json_dump
 from json import dumps, loads
+from logging.handlers import QueueHandler, QueueListener
+from multiprocessing import Queue, active_children, get_context
+from multiprocessing.managers import BaseProxy
 from os import environ
 from pathlib import Path
 from re import sub
+from signal import SIG_IGN, SIGINT, SIGTERM, default_int_handler, signal
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from typing import List, Optional
 
@@ -30,6 +36,7 @@ from rich.progress import (
 from rich.table import Table
 from rich.text import Text
 from sqlalchemy import Engine, create_mock_engine, func, inspect, text
+from sqlalchemy.engine import make_url
 from sqlalchemy.engine.reflection import Inspector
 from sqlalchemy.sql import quoted_name
 from sqlmodel import Session, create_engine, select, update
@@ -38,15 +45,18 @@ from typing_extensions import Annotated
 from . import __version__
 from . import vendors as vendors_module
 from .alembic_helpers import alembic_cfg, get_revision
+from .description_ingestor import descriptions_data_path
 from .insert import _primary_key_tuple, insert_items
-from .inspector import inspector_task_images
+from .inspector import inspector_data_path, inspector_task_images
 from .logger import ProgressPanel, ScRichHandler, VendorProgressTracker, logger
 from .lookup import benchmarks, compliance_frameworks, countries
+from .parallel import BatchedProgress, scratch_session, share_progress_panel
 from .sentry import before_send, sentry_capture_or_raise
 from .table_fields import HashableJSON, Status
 from .tables import (
     ArchiveRule,
     Benchmark,
+    BenchmarkScore,
     ComplianceFramework,
     Country,
     Metadata,
@@ -879,6 +889,145 @@ def dump(
     logger.info(f"Dumped {len(tables_to_dump)} table(s) to '{output_directory}'")
 
 
+def _pull_vendor(
+    vendor: Vendor,
+    session_context: AbstractContextManager[Session],
+    records: List[Records],
+    full_run: bool,
+    progress_panel: ProgressPanel,
+) -> bool:
+    """Pull and commit the records of a vendor.
+
+    Returns:
+        False if the vendor failed, and the error was reported to Sentry.
+    """
+    # the merged vendor's columns cannot be read after a failed flush,
+    # nor after its session was closed
+    unmerged_vendor = vendor
+
+    def on_error():
+        unmerged_vendor.log(
+            f"Skipping vendor {unmerged_vendor.vendor_id} due to vendor API error.",
+            logging.ERROR,
+        )
+        # remove the stale progress bars and stop the vendor's timer
+        vendor.progress_tracker.fail_vendor()
+
+    with sentry_capture_or_raise(vendor=vendor, on_error=on_error):
+        logger.info("Starting to collect data from vendor: " + vendor.vendor_id)
+        with session_context as session:
+            vendor = session.merge(vendor)
+            # register session to the Vendor so that dependen objects can auto-merge
+            vendor.session = session
+            # register progress bars so that helpers can update
+            vendor.progress_tracker = VendorProgressTracker(
+                vendor=vendor, progress_panel=progress_panel
+            )
+            vendor.progress_tracker.start_vendor(total=len(records))
+            if Records.compliance_frameworks in records:
+                vendor.inventory_compliance_frameworks()
+            if Records.regions in records:
+                vendor.inventory_regions()
+            if Records.zones in records:
+                vendor.inventory_zones()
+            if Records.storages in records:
+                vendor.inventory_storages()
+            if Records.servers in records:
+                vendor.inventory_servers()
+            if Records.server_prices in records:
+                vendor.inventory_server_prices()
+            if Records.server_prices_spot in records:
+                vendor.inventory_server_prices_spot()
+            if Records.storage_prices in records:
+                vendor.inventory_storage_prices()
+            if Records.traffic_prices in records:
+                vendor.inventory_traffic_prices()
+            if Records.ipv4_prices in records:
+                vendor.inventory_ipv4_prices()
+            if Records.database_storages in records:
+                vendor.inventory_database_storages()
+            if Records.databases in records:
+                vendor.inventory_databases()
+            if Records.database_prices in records:
+                vendor.inventory_database_prices()
+            if Records.database_storage_prices in records:
+                vendor.inventory_database_storage_prices()
+            # reset current step name
+            vendor.progress_tracker.update_vendor(step="✔")
+            session.merge(vendor)
+            session.commit()
+        # Sentry alerts if a vendor had no successful full pull for 3+6 hours
+        if (
+            full_run
+            and environ.get("SENTRY_DSN")
+            and environ.get("SENTRY_ENVIRONMENT") == "production"
+        ):
+            from sentry_sdk.crons import MonitorStatus, capture_checkin
+
+            capture_checkin(
+                monitor_slug=f"crawler-pull-{unmerged_vendor.vendor_id}",
+                status=MonitorStatus.OK,
+                monitor_config={
+                    "schedule": {
+                        "type": "interval",
+                        "value": 3,
+                        "unit": "hour",
+                    },
+                    # minutes
+                    "checkin_margin": 6 * 60,
+                },
+            )
+        return True
+    return False
+
+
+def _init_vendor_process(
+    log_queue: Queue, log_level: str, cache: bool, cache_ttl: int
+) -> None:
+    """Set up caching, and logging through the main process."""
+    # the main process stops the vendor processes when interrupted
+    signal(SIGINT, SIG_IGN)
+    set_global_params(caching_enabled=cache, stale_after=timedelta(minutes=cache_ttl))
+    logger.setLevel(log_level)
+    logger.addHandler(QueueHandler(log_queue))
+
+
+def _pull_vendor_in_process(
+    vendor_id: str,
+    database: str,
+    folder: str,
+    record_names: List[str],
+    full_run: bool,
+    vendors_progress: BaseProxy,
+    tasks_progress: BaseProxy,
+) -> bool:
+    """Run `_pull_vendor` on a scratch copy of the vendor's rows."""
+    vendor = next(v for v in supported_vendors if v.vendor_id == vendor_id)
+    records = [Records(name) for name in record_names]
+    models = tables
+    # skip copying the benchmark scores (90% of the database) when not used, but
+    # not the other tables: they are small, and the steps also use and update
+    # tables other than their own, e.g. the aws spot prices the status of servers
+    if Records.servers not in records and Records.databases not in records:
+        models = [t for t in tables if t is not BenchmarkScore]
+    try:
+        return _pull_vendor(
+            vendor,
+            scratch_session(database, folder, vendor_id, models),
+            records,
+            full_run,
+            SimpleNamespace(
+                vendors=BatchedProgress(vendors_progress),
+                tasks=BatchedProgress(tasks_progress),
+                metadata=None,
+            ),
+        )
+    except Exception:
+        # not all SDK exceptions can be sent to the main process
+        logger.exception("Failed to pull vendor: " + vendor_id)
+        return False
+
+
 @cli.command()
 def pull(
     connection_string: options.connection_string = "sqlite:///sc-data-all.db",
@@ -913,6 +1062,13 @@ def pull(
         int,
         typer.Option(help="Cache Time-to-live in minutes. Defaults to one day."),
     ] = 60 * 24,  # 1 day
+    jobs: Annotated[
+        int,
+        typer.Option(
+            min=1,
+            help="Number of vendors to pull in parallel, each in its own process. Only SQLite files are supported when more than 1.",
+        ),
+    ] = 1,
 ):
     """
     Pull data from available vendor APIs and store in a database.
@@ -922,6 +1078,15 @@ def pull(
 
     Vendor API calls are optionally cached as Pickle objects in `~/.cachier`.
     """
+
+    if jobs > 1:
+        url = make_url(connection_string)
+        if (
+            url.get_backend_name() != "sqlite"
+            or not url.database
+            or ":memory:" in url.database
+        ):
+            raise typer.BadParameter("--jobs needs an SQLite file as the database.")
 
     # cachier caches by default, so need to disable explicitly
     set_global_params(
@@ -1019,91 +1184,81 @@ def pull(
                 session.merge(benchmark)
             logger.info("%d Benchmarks synced." % len(benchmarks))
             # get data for each vendor and then add/merge to database
-            # TODO each vendor should open its own session and run in parallel
             failed_vendors = []
-            for vendor in vendors:
-                # the merged vendor's columns cannot be read after a failed flush,
-                # nor after the rollback when it was new, so on_error uses this one
-                unmerged_vendor = vendor
-
-                def on_error():
-                    session.rollback()
-                    failed_vendors.append(unmerged_vendor.vendor_id)
-                    unmerged_vendor.log(
-                        f"Skipping vendor {unmerged_vendor.vendor_id} due to vendor API error.",
-                        logging.ERROR,
-                    )
-                    # remove the stale progress bars and stop the vendor's timer
-                    vendor.progress_tracker.fail_vendor()
-
-                with sentry_capture_or_raise(
-                    vendor=vendor,
-                    on_error=on_error,
-                ):
-                    logger.info(
-                        "Starting to collect data from vendor: " + vendor.vendor_id
-                    )
-                    vendor = session.merge(vendor)
-                    # register session to the Vendor so that dependen objects can auto-merge
-                    vendor.session = session
-                    # register progress bars so that helpers can update
-                    vendor.progress_tracker = VendorProgressTracker(
-                        vendor=vendor, progress_panel=pbars
-                    )
-                    vendor.progress_tracker.start_vendor(total=len(records))
-                    if Records.compliance_frameworks in records:
-                        vendor.inventory_compliance_frameworks()
-                    if Records.regions in records:
-                        vendor.inventory_regions()
-                    if Records.zones in records:
-                        vendor.inventory_zones()
-                    if Records.storages in records:
-                        vendor.inventory_storages()
-                    if Records.servers in records:
-                        vendor.inventory_servers()
-                    if Records.server_prices in records:
-                        vendor.inventory_server_prices()
-                    if Records.server_prices_spot in records:
-                        vendor.inventory_server_prices_spot()
-                    if Records.storage_prices in records:
-                        vendor.inventory_storage_prices()
-                    if Records.traffic_prices in records:
-                        vendor.inventory_traffic_prices()
-                    if Records.ipv4_prices in records:
-                        vendor.inventory_ipv4_prices()
-                    if Records.database_storages in records:
-                        vendor.inventory_database_storages()
-                    if Records.databases in records:
-                        vendor.inventory_databases()
-                    if Records.database_prices in records:
-                        vendor.inventory_database_prices()
-                    if Records.database_storage_prices in records:
-                        vendor.inventory_database_storage_prices()
-                    # reset current step name
-                    vendor.progress_tracker.update_vendor(step="✔")
-                    session.merge(vendor)
-                    session.commit()
-                    # Sentry alerts if a vendor had no successful full pull for 3+6 hours
-                    if (
-                        full_run
-                        and environ.get("SENTRY_DSN")
-                        and environ.get("SENTRY_ENVIRONMENT") == "production"
+            if jobs == 1:
+                for vendor in vendors:
+                    if not _pull_vendor(
+                        vendor, nullcontext(session), records, full_run, pbars
                     ):
-                        from sentry_sdk.crons import MonitorStatus, capture_checkin
-
-                        capture_checkin(
-                            monitor_slug=f"crawler-pull-{vendor.vendor_id}",
-                            status=MonitorStatus.OK,
-                            monitor_config={
-                                "schedule": {
-                                    "type": "interval",
-                                    "value": 3,
-                                    "unit": "hour",
-                                },
-                                # minutes
-                                "checkin_margin": 6 * 60,
-                            },
-                        )
+                        session.rollback()
+                        failed_vendors.append(vendor.vendor_id)
+            else:
+                # the vendor processes read the static objects from the database
+                session.commit()
+                # download only once, the vendor processes inherit the paths
+                if {Records.servers, Records.databases} & set(records):
+                    task_id = pbars.tasks.add_task(
+                        "Downloading sc-inspector-data", total=None
+                    )
+                    environ["SC_CRAWLER_INSPECTOR_DATA_PATH"] = str(
+                        Path(inspector_data_path()).parents[1]
+                    )
+                    pbars.tasks.update(task_id, visible=False)
+                if Records.servers in records:
+                    task_id = pbars.tasks.add_task(
+                        "Downloading sc-navigator-descriptions", total=None
+                    )
+                    environ["SC_CRAWLER_DESCRIPTIONS_DATA_PATH"] = str(
+                        Path(descriptions_data_path()).parents[1]
+                    )
+                    pbars.tasks.update(task_id, visible=False)
+                # not forking, as the main process has threads (e.g. progress bars)
+                context = get_context("spawn")
+                log_queue = context.Queue()
+                log_listener = QueueListener(log_queue, channel)
+                log_listener.start()
+                progress_proxies = share_progress_panel(pbars)
+                # stop the vendor processes on SIGTERM as well, not only on Ctrl-C
+                signal(SIGTERM, default_int_handler)
+                with (
+                    TemporaryDirectory(prefix="sc-crawler-") as folder,
+                    ProcessPoolExecutor(
+                        max_workers=min(jobs, max(len(vendors), 1)),
+                        mp_context=context,
+                        initializer=_init_vendor_process,
+                        initargs=(log_queue, log_level.value, cache, cache_ttl),
+                    ) as executor,
+                ):
+                    try:
+                        futures = {
+                            vendor.vendor_id: executor.submit(
+                                _pull_vendor_in_process,
+                                vendor.vendor_id,
+                                engine.url.database,
+                                folder,
+                                [r.value for r in records],
+                                full_run,
+                                *progress_proxies,
+                            )
+                            for vendor in vendors
+                        }
+                        wait(futures.values())
+                    except KeyboardInterrupt:
+                        for process in active_children():
+                            process.terminate()
+                        raise
+                log_listener.stop()
+                unfinished_vendors = [k for k, v in futures.items() if v.exception()]
+                if unfinished_vendors:
+                    raise RuntimeError(
+                        "A vendor process was killed (e.g. out of memory), unfinished vendors: "
+                        + ", ".join(unfinished_vendors)
+                    )
+                failed_vendors = [k for k, v in futures.items() if not v.result()]
+                if failed_vendors and not environ.get("SENTRY_DSN"):
+                    raise RuntimeError(
+                        "Vendors failed due to errors: " + ", ".join(failed_vendors)
+                    )
 
             if vendors and len(failed_vendors) == len(vendors):
                 raise RuntimeError(

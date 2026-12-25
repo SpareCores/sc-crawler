@@ -43,6 +43,8 @@ The functions should return an array of dict representing the related objects. T
 
 Other functions and variables must be prefixed with an underscore to suggest those are internal tools.
 
+With `sc-crawler pull --jobs`, each vendor runs in its own process on a temporary copy of its own rows. So if a function updates the database itself (e.g. with [set_table_rows_inactive][sc_crawler.tables.Vendor.set_table_rows_inactive]), it can change only the rows of its own vendor, and can use the `benchmark_score` table only in `inventory_servers` and `inventory_databases`.
+
 ## Hypervisor
 
 Set `hypervisor` on every `Server` row to a [Hypervisor][sc_crawler.table_fields.Hypervisor] value, and use `BARE_METAL` for servers without a hypervisor. Prefer an API field (e.g. AWS's `BareMetal` and `Hypervisor`), otherwise a documented naming rule (e.g. the `-metal` suffix at GCP or the `BM.` prefix at OCI), with the source URL in a comment. Leave it empty only when the hypervisor is not known, as an empty value does not mean bare metal. The `Hypervisor vendor` reported by `lscpu` can confirm the vendor's information, but it is not reliable on its own: e.g. KVM with Hyper-V enlightenments reports Microsoft, and ARM servers report no hypervisor.

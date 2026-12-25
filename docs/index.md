@@ -278,6 +278,14 @@ Fetch and standardize datacenter, zone, servers, traffic, storage etc data from 
 sc-crawler pull --connection-string sqlite:///sc-data-all.db --include-vendor aws
 ```
 
+Vendors are pulled one after the other by default. Use `--jobs` to pull that
+many vendors in parallel, each in its own process with its own memory use. This
+needs an SQLite file as the database:
+
+```shell
+sc-crawler pull --connection-string sqlite:///sc-data-all.db --jobs 9
+```
+
 If you need to run this many times, set the `SC_CRAWLER_INSPECTOR_DATA_PATH`
 environment variable to a directory for caching the inspector data, so that it
 won't be downloaded multiple times.
@@ -286,7 +294,7 @@ Such an up-to-date SQLite database is managed by the Spare Cores team in the
 [`sc-data`](https://github.com/SpareCores/sc-data) repository, or you can also
 find it at <https://cdn.sparecores.net/sc-data/latest/sc-data-all.sql.xz>.
 
-Example run:
+Example run of four vendors in parallel, played at 4x speed:
 
 <div id="asciicast-sc-crawler-pull-demo" style="z-index: 1; position: relative; max-width: 80%;"></div>
 
