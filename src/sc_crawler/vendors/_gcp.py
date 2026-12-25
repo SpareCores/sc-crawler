@@ -2400,7 +2400,16 @@ def _pg_sqladmin_metadata() -> dict:
     #         # ...
     #     ]
     # }
-    tiers = service.tiers().list(project=_project_id()).execute().get("items", [])
+    # the API doesn't tell the engine of a tier, but db-memory-optimized-* (MoN) is only
+    # sold for SQL Server: https://cloud.google.com/skus/sku-groups/cloud-sql-enterprise-plus-compute
+    tiers = [
+        tier
+        for tier in service.tiers()
+        .list(project=_project_id())
+        .execute()
+        .get("items", [])
+        if not tier["tier"].startswith("db-memory-optimized-")
+    ]
     # example flags.list response:
     # {
     #     'kind': 'sql#flagsList',
@@ -2538,7 +2547,6 @@ _PG_ENTERPRISE_PLUS_MAJOR_VERSIONS = frozenset(
 # Shared-core tiers and their name in the billing SKUs, e.g. "Zonal - Micro instance in
 # Americas": https://cloud.google.com/skus/sku-groups/cloud-sql-enterprise
 _PG_SHARED_TIERS = {"db-f1-micro": "Micro", "db-g1-small": "Small"}
-_PG_PLUS_PREFIXES = ("db-perf-optimized-", "db-memory-optimized-")
 _PG_STORAGE_METERS = (
     (
         recompile(r": Zonal - Enterprise Storage Hyperdisk Balanced Capacity in "),
@@ -2615,7 +2623,6 @@ _PG_TIER_FAMILY_LABELS = {
     "perf-optimized-N": "Performance Optimized N",
     "perf-optimized-C4": "Performance Optimized C4",
     "c4a-highmem": "C4A High Memory",
-    "memory-optimized-N": "Memory Optimized N",
 }
 
 
@@ -2631,9 +2638,6 @@ _PG_TIER_FAMILY_SERIES = {
     "perf-optimized-N": ("General Purpose", "n2"),
     "perf-optimized-C4": ("General Purpose", "c4"),
     "perf-optimized-C4D": ("General Purpose", "c4d"),
-    # the series is only documented for SQL Server, with the same machine types:
-    # https://docs.cloud.google.com/sql/docs/sqlserver/machine-series-overview
-    "memory-optimized-N": ("Memory Optimized", "Memory-optimized-N2"),
 }
 # Tiers named after the Compute Engine machine series, e.g. n1-standard for
 # db-n1-standard-4 or c4a-highmem for db-c4a-highmem-4: the series is the first part
@@ -2655,8 +2659,6 @@ _PG_TIER_STORAGE_IDS = {
     "n1-highmem": ["cloudsql-ssd-standard", "cloudsql-hdd"],
     # Enterprise Plus: N2 has SSD only
     "perf-optimized-N": ["cloudsql-ssd"],
-    # not in the PostgreSQL docs: assumed to be like the N2 based perf-optimized-N
-    "memory-optimized-N": ["cloudsql-ssd"],
     # Enterprise Plus: C4 and C4A have Hyperdisk Balanced only
     "perf-optimized-C4": ["cloudsql-hyperdisk"],
     # not in the PostgreSQL docs: assumed to be like the C4 based perf-optimized-C4
@@ -2711,7 +2713,7 @@ def _pg_sku_family(tier_name: str) -> str:
         return "enterprise_plus_c4"
     if tier_name.startswith("db-perf-optimized-C4D-"):
         return "enterprise_plus_c4d"
-    if tier_name.startswith(_PG_PLUS_PREFIXES):
+    if tier_name.startswith("db-perf-optimized-"):
         return "enterprise_plus"
     return "enterprise"
 
@@ -2928,8 +2930,8 @@ def inventory_databases(vendor):
                 "api_reference_object": {"settings": {"tier": tier_name}},
                 "display_name": tier_name,
                 "description": description,
-                # TODO: not clear which are the server instances for for perf-optimized and memory-optimized
-                # db instances (like db-perf-optimized-N-2, db-memory-optimized-N-4, etc.)
+                # TODO: not clear which are the server instances for perf-optimized
+                # db instances (like db-perf-optimized-N-2)
                 "server_id": server_id,
                 "engine": DatabaseEngine.POSTGRESQL,
                 "wire_protocol": DatabaseWireProtocol.POSTGRESQL,

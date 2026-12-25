@@ -132,8 +132,9 @@ Fixes:
   (`db-perf-optimized-N-*`) and C4D (`db-perf-optimized-C4D-*`) databases use the
   vCPU and memory rates of their own machine series. Before, the rates of the
   two series were mixed, so N2 was up to 13% too expensive and C4D up to 11% too
-  cheap, depending on the region. `db-memory-optimized-N-*` is priced with the
-  N2 rates, so its prices change as well (#236)
+  cheap, depending on the region (#236)
+- `gcp`: the `db-memory-optimized-N-*` databases and their prices are `INACTIVE`,
+  as Google sells this series only for SQL Server (#236)
 - `gcp`: the shared-core `db-f1-micro` and `db-g1-small` databases have
   single-node and HA prices, e.g. 0.0105 USD per hour for `db-f1-micro` in
   `us-central1`, and `multi-zone` in the `Database.ha` column. Before, they had
