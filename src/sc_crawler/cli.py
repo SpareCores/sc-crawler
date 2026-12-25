@@ -917,8 +917,9 @@ def pull(
     """
     Pull data from available vendor APIs and store in a database.
 
-    As the last step, the archive rules (see `sc_crawler.archive_rules`) are
-    stored in the database, and the records they match are marked as archived.
+    After pulling the vendors, the archive rules (see `sc_crawler.archive_rules`)
+    are stored in the database, and the records they match are marked as archived.
+    Then the workload profile scores of the servers are computed.
 
     Vendor API calls are optionally cached as Pickle objects in `~/.cachier`.
     """
@@ -1110,17 +1111,9 @@ def pull(
                     "All vendors failed due to errors: " + ", ".join(failed_vendors)
                 )
 
-            if Records.servers in records:
-                task_id = pbars.tasks.add_task(
-                    "Computing workload profile scores", total=None
-                )
-                n = recompute_workload_profiles(session)
-                session.commit()
-                pbars.tasks.update(task_id, visible=False)
-                logger.info("%d Workload profile score(s) computed and inserted." % n)
-
-            # needs to be the last step writing records, so that the status of
-            # the archived records is not overwritten
+            # needs to run after all vendors, so that the status of the archived
+            # records is not overwritten, and before computing the workload
+            # profiles, so that the archived servers do not count in the medians
             archived = ArchiveRule.apply(session)
             session.commit()
             logger.info(
@@ -1130,6 +1123,15 @@ def pull(
                     "".join(f", {n} {t}(s)" for t, n in archived.items()),
                 )
             )
+
+            if Records.servers in records:
+                task_id = pbars.tasks.add_task(
+                    "Computing workload profile scores", total=None
+                )
+                n = recompute_workload_profiles(session)
+                session.commit()
+                pbars.tasks.update(task_id, visible=False)
+                logger.info("%d Workload profile score(s) computed and inserted." % n)
 
         pbars.metadata.append(Text(" - " + str(datetime.now())))
 
