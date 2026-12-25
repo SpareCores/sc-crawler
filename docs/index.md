@@ -294,7 +294,7 @@ Such an up-to-date SQLite database is managed by the Spare Cores team in the
 [`sc-data`](https://github.com/SpareCores/sc-data) repository, or you can also
 find it at <https://cdn.sparecores.net/sc-data/latest/sc-data-all.sql.xz>.
 
-Example run:
+Example run of four vendors in parallel, played at 4x speed:
 
 <div id="asciicast-sc-crawler-pull-demo" style="z-index: 1; position: relative; max-width: 80%;"></div>
 
