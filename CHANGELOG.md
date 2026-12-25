@@ -60,6 +60,10 @@ Improvements:
 
 Fixes:
 
+- `pull`: archived servers no longer count in the fleet medians of the
+  `workload_profile:*` scores, and get no new workload profile scores. Before,
+  the six archived `gcp` servers (e.g. `n1-megamem-96`) counted only when the
+  `gcp` pull succeeded, so a failed pull updated the rows of all servers (#240)
 - The `cicd` workload profile (now version 2.1) uses multi-core Brotli
   compression, as its component label and rationale say. Before, it used the
   single-core results (#219)

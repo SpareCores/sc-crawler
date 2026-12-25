@@ -37,6 +37,7 @@ from sc_crawler.utils import (
     hash_database,
     table_name_to_model,
 )
+from sc_crawler.vendors import gcp
 
 # child tables of the archived records, as listed in the RFC on archived records
 CHILD_TABLES = {
@@ -1059,7 +1060,7 @@ def test_migrations_have_a_single_head():
     assert len(ScriptDirectory(join(pkg_folder, "alembic")).get_heads()) == 1
 
 
-def test_pull_applies_the_archive_rules_as_last_step(tmp_path):
+def test_pull_applies_the_archive_rules(tmp_path):
     connection_string = f"sqlite:///{tmp_path / 'db.sqlite'}"
     result = runner.invoke(
         cli, ["schemas", "upgrade", "--connection-string", connection_string]
@@ -1102,3 +1103,52 @@ def test_pull_applies_the_archive_rules_as_last_step(tmp_path):
         assert [r.match for r in rules if r.status == Status.INACTIVE] == [
             {"benchmark_id": "removed-rule"}
         ]
+
+
+def test_pull_leaves_archived_servers_out_of_the_workload_profiles(tmp_path):
+    connection_string = f"sqlite:///{tmp_path / 'db.sqlite'}"
+    result = runner.invoke(
+        cli, ["schemas", "upgrade", "--connection-string", connection_string]
+    )
+    assert result.exit_code == 0, result.output
+    with Session(create_sc_engine(connection_string)) as session:
+        session.merge(gcp)
+        # the API still returns the old name of the renamed 9196 server
+        for server_id, value in {"9096": 900, "9196": 600, "1": 300}.items():
+            fields = ["name", "api_reference", "display_name", "description"]
+            session.add(
+                Server(
+                    **dict.fromkeys(fields, server_id),
+                    vendor_id="gcp",
+                    server_id=server_id,
+                    vcpus=1,
+                    cpu_allocation="Dedicated",
+                    cpu_architecture="x86_64",
+                    memory_amount=1024,
+                )
+            )
+            score = _score("openssl", server_id=server_id)
+            score.vendor_id = "gcp"
+            score.config = HashableDict(algo="AES-256-CBC", block_size=16384)
+            score.score = value
+            session.add(score)
+        session.commit()
+
+    args = ["pull", "--connection-string", connection_string]
+    for vendor in supported_vendors:
+        args += ["--exclude-vendor", vendor.vendor_id]
+    result = runner.invoke(cli, [*args, "--include-records", "servers"])
+    assert result.exit_code == 0, result.output
+
+    with Session(create_sc_engine(connection_string)) as session:
+        assert session.get(Server, ("gcp", "9096")).status == Status.ARCHIVED
+        profiles = session.exec(
+            select(BenchmarkScore).where(
+                BenchmarkScore.benchmark_id == "workload_profile:web"
+            )
+        ).all()
+    assert {p.resource_id for p in profiles} == {"9196", "1"}
+    for profile in profiles:
+        [openssl] = [c for c in profile.score_breakdown.components if c.raw]
+        # the median of 600 and 300
+        assert openssl.reference == 450
