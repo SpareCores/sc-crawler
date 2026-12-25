@@ -96,6 +96,13 @@ def test_scratch_session_is_dropped_on_error(database, tmp_path):
     assert _regions(database) == before
 
 
+def test_scratch_session_accepts_file_uris(database, tmp_path):
+    with scratch_session(f"file:{database}", tmp_path, "hcloud", tables) as session:
+        session.add(_region("hcloud", "fsn1"))
+        session.commit()
+    assert ("hcloud", "fsn1") in _regions(database)
+
+
 def test_batched_progress_sends_all_advances_in_a_few_updates():
     proxy = MagicMock()
     progress = BatchedProgress(proxy)

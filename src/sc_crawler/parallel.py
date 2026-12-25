@@ -41,7 +41,8 @@ def _replace_rows(
         vendor_id: Identifier of the vendor.
     """
     with closing(
-        sqlite3.connect(target, timeout=_LOCK_TIMEOUT, isolation_level=None)
+        # accept `file:` URIs as well, like the main process does through SQLAlchemy
+        sqlite3.connect(target, timeout=_LOCK_TIMEOUT, isolation_level=None, uri=True)
     ) as connection:
         connection.execute("ATTACH ? AS source", (source,))
         # take the write lock upfront: SQLite does not wait for the lock
