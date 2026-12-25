@@ -998,9 +998,29 @@ def test_inventory_database_storage_prices_use_catalog_suffix(mock_ovh_client):
     assert gra["database_storage_id"] == "postgresql-production-additional"
     assert gra["unit"] == PriceUnit.GB_MONTH
     assert gra["currency"] == "EUR"
-    assert gra["price"] == pytest.approx(0.0006 * 730)
-    assert by_region["EU-WEST-PAR"]["price"] == pytest.approx(0.0006 * 730)
-    assert by_region["SGP"]["price"] == pytest.approx(0.0007 * 730)
+    # the catalog price is per node, and the production plan has 2 nodes
+    assert gra["price"] == pytest.approx(2 * 0.0006 * 730)
+    assert by_region["EU-WEST-PAR"]["price"] == pytest.approx(2 * 0.0006 * 730)
+    assert by_region["SGP"]["price"] == pytest.approx(2 * 0.0007 * 730)
+
+
+@pytest.mark.parametrize("plan, nodes", [("essential", 1), ("enterprise", 3)])
+def test_inventory_database_storage_prices_cover_all_nodes(
+    mock_ovh_client, plan, nodes
+):
+    _extend_ovh_get(
+        mock_ovh_client,
+        availability=[_pg_offer(plan=plan, min_nodes=nodes, max_nodes=nodes)],
+        capabilities=_pg_capabilities(),
+        catalog_addons=[
+            _catalog_addon(
+                f"databases.postgresql-{plan}-additionnal-storage-gb.hour.consumption",
+                70_000,
+            )
+        ],
+    )
+    (price,) = inventory_database_storage_prices(_ovh_vendor())
+    assert price["price"] == pytest.approx(nodes * 0.0007 * 730)
 
 
 if __name__ == "__main__":

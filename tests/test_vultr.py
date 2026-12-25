@@ -14,6 +14,7 @@ from sc_crawler.table_fields import (
     StorageType,
 )
 from sc_crawler.vendors._vultr import (
+    _BLOCK_STORAGE_IDS,
     _database_description,
     _database_family,
     _database_series,
@@ -28,6 +29,8 @@ from sc_crawler.vendors._vultr import (
     inventory_server_prices,
     inventory_server_prices_spot,
     inventory_servers,
+    inventory_storage_prices,
+    inventory_storages,
 )
 
 
@@ -84,12 +87,11 @@ def test_vultr_inventory_servers_status_from_locations():
     assert by_id["vc2-1c-1gb"]["api_reference_object"] == {"plan": "vc2-1c-1gb"}
     assert by_id["vc2-1c-0.5gb-free"]["status"] == Status.INACTIVE
     assert by_id["vc2-24c-97gb"]["status"] == Status.INACTIVE
-    expected_storage_ids = [
-        "block_storage_high_perf",
-        "block_storage_storage_opt",
-    ]
-    assert by_id["vc2-1c-1gb"]["compatible_storage_ids"] == expected_storage_ids
+    assert by_id["vc2-1c-1gb"]["compatible_storage_ids"] == _BLOCK_STORAGE_IDS
     assert by_id["vbm-6c-32gb"]["compatible_storage_ids"] == []
+    # 2 disks, with the disk type in the `type` field
+    assert by_id["vbm-6c-32gb"]["storage_size"] == 2 * 960
+    assert by_id["vbm-6c-32gb"]["storage_type"] == StorageType.SSD
     # only VX1 plans boot from Block Storage
     assert by_id["vc2-1c-1gb"]["bootable_storage_ids"] == []
     assert by_id["vbm-6c-32gb"]["bootable_storage_ids"] == []
@@ -97,29 +99,66 @@ def test_vultr_inventory_servers_status_from_locations():
     assert by_id["vbm-6c-32gb"]["hypervisor"] == Hypervisor.BARE_METAL
 
 
-def test_vultr_inventory_servers_vx1_boots_from_high_perf_block_storage():
-    vendor = Mock(vendor_id="vultr")
-    vx1 = _plan("vx1-g-2c-8g", ["ewr"]) | {"type": "vx1"}
-    with (
-        patch("sc_crawler.vendors._vultr._get_plans", return_value=[vx1]),
-        patch("sc_crawler.vendors._vultr._get_plans_metal", return_value=[]),
-    ):
-        rows = inventory_servers(vendor)
-    assert rows[0]["compatible_storage_ids"] == [
-        "block_storage_high_perf",
-        "block_storage_storage_opt",
-    ]
-    assert rows[0]["bootable_storage_ids"] == ["block_storage_high_perf"]
-
-
-def _vdm_row(plan_id, **gpu_fields):
-    plan = _plan(plan_id, ["ewr"]) | {"type": "vdm"} | gpu_fields
+def _server_row(plan):
     with (
         patch("sc_crawler.vendors._vultr._get_plans", return_value=[plan]),
         patch("sc_crawler.vendors._vultr._get_plans_metal", return_value=[]),
     ):
         (row,) = inventory_servers(Mock(vendor_id="vultr"))
     return row
+
+
+def test_vultr_inventory_servers_vx1_boots_from_all_block_storage_tiers():
+    row = _server_row(_plan("vx1-g-2c-8g", ["ewr"]) | {"type": "vx1"})
+    assert row["compatible_storage_ids"] == _BLOCK_STORAGE_IDS
+    assert row["bootable_storage_ids"] == _BLOCK_STORAGE_IDS
+
+
+@pytest.mark.parametrize(
+    ("plan_fields", "storage_size", "storage_type", "description"),
+    [
+        # `disk` is a placeholder without a local disk
+        (
+            {
+                "type": "vx1",
+                "disk": 1,
+                "disk_type": "VX",
+                "storage_type": "block_storage",
+            },
+            0,
+            None,
+            "VX1 Cloud Compute (1 vCPUs, 1 GiB RAM)",
+        ),
+        (
+            {
+                "type": "vx1",
+                "disk": 120,
+                "disk_type": "VX",
+                "storage_type": "local_and_block_storage",
+            },
+            120,
+            StorageType.NVME_SSD,
+            "VX1 Cloud Compute (1 vCPUs, 1 GiB RAM, 120 GB NVMe)",
+        ),
+        (
+            {"type": "vc2", "disk_type": "SSD", "storage_type": "local_storage"},
+            25,
+            StorageType.SSD,
+            "Cloud Compute (1 vCPUs, 1 GiB RAM, 25 GB SSD)",
+        ),
+    ],
+)
+def test_vultr_inventory_servers_local_disk(
+    plan_fields, storage_size, storage_type, description
+):
+    row = _server_row(_plan("vx1-g-1c-1g", ["ewr"]) | plan_fields)
+    assert row["storage_size"] == storage_size
+    assert row["storage_type"] == storage_type
+    assert row["description"] == description
+
+
+def _vdm_row(plan_id, **gpu_fields):
+    return _server_row(_plan(plan_id, ["ewr"]) | {"type": "vdm"} | gpu_fields)
 
 
 @pytest.mark.parametrize(
@@ -303,6 +342,76 @@ def _vendor_with_regions():
         Mock(region_id="cmh", status=Status.INACTIVE),
     ]
     return vendor
+
+
+def _block_storage_tier(name, iops, throughput, price, regions):
+    return {
+        "name": name,
+        "ratelimit_iops": iops,
+        "ratelimit_bandwidth": throughput,
+        "price": price,
+        "locations": [
+            {"region": region, "BLOCKID": 1, "bootable": "yes"} for region in regions
+        ],
+    }
+
+
+_BLOCK_STORAGE_TIERS = [
+    _block_storage_tier("accelerated", "10000", "400", "0.1000", ["ewr", "msp"]),
+    _block_storage_tier("performance", "3200", "200", "0.0500", ["ewr", "cmh"]),
+    _block_storage_tier("premium", "1500", "150", "0.0360", ["ewr", "fra"]),
+    _block_storage_tier("standard", "500", "100", "0.0180", ["ewr", "fra"]),
+]
+
+
+def test_vultr_inventory_storages_from_tiers():
+    with patch(
+        "sc_crawler.vendors._vultr._get_block_storage_tiers",
+        return_value=_BLOCK_STORAGE_TIERS,
+    ):
+        rows = inventory_storages(Mock(vendor_id="vultr"))
+    assert [row["storage_id"] for row in rows] == _BLOCK_STORAGE_IDS
+    assert [
+        (row["name"], row["storage_type"], row["max_iops"], row["max_throughput"])
+        for row in rows
+    ] == [
+        ("Accelerated Block Storage", StorageType.NVME_SSD, 10_000, 400),
+        ("Performance Block Storage", StorageType.NVME_SSD, 3_200, 200),
+        ("Premium Block Storage", StorageType.HDD, 1_500, 150),
+        ("Standard Block Storage", StorageType.HDD, 500, 100),
+    ]
+    assert {row["min_size"] for row in rows} == {10}
+
+
+def test_vultr_inventory_storage_prices_only_in_active_regions():
+    with patch(
+        "sc_crawler.vendors._vultr._get_block_storage_tiers",
+        return_value=_BLOCK_STORAGE_TIERS,
+    ):
+        rows = inventory_storage_prices(_vendor_with_regions())
+    assert [(row["storage_id"], row["region_id"], row["price"]) for row in rows] == [
+        ("block_storage_high_perf", "ewr", 0.1),
+        ("block_storage_performance", "ewr", 0.05),
+        ("block_storage_premium", "ewr", 0.036),
+        ("block_storage_premium", "fra", 0.036),
+        ("block_storage_storage_opt", "ewr", 0.018),
+        ("block_storage_storage_opt", "fra", 0.018),
+    ]
+    assert {(row["unit"], row["currency"]) for row in rows} == {
+        (PriceUnit.GB_MONTH, "USD")
+    }
+
+
+def test_vultr_unknown_block_storage_tier_raises(monkeypatch):
+    monkeypatch.delenv("SENTRY_DSN", raising=False)
+    tier = _block_storage_tier("extreme", "1", "1", "1", ["ewr"])
+    with patch(
+        "sc_crawler.vendors._vultr._get_block_storage_tiers", return_value=[tier]
+    ):
+        with pytest.raises(KeyError):
+            inventory_storages(Mock(vendor_id="vultr"))
+        with pytest.raises(KeyError):
+            inventory_storage_prices(_vendor_with_regions())
 
 
 def test_vultr_inventory_server_prices_skip_inactive_and_unknown_regions():

@@ -1980,7 +1980,12 @@ def inspect_update_server_dict(server: dict) -> dict:
         if not speed:
             with suppress(Exception):
                 # use 1st CPU's speed, convert to Ghz
-                speed = lookups["dmidecode_cpu"]["Max Speed"] / 1e9
+                cpu = lookups["dmidecode_cpu"]
+                speed = cpu["Max Speed"] / 1e9
+                # 2 GHz is the hardcoded default of QEMU, not the real speed
+                # https://github.com/qemu/qemu/blob/v10.2.0/hw/smbios/smbios.c
+                if cpu["Manufacturer"] == "QEMU" and speed == 2:
+                    speed = None
         # 2 GHz CPU speed is a lie at GCP
         if server_obj.vendor_id == "gcp" and speed == 2:
             speed = None

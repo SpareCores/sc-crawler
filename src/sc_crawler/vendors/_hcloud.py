@@ -1,6 +1,7 @@
 """Inventory of Hetzner Cloud via its API and manual data entry: servers, storages, traffic and IPv4 addresses, with their prices."""
 
 import os
+from collections import defaultdict
 from datetime import UTC, date, datetime, timedelta
 from functools import cache
 from re import compile as recompile
@@ -185,6 +186,55 @@ def _get_server_types():
     return _client().server_types.get_all()
 
 
+def _get_pricing() -> dict:
+    """Get the prices of all resources via API call, in the currency of the account.
+
+    Reference: <https://docs.hetzner.cloud/reference/cloud#tag/pricing/get_pricing>
+    """
+    # example pricing response (shape from the API reference):
+    # {
+    #     'pricing': {
+    #         'currency': 'EUR',
+    #         'vat_rate': '19.00',
+    #         'primary_ips': [
+    #             {
+    #                 'type': 'ipv4',
+    #                 'prices': [
+    #                     {
+    #                         'location': 'fsn1',
+    #                         'price_monthly': {'net': '0.5000', 'gross': '0.5950'},
+    #                         # ... (price_hourly)
+    #                     },
+    #                     # ...
+    #                 ]
+    #             },
+    #             # ...
+    #         ],
+    #         'volume': {
+    #             'price_per_gb_month': {'net': '0.0572', 'gross': '0.0681'}
+    #         },
+    #         'server_types': [
+    #             {
+    #                 'id': 22,
+    #                 'name': 'cpx11',
+    #                 'prices': [
+    #                     {
+    #                         'location': 'fsn1',
+    #                         'price_per_tb_traffic': {'net': '1.0000', 'gross': '1.1900'},
+    #                         # ... (price_hourly, price_monthly, included_traffic)
+    #                     },
+    #                     # ...
+    #                 ]
+    #             },
+    #             # ...
+    #         ],
+    #         # ... (floating_ips, image, server_backup, load_balancer_types)
+    #     }
+    # }
+    # the hcloud package has no pricing client
+    return _client().request(method="GET", url="/pricing")["pricing"]
+
+
 @cache
 def _warn_unknown_server(kind: str, name: str) -> None:
     """Warn about a server type without family/series, once per name and run."""
@@ -358,6 +408,8 @@ def _retired_servers(vendor, server_types) -> list[dict]:
             "status": Status.RETIRED,
             "retirement_date": server.retirement_date
             or retirement_date_from_rules(server.name, _HCLOUD_RETIREMENT_RULES),
+            # only known from the inspector data, so don't keep an earlier value
+            "cpu_speed": None,
         }
         for server in vendor.servers
         if server.server_id not in listed
@@ -614,10 +666,8 @@ def inventory_storages(vendor):
 
 
 def inventory_storage_prices(vendor):
-    """Block storage volume pricing information collected manually.
-
-    Source: <https://www.hetzner.com/cloud/block-storage/>
-    """
+    """List the block storage volume price from the pricing API, same in all locations."""
+    pricing = _get_pricing()
     items = []
     for region in _active_regions(vendor):
         items.append(
@@ -626,18 +676,26 @@ def inventory_storage_prices(vendor):
                 "region_id": region.region_id,
                 "storage_id": "block",
                 "unit": PriceUnit.GB_MONTH,
-                "price": 0.0440,
-                "currency": "EUR",
+                "price": float(pricing["volume"]["price_per_gb_month"]["net"]),
+                "currency": pricing["currency"],
             }
         )
     return items
 
 
 def inventory_traffic_prices(vendor):
-    """Traffic price collected manually.
+    """List traffic prices per location: inbound is free, outbound is from the pricing API.
 
-    Source: <https://docs.hetzner.com/robot/general/traffic/>
+    The API lists the price of the traffic above the included amount for each server
+    type, so raise if it is not the same for all types of a location.
     """
+    pricing = _get_pricing()
+    prices_per_tb = defaultdict(set)
+    for server_type in pricing["server_types"]:
+        for price in server_type["prices"]:
+            prices_per_tb[price["location"]].add(
+                float(price["price_per_tb_traffic"]["net"])
+            )
     items = []
     for region in _active_regions(vendor):
         items.append(
@@ -646,38 +704,49 @@ def inventory_traffic_prices(vendor):
                 "region_id": region.region_id,
                 "price": 0,
                 "price_tiered": [],
-                "currency": "EUR",
+                "currency": pricing["currency"],
                 "unit": PriceUnit.GB_MONTH,
                 "direction": TrafficDirection.IN,
             }
         )
-        items.append(
-            {
-                "vendor_id": vendor.vendor_id,
-                "region_id": region.region_id,
-                "price": 1 / 1024,
-                "price_tiered": [],
-                "currency": "EUR",
-                "unit": PriceUnit.GB_MONTH,
-                "direction": TrafficDirection.OUT,
-            }
-        )
+        with sentry_capture_or_raise(vendor=vendor):
+            region_prices = prices_per_tb[region.region_id]
+            if len(region_prices) != 1:
+                raise ValueError(
+                    f"Expected one traffic price in {region.region_id}, got: {region_prices}"
+                )
+            (price_per_tb,) = region_prices
+            items.append(
+                {
+                    "vendor_id": vendor.vendor_id,
+                    "region_id": region.region_id,
+                    "price": price_per_tb / 1024,
+                    "price_tiered": [],
+                    "currency": pricing["currency"],
+                    "unit": PriceUnit.GB_MONTH,
+                    "direction": TrafficDirection.OUT,
+                }
+            )
     return items
 
 
 def inventory_ipv4_prices(vendor):
-    """IPv4 price collected manually.
-
-    Source: <https://docs.hetzner.com/cloud/servers/overview#network-options>
-    """
+    """List the monthly price of a primary IPv4 per location from the pricing API."""
+    pricing = _get_pricing()
+    ipv4_prices = {
+        price["location"]: float(price["price_monthly"]["net"])
+        for primary_ip in pricing["primary_ips"]
+        if primary_ip["type"] == "ipv4"
+        for price in primary_ip["prices"]
+    }
     items = []
     for region in _active_regions(vendor):
         items.append(
             {
                 "vendor_id": vendor.vendor_id,
                 "region_id": region.region_id,
-                "price": 0.50,
-                "currency": "EUR",
+                "price": ipv4_prices[region.region_id],
+                "currency": pricing["currency"],
                 "unit": PriceUnit.MONTH,
             }
         )

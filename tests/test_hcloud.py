@@ -6,7 +6,7 @@ import pytest
 from sqlmodel import Session, SQLModel, create_engine
 
 from sc_crawler import tables
-from sc_crawler.table_fields import Status
+from sc_crawler.table_fields import PriceUnit, Status, TrafficDirection
 from sc_crawler.vendors import hcloud
 from sc_crawler.vendors._hcloud import (
     _hcloud_location_status,
@@ -17,7 +17,10 @@ from sc_crawler.vendors._hcloud import (
     _server_family,
     _server_series,
     _warn_unknown_server,
+    inventory_ipv4_prices,
     inventory_servers,
+    inventory_storage_prices,
+    inventory_traffic_prices,
 )
 
 _NOW = datetime(2026, 8, 17, tzinfo=UTC)
@@ -258,7 +261,11 @@ def test_hcloud_retired_servers_are_known_ones_missing_from_the_api():
             server_id=server_id,
             name=name,
             retirement_date=retirement_date,
-            model_dump=lambda exclude: {"server_id": server_id, "status": status},
+            model_dump=lambda exclude: {
+                "server_id": server_id,
+                "status": status,
+                "cpu_speed": 2.0,
+            },
         )
 
     vendor = SimpleNamespace(
@@ -270,18 +277,25 @@ def test_hcloud_retired_servers_are_known_ones_missing_from_the_api():
         ]
     )
     assert _retired_servers(vendor, [SimpleNamespace(id=1)]) == [
-        {"server_id": "2", "status": Status.RETIRED, "retirement_date": None},
+        {
+            "server_id": "2",
+            "status": Status.RETIRED,
+            "retirement_date": None,
+            "cpu_speed": None,
+        },
         # from _HCLOUD_RETIREMENT_RULES
         {
             "server_id": "3",
             "status": Status.RETIRED,
             "retirement_date": date(2026, 1, 1),
+            "cpu_speed": None,
         },
         # the stored date is kept
         {
             "server_id": "4",
             "status": Status.RETIRED,
             "retirement_date": date(2025, 12, 1),
+            "cpu_speed": None,
         },
     ]
     listed = [SimpleNamespace(id=i) for i in range(1, 5)]
@@ -379,3 +393,102 @@ def test_inventory_servers_loads_known_servers_after_retired_servers_lookup(
 
     assert benchmarked == ["1"]
     assert described == ["1"]
+
+
+def _price(net):
+    return {"net": f"{net:.4f}", "gross": f"{net * 1.19:.4f}"}
+
+
+def _traffic_price(location, net):
+    return {"location": location, "price_per_tb_traffic": _price(net)}
+
+
+def _patch_pricing(server_types):
+    """Mock the client, so that the request of the pricing endpoint is covered as well."""
+    client = MagicMock()
+    client.request.return_value = {
+        "pricing": {
+            "currency": "EUR",
+            "primary_ips": [
+                {
+                    "type": ip_type,
+                    "prices": [
+                        {"location": location, "price_monthly": _price(price)}
+                        for location in ("fsn1", "sin")
+                    ],
+                }
+                for ip_type, price in (("ipv4", 0.5), ("ipv6", 0))
+            ],
+            "volume": {"price_per_gb_month": _price(0.0572)},
+            "server_types": server_types,
+        }
+    }
+    return patch("sc_crawler.vendors._hcloud._client", return_value=client)
+
+
+def _pricing_vendor():
+    return SimpleNamespace(
+        vendor_id="hcloud",
+        regions=[
+            SimpleNamespace(region_id="fsn1", status=Status.ACTIVE),
+            SimpleNamespace(region_id="sin", status=Status.ACTIVE),
+            SimpleNamespace(region_id="sin-dc1", status=Status.INACTIVE),
+        ],
+    )
+
+
+def test_hcloud_net_prices_from_pricing_api():
+    server_types = [
+        {"prices": [_traffic_price("fsn1", 1), _traffic_price("sin", 7.4)]},
+        {"prices": [_traffic_price("fsn1", 1)]},
+    ]
+    vendor = _pricing_vendor()
+    with _patch_pricing(server_types) as client:
+        storage_prices = inventory_storage_prices(vendor)
+        traffic_prices = inventory_traffic_prices(vendor)
+        ipv4_prices = inventory_ipv4_prices(vendor)
+
+    client.return_value.request.assert_called_with(method="GET", url="/pricing")
+    assert {
+        row["currency"] for row in storage_prices + traffic_prices + ipv4_prices
+    } == {"EUR"}
+    assert [
+        (row["region_id"], row["storage_id"], row["unit"], row["price"])
+        for row in storage_prices
+    ] == [
+        ("fsn1", "block", PriceUnit.GB_MONTH, 0.0572),
+        ("sin", "block", PriceUnit.GB_MONTH, 0.0572),
+    ]
+    assert {
+        (row["region_id"], row["direction"]): row["price"] for row in traffic_prices
+    } == {
+        ("fsn1", TrafficDirection.IN): 0,
+        ("fsn1", TrafficDirection.OUT): 1 / 1024,
+        ("sin", TrafficDirection.IN): 0,
+        ("sin", TrafficDirection.OUT): 7.4 / 1024,
+    }
+    assert [(row["region_id"], row["unit"], row["price"]) for row in ipv4_prices] == [
+        ("fsn1", PriceUnit.MONTH, 0.5),
+        ("sin", PriceUnit.MONTH, 0.5),
+    ]
+
+
+@pytest.mark.parametrize(
+    "server_types",
+    [
+        # server types disagree
+        [
+            {"prices": [_traffic_price("fsn1", 1), _traffic_price("sin", 7.4)]},
+            {"prices": [_traffic_price("sin", 8)]},
+        ],
+        # no server type in the location
+        [{"prices": [_traffic_price("fsn1", 1)]}],
+    ],
+)
+def test_hcloud_traffic_price_raises_without_a_single_price(server_types, monkeypatch):
+    monkeypatch.delenv("SENTRY_DSN", raising=False)
+    with (
+        _patch_pricing(server_types),
+        pytest.raises(ValueError, match="Expected one traffic price in sin"),
+    ):
+        inventory_traffic_prices(_pricing_vendor())

@@ -251,11 +251,14 @@ authentication.
 
 Regions, servers and their prices are collected from the public endpoints of
 the Vultr API without authentication. Listing the managed PostgreSQL database
-plans and versions requires an API key, which can be created in the API
-settings of the Vultr customer portal, and is to be stored in the following
-environment variable:
+plans and versions, and the block storage tiers and prices, requires an API key,
+which can be created in the API settings of the Vultr customer portal, and is to
+be stored in the following environment variable:
 
 - `VULTR_API_KEY`
+
+The API key needs the `storage.block.List` and `storage.block.Read` permissions
+for the block storage tiers.
 
 </details>
 
