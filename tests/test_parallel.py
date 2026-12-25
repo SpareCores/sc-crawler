@@ -209,6 +209,8 @@ def resources(kind):
             os._exit(1)
         if action == "sleep":
             time.sleep(60)
+        if vendor.vendor_id == "gcp" and action == "profiles":
+            time.sleep(1)
         fields = ["name", "api_reference", "display_name", "description", f"{kind}_id"]
         item = dict.fromkeys(fields, "small") | {
             "vendor_id": vendor.vendor_id,
@@ -225,15 +227,18 @@ def resources(kind):
 def scores(kind, resource):
     # the data is downloaded only once, by the main process
     assert os.environ["SC_CRAWLER_INSPECTOR_DATA_PATH"] == folder
-    return [
-        {
-            "vendor_id": resource.vendor_id,
-            "benchmark_id": "bogomips",
-            "resource_type": kind,
-            "resource_id": "small",
-            "score": len(resource.vendor_id),
-        }
-    ]
+    score = {
+        "vendor_id": resource.vendor_id,
+        "benchmark_id": "bogomips",
+        "resource_type": kind,
+        "resource_id": "small",
+        "score": len(resource.vendor_id),
+    }
+    if action == "profiles":
+        score["benchmark_id"] = "openssl"
+        score["config"] = {"algo": "AES-256-CBC", "block_size": 16384}
+        score["score"] = {"hcloud": 600, "gcp": 300}[resource.vendor_id]
+    return [score]
 
 
 tables.Vendor._get_methods = lambda self: SimpleNamespace(
@@ -297,6 +302,35 @@ def test_pull_jobs_servers_and_databases(tmp_path, monkeypatch):
         rows = _rows(folders["2"], table)
         assert len(rows) == count
         assert rows == _rows(folders["1"], table)
+
+
+def test_pull_jobs_workload_profiles_use_the_scores_of_all_vendors(
+    tmp_path, monkeypatch
+):
+    process, folder = _start_script(tmp_path, monkeypatch, "profiles", "2")
+    output, _ = process.communicate(timeout=60)
+    assert process.returncode == 0, output
+    with sqlite3.connect(folder / "db.sqlite") as connection:
+        profiles = connection.execute(
+            "SELECT vendor_id, score_breakdown, observed_at FROM benchmark_score "
+            "WHERE benchmark_id = 'workload_profile:web' AND status = 'ACTIVE'"
+        ).fetchall()
+        last_raw_score = connection.execute(
+            "SELECT max(observed_at) FROM benchmark_score WHERE benchmark_id = 'openssl'"
+        ).fetchone()[0]
+    normalized = {}
+    for vendor_id, breakdown, observed_at in profiles:
+        # computed only after the slower vendor was also done
+        assert observed_at > last_raw_score
+        [openssl] = [
+            component
+            for component in json.loads(breakdown)["components"]
+            if component["raw"] is not None
+        ]
+        # median of the 600 and 300 scores of the two vendors
+        assert openssl["reference"] == 450
+        normalized[vendor_id] = openssl["normalized"]
+    assert normalized == {"hcloud": 1.3, "gcp": 0.67}
 
 
 def test_pull_jobs_names_the_vendors_of_killed_processes(tmp_path, monkeypatch):
