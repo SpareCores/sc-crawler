@@ -148,7 +148,7 @@ def _load_scores(
     higher_is_better when multiple rows match the same config filter.
     Fleet medians per entry are derived in a second pass from the finalised
     best scores, so intermediate values from duplicate raw rows never skew
-    the reference baseline.
+    the reference baseline. The medians are rounded to 2 significant figures.
     """
     if not benchmark_ids:
         return {}, {}
@@ -217,8 +217,10 @@ def _load_scores(
         for entry_idx, val in server_data["scores"].items():
             values_by_entry[entry_idx].append(val)
 
+    # rounded, so that small changes in the fleet do not update all the stored rows
     entry_medians = {
-        entry_idx: median(values) for entry_idx, values in values_by_entry.items()
+        entry_idx: _round_sigfigs(median(values))
+        for entry_idx, values in values_by_entry.items()
     }
     return per_server, entry_medians
 

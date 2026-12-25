@@ -30,6 +30,12 @@ New features:
 
 Improvements:
 
+- The `workload_profile:*` scores are updated only when the fleet median of a
+  component benchmark changes noticeably: the `reference` values in the
+  `score_breakdown` column of the `benchmark_score` table are rounded to 2
+  significant digits, e.g. 16000 (was 15744), as already done when computing the
+  scores, which do not change. Before, benchmarking a few new servers could
+  update the rows of all servers (#240)
 - `llm_speed:text_generation` and `llm_speed:prompt_processing` scores of
   the Llama 3.3 70B model measured on CPU between May 26 and December 10, 2026
   have a value in the `note` column of the `benchmark_score` table:

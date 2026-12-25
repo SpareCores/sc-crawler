@@ -1,5 +1,6 @@
 import json
 import math
+from types import SimpleNamespace
 
 import pytest
 
@@ -13,6 +14,7 @@ from sc_crawler.table_fields import (
 from sc_crawler.workload_profile_scores import (
     _component_impact_pct,
     _compute_workload_score_rows,
+    _load_scores,
     _normalise,
     _round_measurement,
     _round_sigfigs,
@@ -90,6 +92,32 @@ def test_normalise_invalid_values():
     assert _normalise(0.0, 100.0, True) is None
     assert _normalise(100.0, 0.0, True) is None
     assert _normalise(-1.0, 100.0, True) is None
+
+
+def test_small_median_changes_keep_the_score_rows(test_workload):
+    """A new server slightly moving the medians does not update the other servers."""
+
+    def score_rows(scores: list[float]) -> list[dict]:
+        db_rows = [
+            ("v1", "Vendor", f"s{i}", f"S{i}", benchmark_id, {}, score)
+            for i, score in enumerate(scores)
+            for benchmark_id in ("bench:a", "bench:b")
+        ]
+        session = SimpleNamespace(
+            exec=lambda _: SimpleNamespace(all=lambda: db_rows),
+        )
+        meta = {"bench:a": True, "bench:b": False}
+        per_server, medians = _load_scores(
+            session, list(meta), test_workload.benchmarks, meta
+        )
+        return _compute_workload_score_rows(per_server, medians, meta, ["test"])
+
+    before = score_rows([6435, 15744, 31000])
+    # the median is 15769
+    after = score_rows([6435, 15744, 31000, 15794])
+
+    assert after[:3] == before
+    assert before[0]["score_breakdown"].components[0].reference == 16000
 
 
 def test_compute_workload_score_rows_at_fleet_median(test_workload):
