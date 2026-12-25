@@ -2731,6 +2731,13 @@ def _instance_price_client(answers):
     return SimpleNamespace(describe_price_with_options=describe), requests
 
 
+def test_alicloud_get_instance_price_is_io_optimized():
+    """The API defaults to the other price for the oldest types (e.g. ecs.s3.medium)."""
+    client, requests = _instance_price_client({("r", "ecs.s3.medium"): [0.152]})
+    assert _get_instance_price(client, "r", "z", "ecs.s3.medium", "NoSpot")
+    assert [request["IoOptimized"] for request in requests] == ["optimized"]
+
+
 def test_alicloud_get_instance_price_retries_with_other_disks():
     system_disk_error = "InvalidSystemDiskCategory.ValueNotSupported"
     data_disk_error = "InvalidDataDiskCategory.ValueNotSupported"

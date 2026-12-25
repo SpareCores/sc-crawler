@@ -775,6 +775,8 @@ def _get_instance_price(
         instance_type=instance_type,
         resource_type=resource_type,
         spot_strategy=spot_strategy,
+        # as in the price list, but not the default for the oldest types (e.g. ecs.s3)
+        io_optimized="optimized",
     )
     if system_disk:
         request.system_disk = DescribePriceRequestSystemDisk(category=system_disk)
