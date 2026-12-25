@@ -408,6 +408,8 @@ def _retired_servers(vendor, server_types) -> list[dict]:
             "status": Status.RETIRED,
             "retirement_date": server.retirement_date
             or retirement_date_from_rules(server.name, _HCLOUD_RETIREMENT_RULES),
+            # only known from the inspector data, so don't keep an earlier value
+            "cpu_speed": None,
         }
         for server in vendor.servers
         if server.server_id not in listed

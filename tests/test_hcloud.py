@@ -261,7 +261,11 @@ def test_hcloud_retired_servers_are_known_ones_missing_from_the_api():
             server_id=server_id,
             name=name,
             retirement_date=retirement_date,
-            model_dump=lambda exclude: {"server_id": server_id, "status": status},
+            model_dump=lambda exclude: {
+                "server_id": server_id,
+                "status": status,
+                "cpu_speed": 2.0,
+            },
         )
 
     vendor = SimpleNamespace(
@@ -273,18 +277,25 @@ def test_hcloud_retired_servers_are_known_ones_missing_from_the_api():
         ]
     )
     assert _retired_servers(vendor, [SimpleNamespace(id=1)]) == [
-        {"server_id": "2", "status": Status.RETIRED, "retirement_date": None},
+        {
+            "server_id": "2",
+            "status": Status.RETIRED,
+            "retirement_date": None,
+            "cpu_speed": None,
+        },
         # from _HCLOUD_RETIREMENT_RULES
         {
             "server_id": "3",
             "status": Status.RETIRED,
             "retirement_date": date(2026, 1, 1),
+            "cpu_speed": None,
         },
         # the stored date is kept
         {
             "server_id": "4",
             "status": Status.RETIRED,
             "retirement_date": date(2025, 12, 1),
+            "cpu_speed": None,
         },
     ]
     listed = [SimpleNamespace(id=i) for i in range(1, 5)]

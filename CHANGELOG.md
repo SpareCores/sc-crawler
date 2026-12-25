@@ -162,7 +162,8 @@ Fixes:
   `Server.storage_type` column and the `description` (was `NVME_SSD`) (#237)
 - `hcloud`, `upcloud`, `vultr`, `oci`: the `Server.cpu_speed` column is empty
   when only the 2 GHz default of QEMU is known, which is not the real speed of
-  the CPU. Servers that the API no longer returns keep the earlier value (#237)
+  the CPU. `upcloud` and `vultr` servers that the API no longer returns keep the
+  earlier value (#237)
 
 Database migrations:
 
